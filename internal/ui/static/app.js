@@ -683,6 +683,7 @@ const smartHealthHelp={
  'Watchlist':'Состояние дополнительной службы Watchlist, если она настроена.',
  'Накопитель':'Свободное место на накопителе.',
  'Память':'Доступная оперативная память системы.',
+ 'Тест DNS':'Проверяет доступность и время DNS-ответа через выбранное подключение. Для каждого запроса используется новое случайное имя, без локального DNS-кэша. NXDOMAIN считается ответом. Тест не меняет настройки службы DNS.',
  'Домены и IP':'Добавлять домены без http и https, поддомены подтягиваются автоматически',
  'GeoSite / GeoIP':'Выберите категории из списка, предварительно загрузив нужные GeoDat файлы в разделе Hydra',
  'Связь доменов и IP':'ИЛИ — любая группа: правило срабатывает, если совпадает домен или IP-адрес. Достаточно одного совпадения.\n\nИ — обе группы: правило срабатывает, только если одновременно совпадают домен и IP-адрес.\n\nГруппы формируются по типу условий, а не по полям ввода или источникам геобаз. GeoSite и обычные домены относятся к доменной группе, GeoIP и IP-адреса — к IP-группе. Внутри каждой группы достаточно одного совпадения.'
@@ -760,8 +761,71 @@ function smartDNSCard(){
  const label=running?'Работает':enabled?'Подготовлена':'Выключена';
  return '<div class="dns-stack"><article class="card dns-panel"><div class="dns-service-head"><div><div class="section-title"><h2>SmartDNS sidecar</h2><span class="pill '+(running?'good':'')+'">'+label+'</span></div><p class="muted">Отдельный DNS-движок с DoH/DoT upstream через выбранные SOCKS5-профили Xray</p></div><button class="button secondary" id="smartDNSAction">'+(running?'Остановить':'Запустить')+'</button></div><div class="form-grid"><div class="field full"><label class="checkline"><input id="smartDNSEnabled" type="checkbox" '+(enabled?'checked':'')+'> Разрешить запуск SmartDNS</label></div><div class="field"><label for="smartDNSListenPort">Локальный порт</label><input id="smartDNSListenPort" type="number" min="1025" max="65535" value="'+Number(cfg.listen_port||5354)+'"><small class="muted">SmartDNS слушает только 127.0.0.1</small></div><div class="field"><label for="smartDNSCacheSize">Размер кэша</label><input id="smartDNSCacheSize" type="number" min="0" max="1000000" value="'+Number(cfg.cache_size||0)+'"></div></div><div class="form-actions"><button class="button primary" id="smartDNSSave">Сохранить и подготовить конфигурацию</button></div>'+(sd.error?'<div class="muted-note">'+esc(sd.error)+'</div>':'')+'</article><article class="card dns-panel"><div class="section-title"><div><h2>Профильные upstream DNS</h2><small class="muted">Каждый сервер жёстко привязан к выбранному профилю SOCKS5</small></div><button class="network-add" id="smartDNSAddUpstream">＋ Добавить upstream</button></div><div class="dns-server-list">'+smartDNSUpstreamCards()+'</div></article><article class="card dns-panel"><div class="section-title"><div><h2>Правила доменной маршрутизации</h2><small class="muted">Точное имя или доменный суффикс → профиль</small></div><button class="network-add" id="smartDNSAddRule">＋ Добавить правило</button></div><div class="dns-server-list">'+smartDNSRuleCards()+'</div></article><div class="muted-note">SmartDNS не запускается автоматически после загрузки конфигурации. Сначала сохраните параметры, затем нажмите «Запустить». Системный DNS, маршруты и firewall не изменяются. Managed и пользовательские block/allow списки обрабатываются Core DNS до пересылки запроса. SmartDNS отвечает только за выбор профильного upstream.</div></div>';
 }
+const dnsProbeTypes=['DO53','DOT','DOH'];
+function dnsProbeRead(key,fallback){try{return JSON.parse(localStorage.getItem(key))||fallback;}catch(e){return fallback;}}
+function dnsProbePersist(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch(e){}}
+const dnsProbeState={catalog:null,loading:false,loadError:'',custom:dnsProbeRead('hr-dns-test-custom-v1',[]),results:dnsProbeRead('hr-dns-test-results-v1',{}),route:'',query:'',sort:'name',descending:false,running:false,done:0,total:0,abort:null};
+function dnsProbeRows(all=false){
+ const map=new Map();
+ const add=(name,types,features='',custom=false)=>{if(!name||!types)return;const key=name.toLowerCase();let row=map.get(key);if(!row){row={name,types:{},features,custom};map.set(key,row);}for(const p of dnsProbeTypes)if(typeof types[p]==='string'&&types[p])row.types[p]=types[p];if(features)row.features=features;if(custom)row.custom=true;};
+ for(const p of dnsProbeState.catalog||[])add(p.name,p.types,p.features||'');
+ for(const p of state.dns?.servers||[])add(p.name,{[String(p.protocol).toUpperCase()]:p.address},p.features||'');
+ for(const p of dnsProbeState.custom)add(p.name,p.types,'Пользовательский',true);
+ const q=all?'':dnsProbeState.query.trim().toLowerCase(),rows=[...map.values()].filter(p=>p.name.toLowerCase().includes(q)||Object.values(p.types).some(a=>a.toLowerCase().includes(q)));
+ const score=p=>{const r=dnsProbeResult(p,dnsProbeState.sort);return r?.ok?r.latency_ms:1e9;};
+ return rows.sort((a,b)=>{const k=dnsProbeState.sort;const x=k==='name'?a.name.localeCompare(b.name,'ru',{sensitivity:'base'}):score(a)-score(b);return (dnsProbeState.descending?-x:x)||a.name.localeCompare(b.name,'ru');});
+}
+function dnsProbeKey(row,p){return JSON.stringify([dnsProbeState.route,row.name,p,row.types[p]]);}
+function dnsProbeResult(row,p){return dnsProbeState.results[dnsProbeKey(row,p)];}
+function dnsProbeCell(row,p){
+ if(!row.types[p])return '—';
+ const r=dnsProbeResult(row,p);
+ if(!r)return '<span class="muted" title="'+esc(row.types[p])+'">Не проверен</span>';
+ const label=r.ok?Math.max(1,r.latency_ms)+' мс':r.error||'Нет ответа';
+ return '<span class="dns-probe-result '+(r.ok?'dns-probe-ok':'dns-probe-error')+'" title="'+esc(row.types[p]+' · '+(r.transport||'')+' · '+(r.rcode||label))+'">'+esc(label)+'</span>'+(p==='DO53'&&r.transport?'<small class="muted"> '+esc(r.transport)+'</small>':'');
+}
+function dnsProbePanel(){
+ const t=dnsProbeState;
+ return '<article class="card dns-panel"><div class="section-title"><h2>Тест DNS '+smartHelp('Тест DNS')+'</h2></div><div class="dns-probe-toolbar"><input id="dnsProbeSearch" type="search" placeholder="Поиск серверов…" value="'+esc(t.query)+'"><button type="button" id="dnsProbeAdd" class="network-add" '+(t.running?'disabled':'')+'>＋ Сервер</button><select id="dnsProbeRoute" aria-label="Тест через" '+(t.running?'disabled':'')+'><option value="">Авто — системная маршрутизация</option>'+state.profiles.filter(p=>p.enabled).map(p=>'<option value="'+esc(p.id)+'" '+(p.id===t.route?'selected':'')+'>'+esc(p.id)+'</option>').join('')+'</select><button type="button" id="dnsProbeStart" class="button primary">'+(t.running?'Остановить':'Тест')+'</button></div><div class="muted-note">Do53 через профиль проверяется по TCP, через системную маршрутизацию — по UDP (с TCP при усечении). Тест не изменяет рабочие DNS-настройки.</div><div id="dnsProbeProgress"></div><div class="dns-probe-table-wrap"><table class="dns-table dns-probe-table"><thead><tr>'+[['name','Сервер'],['DO53','Do53'],['DOT','DoT'],['DOH','DoH']].map(([k,v])=>'<th><button type="button" class="copy-btn" data-dns-probe-sort="'+k+'">'+v+(t.sort===k?(t.descending?' ▼':' ▲'):'')+'</button></th>').join('')+'<th>Свойства</th><th>Последний тест</th></tr></thead><tbody id="dnsProbeRows"></tbody></table></div></article>';
+}
+function redrawDNSProbe(){
+ const body=$('dnsProbeRows'),progress=$('dnsProbeProgress');if(!body||!progress)return;
+ const t=dnsProbeState,rows=dnsProbeRows();
+ body.innerHTML=rows.map(row=>{const tested=dnsProbeTypes.map(p=>dnsProbeResult(row,p)).filter(Boolean).sort((a,b)=>b.at-a.at)[0];return '<tr><td><b>'+esc(row.name)+'</b>'+(row.custom?'<button type="button" class="copy-btn" data-dns-probe-remove="'+esc(row.name)+'" '+(t.running?'disabled':'')+' title="Удалить свой сервер">×</button>':'')+'</td>'+dnsProbeTypes.map(p=>'<td>'+dnsProbeCell(row,p)+'</td>').join('')+'<td>'+esc(row.features||'—')+'</td><td>'+esc(tested?new Date(tested.at).toLocaleString('ru-RU')+' · '+(t.route||'Авто'):'—')+'</td></tr>';}).join('')||'<tr><td colspan="6">'+esc(t.loading?'Загрузка каталога…':t.loadError||'Серверы не найдены')+'</td></tr>';
+ progress.innerHTML=t.running?'<progress max="'+t.total+'" value="'+t.done+'"></progress><div class="muted-note">Тест через '+esc(t.route||'Авто')+': '+t.done+' из '+t.total+' запросов</div>':t.total?'<div class="muted-note">Выполнено '+t.done+' из '+t.total+' запросов</div>':'';
+ for(const b of body.querySelectorAll('[data-dns-probe-remove]'))b.onclick=()=>{if(t.running)return;t.custom=t.custom.filter(p=>p.name!==b.dataset.dnsProbeRemove);dnsProbePersist('hr-dns-test-custom-v1',t.custom);redrawDNSProbe();};
+}
+async function loadDNSProbeCatalog(){
+ const t=dnsProbeState;if(t.catalog||t.loading)return;
+ t.loading=true;redrawDNSProbe();
+ try{t.catalog=await dnsAvailablePresets();}catch(e){t.loadError=e.message;}finally{t.loading=false;redrawDNSProbe();}
+}
+function dnsProbeAdd(){
+ const t=dnsProbeState;if(t.running)return;
+ const layer=document.createElement('div');layer.className='dns-modal-overlay';
+ layer.innerHTML='<form class="dns-add-modal" aria-label="Свой DNS для теста"><h2>Свой DNS-сервер</h2><label>Название<input name="name" required maxlength="80"></label><label>Do53<input name="DO53" placeholder="IP:53"></label><label>DoT<input name="DOT" placeholder="tls://hostname:853"></label><label>DoH<input name="DOH" placeholder="https://hostname/dns-query"></label><small class="muted">Заполните хотя бы один адрес. Сервер сохраняется только для тестов в этом браузере.</small><div class="dns-modal-footer"><button type="button" class="button secondary" data-close>Отмена</button><button type="submit" class="button">Добавить</button></div></form>';
+ document.body.append(layer);layer.querySelector('[data-close]').onclick=()=>layer.remove();layer.onclick=e=>{if(e.target===layer)layer.remove();};
+ layer.querySelector('form').onsubmit=e=>{e.preventDefault();const f=new FormData(e.target),name=String(f.get('name')||'').trim(),types={};for(const p of dnsProbeTypes){const a=String(f.get(p)||'').trim();if(a)types[p]=a;}if(!name||!Object.keys(types).length||t.custom.length>=64){toast('Укажите название и хотя бы один адрес (до 64 своих серверов)',true);return;}if(dnsProbeRows(true).some(p=>p.name.toLowerCase()===name.toLowerCase())){toast('Имя уже используется',true);return;}t.custom.push({name,types});dnsProbePersist('hr-dns-test-custom-v1',t.custom);layer.remove();redrawDNSProbe();};
+}
+async function runDNSProbe(){
+ const t=dnsProbeState;if(t.running){t.abort?.abort();return;}
+ const tasks=dnsProbeRows().flatMap(row=>dnsProbeTypes.filter(p=>row.types[p]).map(p=>({row,p,key:dnsProbeKey(row,p)})));if(!tasks.length)return;
+ const route=t.route,ac=new AbortController();t.abort=ac;t.running=true;t.done=0;t.total=tasks.length;render();
+ let index=0;
+ const worker=async()=>{while(!ac.signal.aborted&&index<tasks.length){const {row,p,key}=tasks[index++];let result;try{result=await api('/v1/dns/probe','POST',{protocol:p,address:row.types[p],profile_id:route},ac.signal);}catch(e){if(ac.signal.aborted)return;result={ok:false,error:e.message};}if(ac.signal.aborted)return;t.results[key]={...result,at:Date.now()};t.done++;redrawDNSProbe();}};
+ try{await Promise.all(Array.from({length:3},worker));}finally{t.running=false;t.abort=null;const items=Object.entries(t.results).sort((a,b)=>b[1].at-a[1].at).slice(0,1200);t.results=Object.fromEntries(items);dnsProbePersist('hr-dns-test-results-v1',t.results);if(state.page==='dns'&&state.dnsTab==='dnstest')render();}
+}
+function bindDNSProbe(){
+ const t=dnsProbeState;if(!$('dnsProbeRows'))return;
+ if(t.route&&!state.profiles.some(p=>p.enabled&&p.id===t.route)&&!t.running){t.route='';$('dnsProbeRoute').value='';}
+ $('dnsProbeSearch').oninput=e=>{t.query=e.target.value;redrawDNSProbe();};
+ $('dnsProbeRoute').onchange=e=>{t.route=e.target.value;redrawDNSProbe();};
+ $('dnsProbeAdd').onclick=dnsProbeAdd;$('dnsProbeStart').onclick=runDNSProbe;
+ document.querySelectorAll('[data-dns-probe-sort]').forEach(b=>b.onclick=()=>{const k=b.dataset.dnsProbeSort;t.descending=t.sort===k?!t.descending:false;t.sort=k;render();});
+ redrawDNSProbe();loadDNSProbeCatalog();
+}
 function dnsPage(){
- const tabs=[['core','Общие'],['service','Служба DNS'],['smartdns','SmartDNS'],['servers','Серверы'],['blocking','Блокировка'],['stats','Статистика']];
+ const tabs=[['core','Общие'],['service','Служба DNS'],['dnstest','Тест DNS'],['servers','Серверы'],['blocking','Блокировка'],['stats','Статистика']];
  const d=state.dns||{},status=state.dnsStatus||{},st=state.dnsStats||{};let body='';
  if(state.dnsTab==='service'){
   const active=(d.servers||[]).filter(x=>x.enabled);
@@ -772,9 +836,9 @@ function dnsPage(){
    '<details class="card dns-panel dns-service-section"><summary>Общий DNS <span class="dns-core-info" title="Включённые серверы из DNS → Общие">i</span></summary><div class="dns-service-upstreams">'+(cards||'<div class="muted">Нет включённых DNS-серверов. Добавьте их в DNS → Общие.</div>')+'</div></details>'+
    '<details class="card dns-panel dns-service-section"><summary>DNS для правил <span class="dns-core-info" title="Правила из раздела Правила">i</span></summary><div class="muted-note">GeoSite: категорий в индексе — '+Number(status.routing_geo_categories||0)+', недоступно — '+Number(status.routing_geo_missing||0)+', неподдерживаемых записей — '+Number(status.routing_geo_excluded||0)+'.</div><div class="dns-service-rules">'+(ruleCards||'<div class="muted">На тестовом сервере ещё нет настроенных правил маршрутизации. DNS для каждого правила появится здесь после его создания. <button class="button secondary" id="dnsGoRules" type="button">Открыть Правила</button></div>')+'</div></details>'+
    '<details class="card dns-panel dns-service-section"><summary>DNS для доменов <span class="dns-core-info" title="Группы доменов для назначения DNS">i</span></summary><div class="dns-domain-groups">'+((d.domain_groups||[]).map((g,i)=>'<div class="dns-domain-group"><b>'+esc(g.name)+'</b><small>'+Number((g.domains||[]).length)+' записей · '+esc(g.source||'Вручную')+'</small><div class="dns-service-upstreams">'+(active.map(x=>'<label class="dns-rule-upstream"><input type="checkbox" data-dns-group-index="'+i+'" value="'+esc(x.name)+'" '+((g.servers||[]).includes(x.name)?'checked':'')+'><span>'+esc(x.name)+'</span></label>').join('')||'<span class="muted">Нет включённых DNS-серверов</span>')+'</div><button class="copy-btn" data-dns-domain-delete="'+i+'">Удалить</button></div>').join('')||'<p class="muted">Групп нет</p>')+'<button class="network-add" id="dnsDomainAdd">＋ Группа</button></div></details>'+
-   '<div class="form-actions"><button class="button primary" id="dnsRuleSave">Сохранить DNS для правил</button></div><div class="muted-note">Правила DNS проверяются по порядку. IP-условия остаются в Xray. Неполная или отсутствующая GeoSite может привести к использованию общих DNS. SmartDNS при включении имеет приоритет пересылки.</div></div>';
- }else if(state.dnsTab==='smartdns'){
-  body=smartDNSCard();
+   '<div class="form-actions"><button class="button primary" id="dnsRuleSave">Сохранить DNS для правил</button></div><div class="muted-note">Правила DNS проверяются по порядку. IP-условия остаются в Xray. Неполная или отсутствующая GeoSite может привести к использованию общих DNS. SmartDNS при включении имеет приоритет пересылки.</div>'+((state.smartDNS?.config?.enabled||state.smartDNS?.status?.running||(state.smartDNS?.config?.upstreams||[]).length)?'<details class="card dns-panel dns-service-section"><summary>SmartDNS (прежняя конфигурация)</summary>'+smartDNSCard()+'</details>':'')+'</div>';
+ }else if(state.dnsTab==='dnstest'){
+  body=dnsProbePanel();
  }else if(state.dnsTab==='servers'){
   body='<article class="card dns-panel"><div class="section-title"><div><h2>Серверы DNS</h2><small class="muted">Upstream-серверы и порядок выбора</small></div><button class="network-add" id="dnsAddServer">＋ Добавить сервер</button></div><div class="dns-server-list">'+dnsServerCards()+'</div></article>';
  }else if(state.dnsTab==='blocking'){
@@ -858,8 +922,7 @@ async function removeSmartDNSRule(index){const cfg=state.smartDNS.config;cfg.rul
 async function saveRuleDNS(){const map={};document.querySelectorAll('[data-dns-rule-id]:checked').forEach(el=>{(map[el.dataset.dnsRuleId]??=[]).push(el.value)});state.dns.rule_dns=map;await saveDNS();}
 async function saveDNS(){try{const d=state.dns;d.listen=$('dnsListen')?.value||d.listen;d.port=Number($('dnsPort')?.value||d.port);d.default_provider=$('dnsDefaultProvider')?.value??d.default_provider;d.auto_provider=$('dnsAutoProvider')?.checked??d.auto_provider;d.blocking_enabled=$('dnsBlockEnabled')?.checked??d.blocking_enabled;await api('/v1/dns','PUT',d);toast('Настройки DNS сохранены');await loadDNS();render();}catch(e){toast(e.message,true);}}
 async function dnsToggle(){try{await api('/v1/dns/service','POST',{action:state.dnsStatus?.running?'stop':'start'});await loadDNS();render();toast('Состояние DNS-службы обновлено');}catch(e){toast(e.message,true);}}
-async function dnsEditServer(index){
- const old=Number.isInteger(index)?state.dns.servers[index]:null;
+async function dnsAvailablePresets(){
  const presets=[
   {name:'НСДИ',types:{DO53:'85.249.22.248:53'}},
   {name:'AdFilter · Adelaide',types:{DO53:'103.150.115.60:53',DOT:'tls://dns.adfilter.net:853',DOH:'https://dns.adfilter.net/dns-query'}},
@@ -876,6 +939,11 @@ async function dnsEditServer(index){
  ];
  try{const extra=await fetch('/dns-catalog.json').then(r=>{if(!r.ok)throw Error('catalog unavailable');return r.json();});const known=new Set(presets.map(x=>x.name.toLowerCase()));for(const p of extra.providers||[]){if(!p.name||!p.types?.DOH||known.has(p.name.toLowerCase()))continue;presets.push(p);known.add(p.name.toLowerCase());}}catch(e){console.warn('DNS catalog: fallback to built-in presets',e);}
  presets.sort((a,b)=>a.name.localeCompare(b.name,'en'));
+ return presets;
+}
+async function dnsEditServer(index){
+ const old=Number.isInteger(index)?state.dns.servers[index]:null;
+ const presets=await dnsAvailablePresets();
  const layer=document.createElement('div');layer.className='dns-modal-overlay';layer.innerHTML='<form class="dns-add-modal" aria-label="Новый DNS-сервер"><h2>'+(old?'Изменить DNS-сервер':'Новый DNS-сервер')+'</h2><label>Источник</label><div class="dns-modal-choices"><button type="button" data-mode="list" class="selected">Из списка</button><button type="button" data-mode="manual">Вручную</button></div><div class="dns-modal-preset"><label for="dnsModalPreset">Сервер</label><button type="button" id="dnsPresetToggle" class="dns-preset-toggle" aria-expanded="false">Выберите сервер <span>▾</span></button><div class="dns-preset-menu" id="dnsPresetMenu" hidden><input type="search" id="dnsPresetSearch" placeholder="Поиск DNS-сервера" aria-label="Поиск DNS-сервера"><div class="dns-preset-menu-heading">Сервер <span>+ Новый</span></div>'+presets.map((p,i)=>'<button type="button" class="dns-preset-option" data-dns-preset="'+i+'"><span>'+esc(p.name)+'</span><span class="dns-preset-types">'+Object.keys(p.types).map(t=>dnsProtocolBadge(t)).join('')+'</span></button>').join('')+'</div><input type="hidden" id="dnsModalPreset" value=""></div><div class="dns-modal-manual" hidden><label for="dnsModalName">Название</label><input id="dnsModalName" placeholder="Название сервера"><label for="dnsModalAddress">Адрес DNS-сервера</label><input id="dnsModalAddress" placeholder="IP:порт или HTTPS URL"></div><label>Тип</label><div class="dns-modal-choices dns-modal-protocol">'+['DO53','DOT','DOH'].map(p=>'<button type="button" data-protocol="'+p+'">'+(p==='DO53'?'Do53':p==='DOT'?'DoT':'DoH')+'</button>').join('')+'</div><div class="dns-modal-manual" hidden><label for="dnsModalDomain">Домен (необязательно)</label><input id="dnsModalDomain" placeholder="example.com"></div><div class="dns-modal-interface"><label>Подключение</label><button type="button" id="dnsInterfaceToggle" class="dns-preset-toggle" aria-expanded="false">Любое подключение (рекомендуется) <span>▾</span></button><div class="dns-interface-picker" id="dnsInterfacePicker" hidden><input type="search" id="dnsInterfaceSearch" placeholder="Поиск интерфейса" aria-label="Поиск интерфейса"><div class="connection-interface-tabs" id="dnsInterfaceTabs"></div><div class="dns-interface-list" id="dnsInterfaceList"></div></div><small>Интерфейс сохраняется в настройках сервера. Принудительный выбор сетевого выхода для DNS пока не реализован.</small></div><div class="dns-modal-footer"><button type="button" class="button secondary" data-close>Отмена</button><button type="submit" class="button" data-save>'+(old?'Сохранить':'Добавить')+'</button></div></form>';
  document.body.append(layer);const $m=id=>layer.querySelector('#'+id);let mode=old?'manual':'list',protocol=old?.protocol?.toUpperCase()||'DO53';
  function refresh(){layer.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('selected',b.dataset.mode===mode));layer.querySelectorAll('[data-protocol]').forEach(b=>b.classList.toggle('selected',b.dataset.protocol===protocol));layer.querySelector('.dns-modal-preset').hidden=mode!=='list';layer.querySelectorAll('.dns-modal-manual').forEach(el=>el.hidden=mode!=='manual');}
@@ -936,6 +1004,7 @@ function openDNSDomainWizard(){
  overlay.querySelector('#dnsGroupSave').onclick=async()=>{const name=overlay.querySelector('#dnsGroupName').value.trim();if(!name){toast('Введите название группы',true);return;}let domains=[];if(source==='url'){const url=overlay.querySelector('#dnsGroupURL').value.trim();if(!/^https:\/\//i.test(url)){toast('Нужна HTTPS-ссылка',true);return;}try{const response=await fetch(url);if(!response.ok)throw Error('HTTP '+response.status);const body=await response.text();if(body.length>2000000)throw Error('Список слишком большой');domains=body.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('#'));}catch(e){toast('Не удалось загрузить список (возможно, CORS): '+e.message,true);return;}}else if(source==='catalog')domains=[...new Set(selectedCatalog.flatMap(x=>x.domains))];else domains=(overlay.querySelector('#dnsGroupDomains')?.value||'').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!domains.length){toast('Добавьте хотя бы один домен',true);return;}state.dns.domain_groups??=[];state.dns.domain_groups.push({name,domains,source});overlay.remove();await saveDNS();};
 }
 function bindDNS(){
+ bindDNSProbe();
  document.querySelectorAll('[data-dns-tab]').forEach(b=>b.onclick=()=>{state.dnsTab=b.dataset.dnsTab;render();});
  $('dnsRefresh')?.addEventListener('click',async()=>{await loadDNS();render();});$('dnsStatsRefresh')?.addEventListener('click',async()=>{await loadDNS();render();});$('dnsDetect')?.addEventListener('click',async()=>{await loadDNS();render();toast('Данные DHCP DNS обновлены');});
  $('dnsDomainAdd')?.addEventListener('click',openDNSDomainWizard);document.querySelectorAll('[data-dns-group-index]').forEach(b=>b.onchange=async()=>{const i=Number(b.dataset.dnsGroupIndex);const group=state.dns.domain_groups?.[i];if(!group)return;group.servers=[...document.querySelectorAll('[data-dns-group-index="'+i+'"]:checked')].map(x=>x.value);await saveDNS();});document.querySelectorAll('[data-dns-domain-delete]').forEach(b=>b.onclick=async()=>{if(!confirm('Удалить группу?'))return;state.dns.domain_groups.splice(Number(b.dataset.dnsDomainDelete),1);await saveDNS();});

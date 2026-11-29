@@ -1546,3 +1546,5 @@ body{min-height:100vh}
 .rules-modal .rule-field-heading label{margin:0}
 
 .smart-help-popup.multiline{white-space:pre-line}
+
+.dns-probe-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.dns-probe-toolbar input{flex:1 1 180px;min-width:0}.dns-probe-toolbar select{flex:1 1 190px;min-width:0}.dns-probe-table-wrap{overflow:auto;margin-top:12px}.dns-probe-table{width:100%;min-width:670px}.dns-probe-table th,.dns-probe-table td{padding:8px;vertical-align:middle;text-align:left}.dns-probe-table td{overflow-wrap:anywhere}.dns-probe-ok{color:var(--green,#38b87b)}.dns-probe-error{color:var(--red,#f87171)}#dnsProbeProgress progress{width:100%;height:9px;accent-color:var(--accent);margin-top:8px} .dns-probe-table th button{white-space:nowrap}

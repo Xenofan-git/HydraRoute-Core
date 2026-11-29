@@ -1586,3 +1586,22 @@ test('rule editor destination labels expose exact help text on hover and touch',
   }finally{await page.close();}
  }
 });
+
+test('DNS test tab filters catalog and probes selected profile without changing DNS settings',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(7000);const requests=[];
+ try{
+  await page.route('**/dns-catalog.json',r=>r.fulfill({json:{providers:[{name:'Fixture DNS',types:{DO53:'192.0.2.53:53',DOT:'tls://dns.example.test:853',DOH:'https://dns.example.test/dns-query'}}]}}));
+  await page.route('**/v1/dns/probe',r=>{const q=r.request().postDataJSON();requests.push(q);return r.fulfill({json:{ok:true,latency_ms:42,transport:q.protocol==='DO53'?'TCP':q.protocol==='DOT'?'TLS':'HTTPS',rcode:'NXDOMAIN'}});});
+  await page.goto(baseURL);await page.locator('.nav-item[data-page="dns"]').click();
+  await page.locator('[data-dns-tab="dnstest"]').click();
+  assert.equal(await page.locator('[data-dns-tab="smartdns"]').count(),0);
+  await page.locator('#dnsProbeSearch').fill('Fixture DNS');await page.getByText('Fixture DNS',{exact:true}).waitFor();
+  await page.locator('#dnsProbeRoute').selectOption('foreign');await page.locator('#dnsProbeStart').click();
+  await page.getByText('Выполнено 3 из 3 запросов').waitFor();
+  assert.equal(requests.length,3);assert.ok(requests.every(r=>r.profile_id==='foreign'));
+  assert.equal(await page.locator('#dnsProbeRows .dns-probe-ok').count(),3);
+  await page.locator('#dnsProbeAdd').click();const form=page.getByRole('form',{name:'Свой DNS для теста'});
+  await form.locator('[name="name"]').fill('Fixture Custom');await form.locator('[name="DO53"]').fill('192.0.2.54:53');await form.locator('button[type=submit]').click();
+  await page.locator('#dnsProbeSearch').fill('Fixture Custom');await page.getByText('Fixture Custom',{exact:true}).waitFor();
+ }finally{await page.close();}
+});
