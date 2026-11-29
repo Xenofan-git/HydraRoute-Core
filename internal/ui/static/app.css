@@ -1518,3 +1518,5 @@ body{min-height:100vh}
 .geo-version-hash{display:block;overflow-wrap:anywhere;white-space:normal;font-size:11px;user-select:all}
 
 .geo-preset-operation{margin-top:8px}.geo-preset-operation[hidden]{display:none}.geo-preset-operation [data-load-status]{line-height:1.4;overflow-wrap:anywhere}
+
+#geoSources .geo-source-asset+.geo-source-asset{border-top:1px solid var(--line);padding-top:7px;margin-top:3px}

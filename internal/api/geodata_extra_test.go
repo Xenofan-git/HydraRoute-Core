@@ -57,7 +57,7 @@ func TestExtraGeoDataInstallAndBrowse(t *testing.T) {
 	upload("..", "geoip", ip, 400)
 	a := upload("RU-Block", "geoip", ip, 200)
 	b := upload("RU-Block", "geosite", site, 200)
-	if a.Name == b.Name || a.Kind != "geoip" || b.Kind != "geosite" {
+	if a.Name == b.Name || a.Kind != "geoip" || b.Kind != "geosite" || a.Tags != 1 || b.Tags != 1 {
 		t.Fatalf("%+v %+v", a, b)
 	}
 	if again := upload("RU-Block", "geoip", ip, 200); again.Name != a.Name {
@@ -88,7 +88,7 @@ func TestExtraGeoDataInstallAndBrowse(t *testing.T) {
 		t.Fatalf("%+v %v", status, err)
 	}
 	for _, asset := range status.ExtraAssets {
-		if !asset.Available || asset.Error != "" {
+		if !asset.Available || asset.Error != "" || asset.Tags != 1 {
 			t.Fatalf("healthy file unavailable: %+v", asset)
 		}
 	}
@@ -122,7 +122,7 @@ func TestExtraGeoDataInstallAndBrowse(t *testing.T) {
 	}
 	for _, asset := range status.ExtraAssets {
 		if asset.Name == a.Name {
-			if asset.Available || asset.Error != "database checksum mismatch" {
+			if asset.Available || asset.Error != "database checksum mismatch" || asset.Tags != 0 {
 				t.Fatalf("corruption not reported: %+v", asset)
 			}
 		} else if !asset.Available {
@@ -143,7 +143,7 @@ func TestExtraGeoDataInstallAndBrowse(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, asset := range readStatus().ExtraAssets {
-		if !asset.Available || asset.Error != "" {
+		if !asset.Available || asset.Error != "" || asset.Tags != 1 {
 			t.Fatalf("restored file unavailable: %+v", asset)
 		}
 	}

@@ -130,8 +130,36 @@ function geoVersionDetails(a){
   +(a.modified_at?'<div class="geo-source-date">Изменён: '+esc(formatTime(a.modified_at))+'</div>':'')
   +'</details>';
 }
-function geoExtraRows(){return (state.geodata?.extra_assets||[]).map(a=>'<div class="geo-source-card"><div class="geo-source-heading"><span class="geo-source-dot '+(a.available?'active':'')+'"></span><strong>'+esc(geoFileLabel(a))+'</strong></div><div class="geo-source-status"><span class="pill '+(a.available?'good':'')+'">'+(a.available?'Установлен':'Недоступен')+'</span></div><div class="geo-source-asset">'+esc(geoBytes(a.size))+'</div>'+geoVersionDetails(a)+(!a.available?'<div class="muted-note">'+esc(a.error==='database checksum mismatch'?'Контрольная сумма не совпадает': 'Не удалось проверить файл')+'</div>':'')+'</div>').join('');}
-function geoCatalogRows(){const g=state.geodata||{};return '<div class="geo-source-card"><div class="geo-source-heading"><strong>Установленные базы Xray</strong></div><div class="geo-source-status"><span class="pill '+(g.ready?'good':'')+'">'+(geoStatusPending&&!g.ready?'Проверка состояния…':g.status_unavailable?'Статус недоступен':g.ready?'Активные файлы':'Не готовы')+'</span></div>'+(g.assets||[]).map(a=>'<div class="geo-source-asset"><b>'+esc(geoFileLabel(a))+'</b> · '+Number(a.tags||0)+' тегов · '+esc(geoBytes(a.size))+geoVersionDetails(a)+'</div>').join('')+'</div>'+geoExtraRows()+geoCatalog.map((e,i)=>'<div class="geo-source-card"><div class="geo-source-heading"><strong>'+esc(e.name)+'</strong><div class="geo-source-actions"><button type="button" class="copy-btn" data-geo-edit="'+i+'" title="Изменить источник">✎</button><button type="button" class="copy-btn" data-geo-delete="'+i+'" title="Удалить запись источника">×</button></div></div><div class="geo-source-status">'+esc(geoStatusText(e))+'</div><button type="button" class="button secondary" data-geo-load="'+i+'">'+geoLoadLabel(e)+'</button></div>').join('');}
+function geoGroupedSources(g){
+ const groups=new Map();
+ const get=(name)=>{const key=String(name||'Неизвестный источник').toLowerCase();if(!groups.has(key))groups.set(key,{name:name||'Неизвестный источник',assets:[],base:false,saved:null,index:-1});return groups.get(key);};
+ const base=get(g.base_source||'Установленные базы Xray');base.base=true;base.assets=(g.assets||[]).map(a=>({...a,kind:a.name==='geoip.dat'?'geoip':'geosite',base:true}));
+ for(const a of g.extra_assets||[])get(a.source).assets.push(a);
+ geoCatalog.forEach((e,i)=>{const group=get(geoSourceKey(e.name)||e.name);group.saved=e;group.index=i;if(!group.base)group.name=e.name;});
+ return [...groups.values()];
+}
+function geoGroupedAsset(a,duplicate){
+ const name=geoType(a.kind)+'.dat';
+ const count=Number.isInteger(a.tags)&&a.available?a.tags+' тегов':'— тегов';
+ return '<div class="geo-source-asset"><b>'+esc(name)+'</b><div class="geo-source-line">· '+esc(count)+' · '+esc(geoBytes(a.size))+'</div>'
+  +(duplicate?'<div class="geo-source-date">Версия: '+esc(String(a.sha256||'').slice(0,8)||'не указана')+(a.base?' · Активный файл':'')+'</div>':'')
+  +(!a.available?'<div class="muted-note">'+esc(a.error==='database checksum mismatch'?'Контрольная сумма не совпадает':'Файл недоступен')+'</div>':'')
+  +geoVersionDetails(a)+'</div>';
+}
+function geoCatalogRows(){
+ const g=state.geodata||{};
+ return geoGroupedSources(g).map(group=>{
+  const {name,assets,base,saved,index}=group;
+  const ordered=assets.slice().sort((a,b)=>a.kind.localeCompare(b.kind)||Number(!!b.base)-Number(!!a.base)||String(b.modified_at||'').localeCompare(String(a.modified_at||'')));
+  const available=assets.filter(a=>a.available).length;
+  const status=base?(geoStatusPending&&!g.ready?'Проверка состояния…':g.status_unavailable?'Статус недоступен':g.ready?'Активные файлы':'Не готовы'):(g.status_unavailable?'Статус недоступен':!assets.length?'Не загружен':available===assets.length?'Установлен':available?'Частично доступен':'Недоступен');
+  const good=base?g.ready&&!g.status_unavailable:available>0&&available===assets.length&&!g.status_unavailable;
+  const actions=saved?'<div class="geo-source-actions"><button type="button" class="copy-btn" data-geo-edit="'+index+'" title="Изменить источник">✎</button><button type="button" class="copy-btn" data-geo-delete="'+index+'" title="Удалить запись источника">×</button></div>':'';
+  return '<div class="geo-source-card"><div class="geo-source-heading"><strong>'+esc(name)+'</strong>'+actions+'</div><div class="geo-source-status"><span class="pill '+(good?'good':'')+'">'+esc(status)+'</span></div>'
+  +ordered.map(a=>geoGroupedAsset(a,ordered.filter(x=>x.kind===a.kind).length>1)).join('')
+  +(saved?'<div class="geo-source-status">'+esc(geoStatusText(saved))+'</div><button type="button" class="button secondary" data-geo-load="'+index+'">'+geoLoadLabel(saved)+'</button>':'')+'</div>';
+ }).join('');
+}
 function geodataCard(){const g=state.geodata||{};return '<article class="card geodata-card"><div class="section-title"><h2>GeoIP / GeoSite</h2><button type="button" class="copy-btn" id="geoReload">↻ Обновить состояние</button></div><div class="geo-summary">Установленные геобазы</div><div id="geoSources">'+geoCatalogRows()+'</div><button type="button" class="button secondary geo-add" id="geoAdd">+ Список</button>'+'<div id="geoStatusError" class="muted-note" role="status" '+(g.error?'':'hidden')+'>'+esc(g.error||'')+'</div></article>';}
 function bindGeoCatalogRows(){document.querySelectorAll('[data-geo-edit]').forEach(b=>b.onclick=()=>openGeoList(Number(b.dataset.geoEdit)));document.querySelectorAll('[data-geo-load]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.geoLoad),e=geoCatalog[i],preset=geoPresets.find(p=>p.name===e?.name&&['geoip','geosite'].every(k=>(p[k+'_url']||'')===(e[k+'_url']||'')&&!e[k+'_sha256']));if(!preset){openGeoList(i);return;}openGeoList(-1);document.querySelector('[data-preset-open="'+geoPresets.indexOf(preset)+'"]')?.click();});document.querySelectorAll('[data-geo-delete]').forEach(b=>b.onclick=async()=>{if(geoInstallBusy)return;const i=Number(b.dataset.geoDelete);if(confirm('Удалить запись источника? Установленные файлы и правила сохранятся.'))await saveGeoCatalog(geoCatalog.filter((_,j)=>i!==j));});}
 function geoLoadFields(e,k,local){return '<div class="field full"><label>'+geoType(k)+' — HTTPS URL</label><input type="url" name="'+k+'_url" value="'+esc(e[k+'_url']||'')+'" placeholder="https://…"><label>'+geoType(k)+' — SHA-256</label><input name="'+k+'_sha256" value="'+esc(e[k+'_sha256']||'')+'" pattern="[A-Fa-f0-9]{64}" autocomplete="off">'+(local?'<label>Или файл '+geoType(k)+'.dat</label><input type="file" name="'+k+'_file" accept=".dat">':'')+'</div>';}
@@ -222,7 +250,7 @@ async function geoInstallFromForm(form,name,kinds){if(geoInstallBusy)return;cons
  }
 }
 
-function redrawGeoCatalog(){const error=$('geoStatusError');if(error){error.textContent=state.geodata?.error||'';error.hidden=!state.geodata?.error;}const el=$('geoSources');if(el){el.innerHTML=geoCatalogRows();bindGeoCatalogRows();}const summary=document.querySelector('.geo-summary');if(summary)summary.textContent='Тегов '+(state.geodata?.assets||[]).map(a=>(a.name==='geoip.dat'?'GeoIP ':'GeoSite ')+(a.tags||'—')).join(' · ')+' · '+geoCatalog.length+' сохранённых источников';}
+function redrawGeoCatalog(){const error=$('geoStatusError');if(error){error.textContent=state.geodata?.error||'';error.hidden=!state.geodata?.error;}const el=$('geoSources');if(el){el.innerHTML=geoCatalogRows();bindGeoCatalogRows();}const summary=document.querySelector('.geo-summary');if(summary)summary.textContent='Тегов '+(state.geodata?.assets||[]).map(a=>(a.name==='geoip.dat'?'GeoIP ':'GeoSite ')+(a.tags||'—')).join(' · ')+' · '+geoGroupedSources(state.geodata||{}).filter(group=>group.assets.some(a=>a.available)).length+' установленных источников'+(geoCatalog.length?' · '+geoCatalog.length+' сохранённых источников':'');}
 function loadGeoCatalog(){if(geoCatalogBusy)return Promise.resolve();if(geoCatalogLoadPromise)return geoCatalogLoadPromise;geoCatalogLoadPromise=(async()=>{try{const data=await api('/v1/geodata/catalog');geoCatalog=data.sources||[];geoCatalogLoaded=true;redrawGeoCatalog();}catch(err){toast('Каталог GeoData: '+err.message,true);}finally{geoCatalogLoadPromise=null;}})();return geoCatalogLoadPromise;}
 async function saveGeoCatalog(items){if(geoCatalogBusy||geoCatalogLoadPromise||!geoCatalogLoaded)return false;geoCatalogBusy=true;try{const data=await api('/v1/geodata/catalog','PUT',{sources:items});geoCatalog=data.sources||[];redrawGeoCatalog();toast('Список источников сохранён');return true;}catch(err){toast(err.message,true);return false;}finally{geoCatalogBusy=false;}}
 function bindGeoCatalog(){bindGeoCatalogRows();const add=$('geoAdd'),reload=$('geoReload');if(add)add.onclick=async()=>{if(!geoCatalogLoaded)await loadGeoCatalog();if(geoCatalogLoaded)openGeoList(-1);};if(reload)reload.onclick=async()=>{reload.disabled=true;try{const status=await refreshDashboardGeoStatus();if(status.status_unavailable){toast(status.error,true);return;}await loadGeoCatalog();toast('Состояние GeoData обновлено');}finally{reload.disabled=false;}};if(!geoCatalogLoaded)loadGeoCatalog();}

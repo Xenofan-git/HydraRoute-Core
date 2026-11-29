@@ -31,6 +31,7 @@ type extraGeoAsset struct {
 	Source     string    `json:"source"`
 	Available  bool      `json:"available"`
 	Size       int64     `json:"size"`
+	Tags       int       `json:"tags,omitempty"`
 	SHA256     string    `json:"sha256"`
 	ModifiedAt time.Time `json:"modified_at"`
 	Error      string    `json:"error,omitempty"`
@@ -77,7 +78,8 @@ func extraGeoList(dir string) []extraGeoAsset {
 }
 
 // Keep physical inventory separate from availability so damaged files
-// still count towards storage limits. Stream hashes with a bounded I/O budget.
+// still count towards storage limits. Read one bounded file at a time to
+// verify its hash and count validated tags.
 var extraGeoStatusSlot = make(chan struct{}, 1)
 
 func extraGeoVerifiedList(ctx context.Context, dir string) ([]extraGeoAsset, error) {
@@ -105,46 +107,48 @@ func extraGeoVerifiedList(ctx context.Context, dir string) ([]extraGeoAsset, err
 			continue
 		}
 		budget -= a.Size
-		if err := verifyExtraGeoFile(filepath.Join(dir, a.Name), *a); err != nil {
+		tags, err := verifyExtraGeoFile(filepath.Join(dir, a.Name), *a)
+		if err != nil {
 			a.Error = err.Error()
 			continue
 		}
+		a.Tags = tags
 		a.Available = true
 	}
 	return assets, nil
 }
 
-func verifyExtraGeoFile(path string, asset extraGeoAsset) error {
+func verifyExtraGeoFile(path string, asset extraGeoAsset) (int, error) {
 	before, err := os.Lstat(path)
 	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0022 != 0 ||
 		before.Size() != asset.Size || before.Size() <= 0 || before.Size() > extraGeoMaxBytes ||
 		!before.ModTime().Equal(asset.ModifiedAt) {
-		return errors.New("database unavailable or changed")
+		return 0, errors.New("database unavailable or changed")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return errors.New("database unreadable")
+		return 0, errors.New("database unreadable")
 	}
 	defer f.Close()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(before, opened) || opened.Mode() != before.Mode() ||
 		opened.Size() != before.Size() || !opened.ModTime().Equal(before.ModTime()) {
-		return errors.New("database changed")
+		return 0, errors.New("database changed")
 	}
-	hash := sha256.New()
-	n, err := io.Copy(hash, io.LimitReader(f, before.Size()+1))
+	data, err := io.ReadAll(io.LimitReader(f, before.Size()+1))
 	after, statErr := f.Stat()
 	current, pathErr := os.Lstat(path)
-	if err != nil || statErr != nil || pathErr != nil || n != before.Size() ||
+	if err != nil || statErr != nil || pathErr != nil || int64(len(data)) != before.Size() ||
 		!os.SameFile(opened, current) || after.Size() != before.Size() ||
 		after.Mode() != before.Mode() || current.Mode() != before.Mode() ||
 		!after.ModTime().Equal(before.ModTime()) || !current.ModTime().Equal(before.ModTime()) {
-		return errors.New("database changed or unreadable")
+		return 0, errors.New("database changed or unreadable")
 	}
-	if hex.EncodeToString(hash.Sum(nil)) != asset.SHA256 {
-		return errors.New("database checksum mismatch")
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != asset.SHA256 {
+		return 0, errors.New("database checksum mismatch")
 	}
-	return nil
+	return geodata.TagCount(asset.Kind+".dat", data)
 }
 
 func publishExtraGeo(dir, name, kind string, data []byte) (extraGeoAsset, error) {
@@ -153,6 +157,10 @@ func publishExtraGeo(dir, name, kind string, data []byte) (extraGeoAsset, error)
 	}
 	if e := geodata.ValidateTyped(kind+".dat", data); e != nil {
 		return extraGeoAsset{}, e
+	}
+	tags, err := geodata.TagCount(kind+".dat", data)
+	if err != nil {
+		return extraGeoAsset{}, err
 	}
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
@@ -165,6 +173,7 @@ func publishExtraGeo(dir, name, kind string, data []byte) (extraGeoAsset, error)
 			if e != nil || sha256.Sum256(existing) != sum {
 				return extraGeoAsset{}, errors.New("installed asset checksum mismatch")
 			}
+			f.Tags = tags
 			return f, nil
 		}
 		total += f.Size
@@ -201,6 +210,7 @@ func publishExtraGeo(dir, name, kind string, data []byte) (extraGeoAsset, error)
 	}
 	for _, asset := range extraGeoList(dir) {
 		if asset.Name == filename {
+			asset.Tags = tags
 			return asset, nil
 		}
 	}

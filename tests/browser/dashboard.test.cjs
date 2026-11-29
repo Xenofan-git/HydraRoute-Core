@@ -1429,3 +1429,39 @@ test('ready GeoData preset reports server failure without showing successful pro
   assert.equal(await page.locator('#geoPresetRows input').count(),0);
  }finally{await page.close();}
 });
+
+test('GeoData groups installed provider files and shows separate verified tag counts',async()=>{
+ for(const width of [1280,390]){
+  const page=await browser.newPage({viewport:{width,height:900}});page.setDefaultTimeout(7000);
+  try{
+   const asset=(name,source,kind,tags,sha,available=true)=>({name,source,kind,tags,sha256:sha.repeat(64),size:4096,available});
+   await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,base_source:'Geo-Aggregator',extra_install_ready:true,assets:[
+    {name:'geoip.dat',available:true,tags:310,size:35981181,sha256:'a'.repeat(64)},
+    {name:'geosite.dat',available:true,tags:1489,size:3005205,sha256:'b'.repeat(64)}
+   ],extra_assets:[
+    asset('ip.dat','RoscomVPN','geoip',12,'c'),asset('site.dat','RoscomVPN','geosite',34,'d'),
+    asset('old.dat','RoscomVPN','geosite',31,'e'),asset('single.dat','ru_gov_zapret','geosite',1,'f'),
+    asset('bad.dat','Broken','geosite',999,'1',false)
+   ]}}));
+   await page.route('**/v1/geodata/catalog',r=>r.fulfill({json:{sources:[{name:'RoscomVPN',geosite_url:'https://example.test/site.dat'}]}}));
+   await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();
+   if(width<600)await page.locator('#menuToggle').click();
+   await page.locator('.nav-item[data-page="hydra"]').click();
+   const summary=page.locator('[data-hydra-section="geo"] > summary');
+   if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+   const cards=page.locator('#geoSources > .geo-source-card'),card=name=>cards.filter({has:page.getByText(name,{exact:true})});
+   await card('RoscomVPN').getByText('34 тегов',{exact:false}).waitFor();
+   assert.equal(await cards.count(),4);
+   assert.equal(await card('RoscomVPN').count(),1);
+   assert.equal(await card('RoscomVPN').locator('.geo-source-asset').count(),3);
+   assert.match(await card('RoscomVPN').innerText(),/12 тегов/);
+   assert.match(await card('RoscomVPN').innerText(),/31 тегов/);
+   assert.match(await card('Geo-Aggregator').innerText(),/310 тегов/);
+   assert.match(await card('Geo-Aggregator').innerText(),/1489 тегов/);
+   assert.equal(await card('ru_gov_zapret').locator('.geo-source-asset').count(),1);
+   assert.doesNotMatch(await card('Broken').innerText(),/999 тегов/);
+   assert.equal(await card('RoscomVPN').locator('[data-geo-edit]').count(),1);
+   assert.equal(await cards.evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),true);
+  }finally{await page.close();}
+ }
+});
