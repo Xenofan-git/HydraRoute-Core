@@ -1254,3 +1254,59 @@ test('slow GeoData status does not delay the dashboard or discard the open edito
   Object.assign(routing,original);savedRouting=previousSave;
  }
 });
+
+test('GeoData local file upload shows actual transmission progress separately from server validation', async()=>{
+ const page=await browser.newPage();page.setDefaultTimeout(5000);
+ try{
+  // Control browser upload events independently of server response timing.
+  await page.addInitScript(()=>{
+   class UploadFixture extends EventTarget{
+    constructor(){super();this.upload=new EventTarget();this.headers={};}
+    open(method,url){this.method=method;this.url=url;}
+    setRequestHeader(name,value){this.headers[name]=value;}
+    send(file){this.fileSize=file.size;window.__geoUploadFixture=this;}
+   }
+   window.XMLHttpRequest=UploadFixture;
+  });
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,extra_install_ready:true,assets:[{name:'geoip.dat',available:true,tags:1,size:1024}],extra_assets:[]}}));
+  await page.goto(baseURL);
+  await page.getByText('API подключён',{exact:true}).waitFor();
+  await page.locator('.nav-item[data-page="hydra"]').click();
+  const summary=page.locator('[data-hydra-section="geo"] > summary');
+  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  await page.getByText('Активные файлы',{exact:true}).waitFor();
+  await page.locator('#geoAdd').click();
+  await page.locator('#geoCustomTab').click();
+  const form=page.locator('#geoListForm'),status=form.locator('[data-load-status]'),submit=form.locator('[type=submit]');
+  await form.locator('[name=name]').fill('Local-Test');
+  await form.locator('[name=geoip_file]').setInputFiles({name:'sample.dat',mimeType:'application/octet-stream',buffer:Buffer.alloc(100)});
+  await submit.click();
+  await page.waitForFunction(()=>!!window.__geoUploadFixture);
+  const request=await page.evaluate(()=>{
+   const x=window.__geoUploadFixture;
+   return {method:x.method,kind:new URL(x.url,location.href).searchParams.get('kind'),size:x.fileSize,contentType:x.headers['Content-Type']};
+  });
+  assert.deepEqual(request,{method:'POST',kind:'geoip',size:100,contentType:'application/octet-stream'});
+  await page.evaluate(()=>window.__geoUploadFixture.upload.dispatchEvent(new ProgressEvent('progress',{lengthComputable:true,loaded:25,total:100})));
+  assert.match(await status.innerText(),/передача файла: 25%/);
+  await page.evaluate(()=>window.__geoUploadFixture.upload.dispatchEvent(new ProgressEvent('load',{lengthComputable:true,loaded:100,total:100})));
+  assert.match(await status.innerText(),/передано 100%, проверка на сервере/);
+  assert.equal(await submit.isDisabled(),true);
+  assert.doesNotMatch(await status.innerText(),/установлен/);
+  await page.evaluate(()=>{
+   const x=window.__geoUploadFixture;x.status=200;x.response={available:true};x.dispatchEvent(new Event('load'));
+  });
+  await status.getByText('Готово',{exact:false}).waitFor();
+  assert.match(await status.innerText(),/GeoIP — установлен/);
+  await page.waitForFunction(()=>!document.querySelector('#geoListForm [type=submit]').disabled);
+  await page.evaluate(()=>{window.__geoUploadFixture=null;});
+  await submit.click();
+  await page.waitForFunction(()=>!!window.__geoUploadFixture);
+  await page.evaluate(()=>{
+   const x=window.__geoUploadFixture;x.status=422;x.response={error:'invalid test file'};x.dispatchEvent(new Event('load'));
+  });
+  await status.getByText('Ошибка: invalid test file',{exact:false}).waitFor();
+  assert.doesNotMatch(await status.innerText(),/установлен/);
+  assert.equal(await submit.isDisabled(),false);
+ }finally{await page.close();}
+});
