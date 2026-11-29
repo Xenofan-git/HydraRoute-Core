@@ -48,6 +48,18 @@ func InspectStore(root string) StoreStatus {
 		result.Error = "GeoData pointer inspection failed"
 		return result
 	}
-	result.Ready = current != "" && !result.Pending
+	if current == "" || result.Pending {
+		return result
+	}
+	// Readiness requires both ordinary, nonempty, bounded asset files.
+	// This is a cheap structural check, not a content-integrity check.
+	for _, name := range []string{"geoip.dat", "geosite.dat"} {
+		info, err := os.Lstat(filepath.Join(root, current, name))
+		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > MaxBytes {
+			result.Error = "Missing or unsafe GeoData asset: " + name
+			return result
+		}
+	}
+	result.Ready = true
 	return result
 }
