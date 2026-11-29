@@ -44,9 +44,11 @@ sudo systemctl restart hydraroute-core.service
 
 The updater assumes the documented binary path, systemd service name, local health API at 127.0.0.1:17890, and service group hydraroute. The root helper is a separate executable so replacing or failing to start Core cannot prevent its recovery. Future helper revisions require an administrator to update that separate executable and restart the helper. Avoid changing configuration or starting other administrative operations during a binary installation. Core/Xray can be briefly unavailable during restart. An unrecoverable pending update blocks further installs until an administrator repairs it.
 
+The first official release is v1.0.0; v0.1.0 was a technical preview.
+
 For future releases from a reviewed clean checkout:
 ```sh
-deploy/build-panel-release.sh v0.2.0 /tmp/hrcore-release
+deploy/build-panel-release.sh v1.0.1 /tmp/hrcore-release
 # Only after tests pass and the version is approved:
-gh release create v0.2.0 --target "$(git rev-parse HEAD)" /tmp/hrcore-release/hrapi-linux-amd64 /tmp/hrcore-release/hrapi-linux-arm64 /tmp/hrcore-release/SHA256SUMS --title "HydraRoute Core v0.2.0" --notes "Release notes"
+gh release create v1.0.1 --target "$(git rev-parse HEAD)" /tmp/hrcore-release/hrapi-linux-amd64 /tmp/hrcore-release/hrapi-linux-arm64 /tmp/hrcore-release/SHA256SUMS --title "HydraRoute Core v1.0.1" --notes "Release notes"
 ```
