@@ -1183,3 +1183,35 @@ test('GeoData picker retries failed catalog and preview without discarding selec
   assert.ok(values.includes('geosite:test-site'));
  }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
+
+test('GeoData status failure does not prevent dashboard loading and can be retried', async()=>{
+ const page=await browser.newPage();page.setDefaultTimeout(5000);
+ let reads=0;
+ try{
+  await page.route('**/v1/geodata/status',r=>{
+   reads++;
+   if(reads!==2)return r.fulfill({status:503,json:{error:'database temporarily busy'}});
+   return r.fulfill({json:{ready:true,extra_install_ready:true,assets:[{name:'geoip.dat',available:true,tags:1,size:1024}],extra_assets:[]}});
+  });
+  await page.goto(baseURL);
+  await page.getByText('API подключён',{exact:true}).waitFor();
+  await page.locator('.nav-item[data-page="hydra"]').click();
+  const summary=page.locator('[data-hydra-section="geo"] > summary');
+  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  await page.getByText('Статус недоступен',{exact:true}).waitFor();
+  await page.locator('#geoStatusError').waitFor({state:'visible'});
+  assert.match(await page.locator('#geoStatusError').innerText(),/database temporarily busy/);
+  assert.equal(reads,1);
+  await page.locator('#geoReload').click();
+  await page.getByText('Активные файлы',{exact:true}).waitFor();
+  await page.locator('#geoStatusError').waitFor({state:'hidden'});
+  assert.equal(reads,2);
+  await page.locator('#geoReload').click();
+  await page.getByText('Статус недоступен',{exact:true}).waitFor();
+  await page.locator('#geoStatusError').waitFor({state:'visible'});
+  assert.equal(reads,3);
+  await page.getByText('API подключён',{exact:true}).waitFor();
+  await page.locator('.nav-item[data-page="rules"]').click();
+  await page.locator('.nav-item[data-page="rules"].active').waitFor();
+ }finally{await page.close();}
+});
