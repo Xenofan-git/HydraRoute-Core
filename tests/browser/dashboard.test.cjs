@@ -1023,6 +1023,7 @@ test('rules toolbar keeps add on left and styles strategy selector', async () =>
   assert.equal(await toolbar.locator('#addRuleButton').count(),1);
   assert.equal(await page.locator('.rules-table-heading #addRuleButton').count(),0);
   assert.equal(await add.textContent(),'Добавить правило');
+  assert.equal(await add.evaluate(el=>getComputedStyle(el).borderTopStyle),'dashed');
   const left=await add.boundingBox(),right=await page.locator('#exportRules').boundingBox();
   assert.ok(left.x+left.width<right.x);
   assert.ok(Math.abs(left.y-right.y)<5);
@@ -1919,6 +1920,7 @@ test('DNS general state, unclipped help and single source of shared DNS settings
    await page.locator('.dns-service-section>summary').filter({hasText:/^Общий DNS/}).click();
    const gap=await page.locator('#dnsAddServer').evaluate(el=>el.getBoundingClientRect().top-document.querySelector('#dnsCoreServers').getBoundingClientRect().bottom);
    assert.ok(gap>=13&&gap<=16,'add server gap: '+gap);
+   assert.ok((await page.locator('#dnsAddServer').boundingBox()).height>=42);
    const help=page.locator('[aria-label="Пояснение: DNS-серверы"]');
    await help.scrollIntoViewIfNeeded();await help.hover();
    const popup=page.locator('#smartHelpPopup');await popup.waitFor();
@@ -1995,4 +1997,38 @@ test('DNS catch-all card preserves exclusions independently of selected outbound
   assert.equal(await card.locator('input[value="One"]').isChecked(),false);
 
  }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
+});
+
+test('DNS add catalog closes in manual mode, uses theme, and help icons are filled',async()=>{
+ for(const width of [1280,390]){
+  const page=await browser.newPage({viewport:{width,height:844}});page.setDefaultTimeout(7000);
+  try{
+   await page.route('**/v1/dns',r=>r.fulfill({json:{config:{enabled:true,servers:[],hosts:[]},status:{running:true},stats:{}}}));
+   await page.goto(baseURL);
+   if(!await page.locator('.nav-item[data-page="dns"]').isVisible())await page.locator('#menuToggle').click();
+   await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="service"]').click();
+   assert.equal(await page.locator('.dns-core-info').count(),0);
+   for(const label of ['Общий DNS','DNS для правил','DNS для доменов']){
+    const help=page.locator('[aria-label="Пояснение: '+label+'"]');
+    const filled=await help.evaluate(el=>{const s=getComputedStyle(el),p=document.createElement('span');p.style.color='var(--accent)';el.append(p);const ok=s.backgroundColor===getComputedStyle(p).color;p.remove();return ok;});
+    assert.ok(filled,label);
+   }
+   const domain=page.locator('.dns-service-section>summary').filter({hasText:'DNS для доменов'});
+   await domain.click();assert.ok((await page.locator('#dnsDomainAdd').boundingBox()).height>=42);
+   await page.locator('.dns-service-section>summary').filter({hasText:/^Общий DNS/}).click();
+   await page.locator('#dnsAddServer').click();
+   const menu=page.locator('#dnsPresetMenu'),toggle=page.locator('#dnsPresetToggle'),search=page.locator('#dnsPresetSearch');
+   await toggle.click();await menu.waitFor();
+   for(const theme of ['dark','light']){
+    await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+    const style=await search.evaluate(el=>{const s=getComputedStyle(el),p=document.createElement('span');p.style.color='var(--surface2)';el.parentElement.append(p);const bg=getComputedStyle(p).color;p.remove();return {bg:s.backgroundColor,expected:bg,radius:s.borderRadius,scroll:getComputedStyle(el.parentElement).scrollbarWidth};});
+    assert.equal(style.bg,style.expected);assert.equal(style.radius,'9px');assert.equal(style.scroll,'thin');
+   }
+   await search.fill('AdFilter');assert.ok(await menu.locator('[data-dns-preset]:visible').count()>0);
+   await page.locator('[data-mode="manual"]').click();await menu.waitFor({state:'hidden'});assert.equal(await toggle.getAttribute('aria-expanded'),'false');assert.ok(await page.locator('#dnsModalName').isVisible());
+   await page.locator('[data-mode="list"]').click();assert.equal(await menu.isVisible(),false);
+   await toggle.click();await menu.waitFor();await search.press('Escape');await menu.waitFor({state:'hidden'});
+   await page.locator('.dns-add-modal [data-close]').click();
+  }finally{await page.close();}
+ }
 });
