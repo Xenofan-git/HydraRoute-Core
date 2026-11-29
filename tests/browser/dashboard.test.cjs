@@ -1568,7 +1568,12 @@ test('rule editor destination labels expose exact help text on hover and touch',
    for(const [label,expected] of tips){
     const trigger=page.getByRole('button',{name:'Пояснение: '+label,exact:true});
     assert.equal(await trigger.getAttribute('type'),'button');
-    assert.equal(await trigger.innerText(),'!');
+    const geometry=await trigger.evaluate(el=>{
+     const svg=el.querySelector('svg'),circle=svg.querySelector('circle'),mark=svg.querySelector('path'),dot=svg.querySelector('circle:last-child');
+     const r=el.getBoundingClientRect(),s=svg.getBoundingClientRect();
+     return {width:r.width,height:r.height,dx:(r.left+r.width/2)-(s.left+s.width/2),dy:(r.top+r.height/2)-(s.top+s.height/2),cx:circle.getAttribute('cx'),cy:circle.getAttribute('cy'),path:mark.getAttribute('d'),dot:dot.getAttribute('cx')};
+    });
+    assert.deepEqual(geometry,{width:15,height:15,dx:0,dy:0,cx:'8',cy:'8',path:'M8 4.5V8.5',dot:'8'});
     if(mobile)await trigger.tap();else await trigger.hover();
     const popup=page.locator('#smartHelpPopup');await popup.waitFor();
     assert.equal(await popup.innerText(),expected);

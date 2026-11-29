@@ -673,7 +673,8 @@ body{min-height:100vh}
 @media(max-width:520px){.health-control-grid{row-gap:8px}.health-control-row{gap:5px}.health-control-editor>.form-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* Smart Health context help stays within the viewport, outside clipping cards. */
-.smart-help-trigger{display:inline-grid!important;place-items:center;vertical-align:middle;width:15px;height:15px;min-width:15px;padding:0;margin:0 0 0 6px;border:1px solid var(--muted);border-radius:50%;background:transparent;color:var(--muted);font:700 10px/1 system-ui,sans-serif;box-shadow:none;cursor:help}
+.smart-help-trigger{display:inline-flex!important;align-items:center;justify-content:center;vertical-align:middle;flex:0 0 15px;width:15px;height:15px;min-width:15px;max-width:15px;min-height:15px;max-height:15px;box-sizing:border-box;padding:0;margin:0 0 0 6px;border:0;border-radius:50%;background:transparent;color:var(--muted);line-height:1;box-shadow:none;cursor:help;appearance:none}
+.smart-help-trigger>svg{display:block;flex:none;width:15px;height:15px;pointer-events:none}
 .smart-help-trigger:hover,.smart-help-trigger:focus-visible{color:var(--accent);border-color:var(--accent);outline:none}
 .smart-health-label{min-width:0}
 .smart-health-action-help{display:inline-flex;align-items:center;gap:0;max-width:100%;border:1px solid var(--line);border-radius:11px;background:var(--surface2);color:var(--text);transition:border-color .18s}
