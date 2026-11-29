@@ -1078,3 +1078,62 @@ test('large GeoData category catalog renders bounded pages and searches the comp
   assert.equal(await page.locator('#ruleGeoValues').inputValue(),'');
  }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
+
+test('GeoData picker reuses successful catalogs only within the open dialog', async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();page.setDefaultTimeout(5000);
+ const reads={ip:0,site:0,preview:0};
+ try{
+  Object.assign(routing,{enabled:true,domain_strategy:'',rules:[{id:'cache-test',name:'Cache test',enabled:true,match_type:'domain',values:['domain:example.test'],action:'direct'}]});
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,assets:[{name:'geoip.dat',available:true},{name:'geosite.dat',available:true}],extra_assets:[]}}));
+  await page.route('**/v1/geodata/browse?*',r=>{
+   const params=new URL(r.request().url()).searchParams;
+   if(params.get('tag')){
+    reads.preview++;
+    return r.fulfill({json:{items:['192.0.2.0/24'],total:1}});
+   }
+   if(params.get('file')==='geoip.dat'){
+    reads.ip++;
+    return r.fulfill({json:{categories:[{tag:'ip-only',count:1}],total:1}});
+   }
+   reads.site++;
+   if(reads.site===1)return r.fulfill({status:503,json:{error:'temporary unavailable'}});
+   return r.fulfill({json:{categories:[{tag:'site-only',count:1}],total:1}});
+  });
+  await page.goto(baseURL);
+  await page.locator('[data-edit-rule="0"]').click();
+  await page.locator('#chooseRuleGeo').click();
+  const select=page.locator('#ruleGeoFile');
+  const ip=page.locator('#ruleGeoTags button[data-view-tag="ip-only"]');
+  const site=page.locator('#ruleGeoTags button[data-view-tag="site-only"]');
+  await ip.waitFor();
+  await page.locator('#ruleGeoTags input[data-tag="geoip:ip-only"]').check();
+  await select.selectOption('geosite.dat');
+  await page.getByText('Не удалось прочитать базу:',{exact:false}).waitFor();
+  await select.selectOption('geoip.dat');
+  await ip.waitFor();
+  assert.equal(reads.ip,1);
+  assert.equal(await page.locator('#ruleGeoTags input[data-tag="geoip:ip-only"]').isChecked(),true);
+  await select.selectOption('geosite.dat');
+  await site.waitFor();
+  assert.equal(reads.site,2);
+  await select.selectOption('geoip.dat');
+  await ip.waitFor();
+  await select.selectOption('geosite.dat');
+  await site.waitFor();
+  assert.equal(reads.site,2);
+  await select.selectOption('geoip.dat');
+  await ip.waitFor();
+  assert.equal(reads.ip,1);
+  for(let i=1;i<=2;i++){
+   await ip.click();
+   await page.locator('#ruleGeoContent pre').waitFor();
+   assert.equal(reads.preview,i);
+  }
+  await page.locator('#cancelRuleGeo').click();
+  await page.locator('#chooseRuleGeo').click();
+  await ip.waitFor();
+  assert.equal(reads.ip,2);
+  assert.equal(await page.locator('#ruleGeoTags input[data-tag="geoip:ip-only"]').isChecked(),false);
+ }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
+});
