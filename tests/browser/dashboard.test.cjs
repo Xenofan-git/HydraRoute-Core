@@ -1215,3 +1215,42 @@ test('GeoData status failure does not prevent dashboard loading and can be retri
   await page.locator('.nav-item[data-page="rules"].active').waitFor();
  }finally{await page.close();}
 });
+
+test('slow GeoData status does not delay the dashboard or discard the open editor', async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();page.setDefaultTimeout(5000);
+ let releaseStatus;
+ const delayedStatus=new Promise(resolve=>{releaseStatus=resolve;});
+ let statusReads=0;
+ try{
+  Object.assign(routing,{enabled:true,domain_strategy:'',rules:[{id:'slow-status-test',name:'Slow status test',enabled:true,match_type:'domain',values:['domain:example.test'],action:'direct'}]});
+  await page.route('**/v1/geodata/status',async r=>{
+   statusReads++;
+   await delayedStatus;
+   return r.fulfill({json:{ready:true,assets:[{name:'geoip.dat',available:true}],extra_assets:[]}});
+  });
+  await page.route('**/v1/geodata/browse?*',r=>r.fulfill({json:{categories:[{tag:'example',count:1}],total:1}}));
+  await page.goto(baseURL);
+  await page.getByText('API подключён',{exact:true}).waitFor();
+  assert.equal(statusReads,1);
+  await page.locator('.nav-item[data-page="hydra"]').click();
+  const summary=page.locator('[data-hydra-section="geo"] > summary');
+  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  await page.getByText('Проверка состояния…',{exact:true}).waitFor();
+  await page.locator('.nav-item[data-page="rules"]').click();
+  await page.locator('[data-edit-rule="0"]').click();
+  await page.locator('#ruleComment').fill('Unsaved comment');
+  await page.locator('#chooseRuleGeo').click();
+  assert.equal(await page.locator('#chooseRuleGeo').isDisabled(),true);
+  releaseStatus();
+  await page.locator('#ruleGeoTags input[data-tag="geoip:example"]').waitFor();
+  assert.equal(await page.locator('#ruleComment').inputValue(),'Unsaved comment');
+  assert.equal(statusReads,1);
+  await page.locator('#cancelRuleGeo').click();
+ }finally{
+  releaseStatus();
+  await page.close();
+  for(const k of Object.keys(routing))delete routing[k];
+  Object.assign(routing,original);savedRouting=previousSave;
+ }
+});
