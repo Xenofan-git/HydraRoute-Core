@@ -95,6 +95,8 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.56.1
           npx --no-install playwright install --with-deps chromium
+      - name: Run GeoData install state regression tests
+        run: node --test tests/browser/geodata-install-status.test.cjs
       - name: Run dashboard browser interaction tests
         run: node --test tests/browser/dashboard.test.cjs
 
