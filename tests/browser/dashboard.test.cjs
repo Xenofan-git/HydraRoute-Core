@@ -2041,3 +2041,27 @@ test('DNS add catalog closes in manual mode, uses theme, and help icons are fill
   }finally{await page.close();}
  }
 });
+
+test('rule diagnostics compact stats and partial overlap card are left aligned',async()=>{
+ for(const viewport of [{width:1280,height:800},{width:390,height:700}]){
+  const original=JSON.parse(JSON.stringify(routing));
+  const page=await browser.newPage({viewport});page.setDefaultTimeout(6000);
+  try{
+   Object.assign(routing,{enabled:true,rules:[
+    {id:'compact-a',name:'Direct',enabled:true,match_type:'domain',values:['domain:example.test'],action:'direct'},
+    {id:'compact-b',name:'Russia',enabled:true,match_type:'domain',values:['domain:example.test','domain:other.test'],action:'profile',profile_id:'foreign'}]});
+   await page.route('**/v1/routing/diagnostics',r=>r.fulfill({json:{state:'checked',checked_rules:2,geo_expanded:25,findings:[{earlier_id:'compact-a',later_id:'compact-b',earlier_position:1,later_position:2,kind:'partial_domains',different_target:true,covered_domains:606,total_domains:1428,examples:['domain:a.example.test','domain:b.example.test','domain:c.example.test','domain:d.example.test']}]}}));
+   await page.goto(baseURL);await page.locator('#ruleDiagnosticsButton').click();
+   const dialog=page.locator('#ruleDiagnosticsDialog');
+   await dialog.getByText('Частичное перекрытие доменов',{exact:true}).waitFor();
+   const result=await dialog.evaluate(el=>{
+    const stats=el.querySelector('.rule-diag-stats'),ps=[...stats.children],card=el.querySelector('article.rule-diag-finding'),items=[...card.children],style=getComputedStyle(card);
+    const rect=e=>e.getBoundingClientRect();
+    return {statGap:rect(ps[1]).top-rect(ps[0]).bottom,cardGap:style.rowGap,align:items.map(e=>getComputedStyle(e).textAlign),left:items.map(e=>rect(e).left),padding:items.filter(e=>e.matches('p')).map(e=>getComputedStyle(e).padding),height:rect(card).height,dialogHeight:rect(el).height,sections:[...el.children,...el.querySelector('.rule-diag-body').children].map(e=>[e.className,rect(e).height,getComputedStyle(e).margin,getComputedStyle(e).fontSize]),overflow:el.scrollWidth>el.clientWidth+1};
+   });
+   assert.ok(Math.abs(result.statGap)<1,JSON.stringify(result));assert.equal(result.cardGap,'2px');assert.ok(result.align.every(x=>x==='left'));assert.ok(result.left.every(x=>Math.abs(x-result.left[0])<1));assert.ok(result.padding.every(x=>x==='0px'));assert.equal(result.overflow,false);
+   if(viewport.width===1280){assert.ok(result.height<180,JSON.stringify(result));assert.ok(result.dialogHeight<500,JSON.stringify(result));}
+   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();await dialog.waitFor({state:'detached'});
+  }finally{await page.close();for(const key of Object.keys(routing))delete routing[key];Object.assign(routing,original);}
+ }
+});

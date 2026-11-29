@@ -40,9 +40,11 @@ function renderDialog(){
  body.append(node('p','rule-diag-status',summary()));
  if(error)body.append(node('p','rule-diag-warning',error));
  if(report){
-  body.append(node('p','muted-note','Проверено активных условных правил: '+Number(report.checked_rules||0)));
+  const stats=node('div','rule-diag-stats muted-note');
+  stats.append(node('p','','Проверено активных условных правил: '+Number(report.checked_rules||0)));
+  stats.append(node('p','','Раскрыто геокатегорий: '+Number(report.geo_expanded||0)+' из '+(Number(report.geo_expanded||0)+(report.geo_unresolved||[]).length)));
+  body.append(stats);
   if(report.truncated)body.append(node('p','rule-diag-warning','Достигнут лимит анализа. Результат неполный.'));
-  body.append(node('p','muted-note','Раскрыто геокатегорий: '+Number(report.geo_expanded||0)+' из '+(Number(report.geo_expanded||0)+(report.geo_unresolved||[]).length)));
   if(report.geo_unresolved?.length){
    const labels={busy:'Диагностика занята — повторите проверку',budget:'Лимит анализа',asset_unavailable:'Файл недоступен или не прошёл проверку',missing_or_empty:'Категория отсутствует или пуста',unsupported:'Неподдерживаемое условие',category_invalid:'Ошибка чтения категории',analysis_rejected:'Условие или лимит компилятора',not_processed:'Не обработано'};
    const details=node('details','rule-diag-finding'),head=node('summary','rule-diag-warning','Не проверены по содержимому: '+report.geo_unresolved.length);details.append(head);
