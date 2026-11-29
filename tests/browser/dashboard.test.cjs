@@ -1465,3 +1465,59 @@ test('GeoData groups installed provider files and shows separate verified tag co
   }finally{await page.close();}
  }
 });
+
+test('GeoData picker orders installed files by provider then type with base pair first',async()=>{
+ const page=await browser.newPage();page.setDefaultTimeout(7000);
+ try{
+  const a=(name,source,kind,available=true)=>({name,source,kind,available,sha256:'a'.repeat(64)});
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,base_source:'Geo-Aggregator',assets:[{name:'geosite.dat',available:true},{name:'geoip.dat',available:true}],extra_assets:[
+   a('ros-ip.dat','RoscomVPN','geoip'),a('ru-ip.dat','RU-Block','geoip'),a('meta-site.dat','Meta-Rules','geosite'),a('ros-site.dat','RoscomVPN','geosite'),a('ru-site.dat','RU-Block','geosite'),a('zapret.dat','ru_gov_zapret','geosite'),a('hidden.dat','RU-Block','geosite',false),a('extra-base.dat','Geo-Aggregator','geoip'),a('custom.dat','Custom','geoip')
+  ]}}));
+  await page.route('**/v1/geodata/browse?*',r=>r.fulfill({json:{categories:[{tag:'same',count:1}],total:1}}));
+  await page.goto(baseURL);await page.locator('[data-edit-rule="0"]').click();await page.locator('#chooseRuleGeo').click();
+  const select=page.locator('#ruleGeoFile');
+  assert.deepEqual(await select.locator('option').evaluateAll(els=>els.map(el=>el.value)),['geoip.dat','geosite.dat','extra-base.dat','ru-ip.dat','ru-site.dat','ros-ip.dat','ros-site.dat','zapret.dat','meta-site.dat','custom.dat']);
+  await select.selectOption('ros-site.dat');
+  await page.locator('#ruleGeoTags input[data-tag="ext:ros-site.dat:same"]').check();
+  await select.selectOption('ru-ip.dat');
+  await page.locator('#ruleGeoTags input[data-tag="ext-ip:ru-ip.dat:same"]').check();
+  await page.locator('#applyRuleGeo').click();
+  const values=await page.locator('#ruleGeoValues').inputValue();
+  assert.ok(values.includes('ext:ros-site.dat:same'));assert.ok(values.includes('ext-ip:ru-ip.dat:same'));
+ }finally{await page.close();}
+});
+
+test('GeoData selected categories show one readable row with original identity preserved',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}});page.setDefaultTimeout(7000);
+ const file='hr-geosite-RoscomVPN-'+'a'.repeat(64)+'.dat';
+ const raw='ext:'+file+':epicgames';
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ try{
+  Object.assign(routing,{enabled:true,domain_strategy:'',rules:[{id:'readable',name:'Readable',enabled:true,match_type:'domain',values:[raw,'geosite:google'],action:'direct'}]});
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,base_source:'Geo-Aggregator',assets:[{name:'geosite.dat',available:true}],extra_assets:[{name:file,source:'RoscomVPN',kind:'geosite',available:true,sha256:'a'.repeat(64)}]}}));
+  await page.route('**/v1/geodata/browse?*',r=>r.fulfill({json:{categories:[{tag:'epicgames',count:1}],total:1}}));
+  await page.goto(baseURL);await page.locator('[data-edit-rule="0"]').click();
+  const rows=page.locator('#ruleGeoReadable .rule-geo-readable-row');
+  assert.equal(await rows.count(),2);
+  assert.match(await rows.first().innerText(),/epicgames/);
+  assert.match(await rows.first().innerText(),/RoscomVPN · GeoSite/);
+  assert.doesNotMatch(await rows.first().innerText(),/aaaaaa/);
+  assert.equal(await page.locator('#ruleGeoValues').isVisible(),false);
+  assert.equal(await rows.first().getAttribute('data-tag'),raw);
+  const rects=await rows.evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {top:r.top,bottom:r.bottom};}));
+  assert.ok(rects[1].top>=rects[0].bottom);
+  await page.locator('#chooseRuleGeo').click();
+  assert.equal(await page.locator('#ruleGeoSelected .rule-geo-readable-row').count(),2);
+  await page.locator('#ruleGeoSelected .rule-geo-readable-row').first().locator('.rule-geo-readable-tag').click();
+  await page.locator('#cancelRuleGeo').click();
+  assert.equal(await rows.count(),2);
+  await page.locator('#chooseRuleGeo').click();await page.locator('#applyRuleGeo').click();
+  assert.equal(await page.locator('#ruleGeoValues').inputValue(),raw+'\ngeosite:google');
+  await rows.nth(1).locator('.rule-geo-readable-tag').click();
+  assert.equal(await page.locator('#ruleGeoValues').inputValue(),raw);
+  await page.locator('#ruleEditorForm button[type=submit]').click();
+  await page.locator('#toastClose').click();await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.deepEqual(savedRouting.rules[0].values,[raw]);
+ }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
+});

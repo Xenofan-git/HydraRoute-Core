@@ -1520,3 +1520,14 @@ body{min-height:100vh}
 .geo-preset-operation{margin-top:8px}.geo-preset-operation[hidden]{display:none}.geo-preset-operation [data-load-status]{line-height:1.4;overflow-wrap:anywhere}
 
 #geoSources .geo-source-asset+.geo-source-asset{border-top:1px solid var(--line);padding-top:7px;margin-top:3px}
+
+/* Readable GeoData conditions: one category per row; raw identity remains in the form. */
+.rule-geo-readable-list{display:grid;gap:4px;min-height:54px;max-height:190px;overflow:auto;border:1px solid var(--line);border-radius:7px;padding:6px;min-width:0}
+.rule-geo-readable-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) auto;align-items:center;gap:8px;width:100%;min-width:0;text-align:left;border:1px solid var(--line);border-radius:5px;background:var(--surface2);color:var(--text);font-size:12px;padding:5px 7px;cursor:pointer}
+.rule-geo-readable-tag,.rule-geo-readable-source{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rule-geo-readable-source{color:var(--muted);text-align:right}
+.rule-geo-readable-row>span:last-child{color:var(--accent);font-size:15px}
+.rule-geo-technical summary{cursor:pointer;font-size:11px;color:var(--muted)}
+.rule-geo-technical textarea{width:100%;margin-top:5px}
+#ruleGeoSelected{display:flex;flex-direction:column;flex-wrap:nowrap}
+#ruleGeoSelected .rule-geo-readable-row{flex:none}
