@@ -1540,3 +1540,6 @@ body{min-height:100vh}
 .rules-destination-name{min-width:0;overflow-wrap:anywhere;font-weight:500}
 .rules-destination-source{font-size:12px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
 .rules-destination-main .rules-count{flex:none}
+
+.rules-modal .rule-field-heading{display:flex;align-items:center;gap:0;min-width:0}
+.rules-modal .rule-field-heading label{margin:0}

@@ -1555,3 +1555,28 @@ test('routing table shows readable GeoData destination and aligns all outgoing t
   }
  }finally{for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
+
+test('rule editor destination labels expose exact help text on hover and touch',async()=>{
+ for(const mobile of [false,true]){
+  const page=await browser.newPage({viewport:{width:mobile?390:1280,height:844},hasTouch:mobile,isMobile:mobile});page.setDefaultTimeout(7000);
+  try{
+   await page.goto(baseURL);await page.locator('#addRuleButton').click();
+   const tips=[
+    ['Домены и IP','Добавлять домены без http и https, поддомены подтягиваются автоматически'],
+    ['GeoSite / GeoIP','Выберите категории из списка, предварительно загрузив нужные GeoDat файлы в разделе Hydra']
+   ];
+   for(const [label,expected] of tips){
+    const trigger=page.getByRole('button',{name:'Пояснение: '+label,exact:true});
+    assert.equal(await trigger.getAttribute('type'),'button');
+    assert.equal(await trigger.innerText(),'!');
+    if(mobile)await trigger.tap();else await trigger.hover();
+    const popup=page.locator('#smartHelpPopup');await popup.waitFor();
+    assert.equal(await popup.innerText(),expected);
+    assert.equal(await trigger.getAttribute('aria-describedby'),'smartHelpPopup');
+    assert.ok(await popup.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;}));
+    await page.keyboard.press('Escape');assert.equal(await popup.isVisible(),false);
+   }
+   assert.equal(await page.locator('#ruleEditorForm').count(),1);
+  }finally{await page.close();}
+ }
+});
