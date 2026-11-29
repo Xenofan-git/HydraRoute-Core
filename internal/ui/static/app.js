@@ -124,18 +124,22 @@ function openRuleGeoPicker(){
  const overlay=document.createElement('div');overlay.id='ruleGeoPicker';overlay.className='connection-modal-backdrop open rule-geo-backdrop';
  overlay.innerHTML='<section class="card connection-modal rule-geo-modal" role="dialog" aria-modal="true" aria-labelledby="ruleGeoTitle"><div class="section-title"><h2 id="ruleGeoTitle">Категории Geo баз</h2><button type="button" class="copy-btn" id="closeRuleGeo" aria-label="Закрыть">×</button></div><div class="rule-geo-toolbar"><select id="ruleGeoFile" aria-label="Геобаза">'+(files.length?files.map(a=>'<option value="'+esc(a.name)+'">'+esc(geoFileLabel(a))+'</option>').join(''):'<option value="">Нет доступных файлов</option>')+'</select><input id="ruleGeoSearch" placeholder="Поиск категории" aria-label="Поиск категории"><button type="button" class="button secondary" id="markRuleGeo">Отметить найденные</button></div><div id="ruleGeoMeta" class="rules-interface-note"></div><div class="rule-geo-columns"><div id="ruleGeoTags" class="rule-geo-list"></div><div id="ruleGeoContent" class="rule-geo-content">Выберите категорию слева, чтобы посмотреть её содержимое.</div></div><div class="rule-geo-footer"><div id="ruleGeoSelected" class="rule-geo-chips"></div><button type="button" class="button secondary" id="clearRuleGeo">Снять всё</button></div><div class="form-actions"><button type="button" class="button secondary" id="cancelRuleGeo">Закрыть</button><button type="button" class="button primary" id="applyRuleGeo">Применить</button></div></section>';
  document.body.appendChild(overlay);
- let shown=[],categories=[],generation=0,previewGeneration=0,loading=false;
+ let shown=[],categories=[],generation=0,previewGeneration=0,loading=false,categoryPage=0;
+ const categoryPageSize=200;
  const alive=()=>overlay.isConnected&&field.isConnected;
  const drawSelected=()=>{$('ruleGeoSelected').innerHTML=[...selected].map(v=>'<button type="button" class="rule-geo-chip" data-tag="'+esc(v)+'">'+esc(v)+' ×</button>').join('')+'<span class="rules-interface-note">Выбрано '+selected.size+'</span>';};
  const draw=()=>{
   const file=$('ruleGeoFile').value,prefix=file==='geoip.dat'?'geoip:':file==='geosite.dat'?'geosite:':(files.find(a=>a.name===file)?.kind==='geoip'?'ext-ip:':'ext:')+file+':',q=$('ruleGeoSearch').value.trim().toLowerCase();
   shown=categories.filter(v=>v.tag.toLowerCase().includes(q)).map(v=>({...v,value:prefix+v.tag}));
-  $('ruleGeoTags').innerHTML=shown.map(v=>'<div class="rule-geo-tag"><input type="checkbox" aria-label="Выбрать '+esc(v.value)+'" data-tag="'+esc(v.value)+'" '+(selected.has(v.value)?'checked':'')+'><button type="button" data-view-tag="'+esc(v.tag)+'">'+esc(v.tag)+'</button><small>'+Number(v.count)+'</small></div>').join('')||'<div class="rules-interface-note">'+(loading?'Загрузка категорий…':'Нет найденных категорий')+'</div>';
+  const pageCount=Math.max(1,Math.ceil(shown.length/categoryPageSize));categoryPage=Math.min(categoryPage,pageCount-1);
+  const start=categoryPage*categoryPageSize,visible=shown.slice(start,start+categoryPageSize);
+  $('ruleGeoTags').innerHTML=visible.map(v=>'<div class="rule-geo-tag"><input type="checkbox" aria-label="Выбрать '+esc(v.value)+'" data-tag="'+esc(v.value)+'" '+(selected.has(v.value)?'checked':'')+'><button type="button" data-view-tag="'+esc(v.tag)+'">'+esc(v.tag)+'</button><small>'+Number(v.count)+'</small></div>').join('')||'<div class="rules-interface-note">'+(loading?'Загрузка категорий…':'Нет найденных категорий')+'</div>';
+  if(pageCount>1)$('ruleGeoTags').insertAdjacentHTML('beforeend','<div class="row rule-geo-page-controls"><button type="button" class="button secondary" data-category-page="prev" '+(categoryPage===0?'disabled':'')+'>Назад</button><small aria-live="polite">'+(start+1)+'–'+(start+visible.length)+' из '+shown.length+'</small><button type="button" class="button secondary" data-category-page="next" '+(categoryPage+1===pageCount?'disabled':'')+'>Далее</button></div>');
   $('markRuleGeo').disabled=loading||!shown.length;$('markRuleGeo').textContent='Отметить найденные ('+shown.length+')';drawSelected();
  };
  const request=(file,tag='',offset=0)=>api('/v1/geodata/browse?'+new URLSearchParams({file,tag,offset}));
  const load=async()=>{
-  const ticket=++generation;++previewGeneration;categories=[];loading=true;draw();
+  const ticket=++generation;++previewGeneration;categories=[];categoryPage=0;loading=true;draw();
   const file=$('ruleGeoFile').value;
   $('ruleGeoContent').textContent='Выберите категорию слева, чтобы посмотреть её содержимое.';
   $('ruleGeoMeta').textContent=file?'Чтение базы…':'Нет доступных файлов';
@@ -162,9 +166,9 @@ function openRuleGeoPicker(){
  };
  const close=()=>{++generation;++previewGeneration;overlay.remove();};
  $('closeRuleGeo').onclick=close;$('cancelRuleGeo').onclick=close;
- $('ruleGeoFile').onchange=load;$('ruleGeoSearch').oninput=draw;
+ $('ruleGeoFile').onchange=load;$('ruleGeoSearch').oninput=()=>{categoryPage=0;draw();$('ruleGeoTags').scrollTop=0;};
  $('ruleGeoTags').onchange=e=>{const v=e.target.dataset.tag;if(!v)return;if(e.target.checked&&selected.size>=512&&!selected.has(v)){e.target.checked=false;toast('Допустимо не более 512 условий',true);return;}e.target.checked?selected.add(v):selected.delete(v);drawSelected();};
- $('ruleGeoTags').onclick=e=>{const v=e.target.dataset.viewTag;if(v)preview(v);};
+ $('ruleGeoTags').onclick=e=>{const direction=e.target.dataset.categoryPage;if(direction==='next'||direction==='prev'){if(e.target.disabled)return;categoryPage=Math.max(0,categoryPage+(direction==='next'?1:-1));draw();$('ruleGeoTags').scrollTop=0;return;}const v=e.target.dataset.viewTag;if(v)preview(v);};
  $('ruleGeoSelected').onclick=e=>{const v=e.target.dataset.tag;if(v){selected.delete(v);draw();}};
  $('markRuleGeo').onclick=()=>{if(new Set([...selected,...shown.map(v=>v.value)]).size>512){toast('Сузьте поиск: допустимо не более 512 условий',true);return;}shown.forEach(v=>selected.add(v.value));draw();};
  $('clearRuleGeo').onclick=()=>{selected.clear();draw();};
