@@ -1198,7 +1198,7 @@ body{min-height:100vh}
     max-width: 100%;
     padding: 6px 28px;
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: 999px;
     background: var(--surface);
     color: var(--text);
     font: inherit;

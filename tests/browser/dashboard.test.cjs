@@ -1847,6 +1847,7 @@ test('selected GeoSite list uses themed scrolling and default target uses medium
     await page.goto(baseURL);
     const target=page.locator('#routingDefaultTrigger');await target.waitFor();
     assert.equal(await target.evaluate(e=>getComputedStyle(e).fontWeight),'600');
+    assert.equal(await target.evaluate(e=>getComputedStyle(e).borderRadius),'999px');
     await target.click();
     assert.equal(await page.locator('.rules-default-option').first().evaluate(e=>getComputedStyle(e).fontWeight),'600');
     await page.keyboard.press('Escape');
@@ -1955,4 +1956,24 @@ test('DNS rule checkboxes persist exclusions and default new servers to allowed'
   assert.equal(await page.locator('[data-dns-rule-id="'+id+'"][value="New"]').isChecked(),true);
   assert.equal(await boxes.nth(0).isChecked(),false);
  }finally{await page.close();}
+});
+
+test('DNS catch-all card preserves exclusions independently of selected outbound',async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
+ let cfg={enabled:true,servers:[{name:'One',protocol:'DoH',address:'https://one.test/dns-query',enabled:true},{name:'Two',protocol:'DoH',address:'https://two.test/dns-query',enabled:true}],hosts:[]};
+ try{
+  Object.assign(routing,{enabled:true,default_action:'profile',default_profile_id:'foreign'});
+  await page.route('**/v1/dns',r=>{if(r.request().method()==='PUT')cfg=r.request().postDataJSON();return r.fulfill({json:{config:cfg,status:{running:true},stats:{}}});});
+  await page.goto(baseURL);await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="service"]').click();
+  const open=async()=>{const s=page.locator('.dns-service-section>summary').filter({hasText:'DNS для правил'});if(!await s.evaluate(e=>e.parentElement.open))await s.click();};
+  await open();const card=page.locator('#dnsDefaultRuleCard'),boxes=card.locator('input');
+  assert.match(await card.innerText(),/foreign/i);assert.equal(await boxes.count(),2);assert.ok(await boxes.nth(0).isChecked());
+  await boxes.nth(0).uncheck();await page.locator('#dnsRuleSave').click();
+  await page.waitForFunction(()=>document.querySelector('#toastClose'));
+  assert.deepEqual(cfg.default_rule_dns_excluded,['One']);assert.equal(Object.keys(cfg.rule_dns_excluded||{}).length,0);
+  routing.default_profile_id='torrent';
+  await page.reload();await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="service"]').click();await open();
+  assert.match(await card.innerText(),/torrent/i);assert.equal(await boxes.nth(0).isChecked(),false);assert.equal(await boxes.nth(1).isChecked(),true);
+ }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });

@@ -278,3 +278,63 @@ func TestRuleDNSLegacyMigration(t *testing.T) {
 		t.Fatal(c.RuleDNS, c.RuleDNSExcluded)
 	}
 }
+
+func TestDefaultRuleDNSExclusions(t *testing.T) {
+	var oneHits, twoHits atomic.Int32
+	one := startFakeDNSUpstream(t, "192.0.2.10", &oneHits)
+	two := startFakeDNSUpstream(t, "192.0.2.20", &twoHits)
+	path := t.TempDir() + "/dns.json"
+	m := New(path)
+	c := m.Config()
+	c.Enabled = true
+	c.AutoProvider = false
+	c.Port = freeDNSPort(t)
+	c.Servers = []Server{{Name: "one", Protocol: "Do53", Address: one, Enabled: true}, {Name: "two", Protocol: "Do53", Address: two, Enabled: true}}
+	c.DefaultProvider = "one"
+	c.DefaultRuleDNSExcluded = []string{"one"}
+	c.DomainGroups = []DomainGroup{{Name: "special", Domains: []string{"group.test"}, Servers: []string{"one"}}}
+	if e := m.Save(c); e != nil {
+		t.Fatal(e)
+	}
+	m = New(path)
+	routing := compiler.RoutingConfig{Enabled: true, DefaultAction: "profile", DefaultProfileID: "foreign", Rules: []compiler.RoutingRule{{ID: "direct", Enabled: true, MatchType: "domain", Values: []string{"domain:direct.test"}}}}
+	m.SetRoutingConfig(routing)
+	if e := m.Start(); e != nil {
+		t.Fatal(e)
+	}
+	defer m.Stop()
+	ask := func(host string, rcode int, ip string) {
+		t.Helper()
+		q := new(mdns.Msg)
+		q.SetQuestion(mdns.Fqdn(host), mdns.TypeA)
+		resp, _, e := (&mdns.Client{Timeout: 3 * time.Second}).Exchange(q, net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)))
+		if e != nil || resp.Rcode != rcode {
+			t.Fatal(resp, e)
+		}
+		if ip != "" && (len(resp.Answer) != 1 || resp.Answer[0].(*mdns.A).A.String() != ip) {
+			t.Fatal(resp)
+		}
+	}
+	ask("foreign.test", mdns.RcodeSuccess, "192.0.2.20")
+	ask("direct.test", mdns.RcodeSuccess, "192.0.2.10")
+	ask("group.test", mdns.RcodeSuccess, "192.0.2.10")
+	routing.DefaultProfileID = "russia"
+	m.SetRoutingConfig(routing)
+	ask("foreign.test", mdns.RcodeSuccess, "192.0.2.20")
+	c = m.Config()
+	c.DefaultRuleDNSExcluded = []string{"one", "two"}
+	if e := m.Save(c); e != nil {
+		t.Fatal(e)
+	}
+	ask("foreign.test", mdns.RcodeServerFailure, "")
+	if oneHits.Load() != 2 || twoHits.Load() != 2 {
+		t.Fatal(oneHits.Load(), twoHits.Load())
+	}
+	routing.Enabled = false
+	m.SetRoutingConfig(routing)
+	ask("foreign.test", mdns.RcodeSuccess, "192.0.2.10")
+	routing.Enabled = true
+	routing.Rules[0].Values = []string{"geosite:missing"}
+	m.SetRoutingConfig(routing)
+	ask("foreign.test", mdns.RcodeSuccess, "192.0.2.10")
+}
