@@ -879,6 +879,12 @@ test('fixed catch-all row edits only the shared default and survives reordering'
   await trigger.click();
   await menu.locator('[data-value="profile:foreign"]').click();
   assert.match(await fallback.locator('.rules-profile-inbound').innerText(),/SOCKS5 foreign.*127[.]0[.]0[.]1:16090/s);
+  for(const selector of ['.rule-card .rules-common-inbound','#routingDefaultInbound .rules-common-inbound','#routingDefaultInbound .rules-profile-inbound']){
+   const el=page.locator(selector).first();
+   assert.equal(await el.evaluate(e=>getComputedStyle(e).fontSize),'13px',selector);
+   assert.equal(await el.locator('.muted').evaluate(e=>getComputedStyle(e).fontSize),'12px',selector);
+  }
+
   assert.match(await fallback.locator('.rules-common-inbound').innerText(),/127[.]0[.]0[.]1:16080/);
   await page.getByText('Маршрут по умолчанию изменён').waitFor();
   await page.locator('#toastClose').click();

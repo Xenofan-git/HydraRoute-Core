@@ -1118,7 +1118,9 @@ body{min-height:100vh}
 .rules-workspace .rules-table {font-size:15px;}
 .rules-workspace .rules-table th {font-size:16px;font-weight:600;}
 .rules-workspace .rules-table .rules-endpoint,
-.rules-workspace .rules-table .rules-default-inbound,
+.rules-workspace .rules-table .rules-default-inbound {font-size:13px;}
+.rules-workspace .rules-table .rules-endpoint .muted,
+.rules-workspace .rules-table .rules-default-inbound .muted {font-size:12px;}
 .rules-workspace .rules-shared-address,
 .rules-workspace #routingDefaultTarget,
 .rules-workspace .rules-table .rule-route-badge {font-size:15px;}
