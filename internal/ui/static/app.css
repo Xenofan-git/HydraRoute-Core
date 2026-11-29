@@ -1199,6 +1199,7 @@ body{min-height:100vh}
     background: var(--surface);
     color: var(--text);
     font: inherit;
+    font-weight: 600;
     text-align: center;
     cursor: pointer;
     overflow: hidden;
@@ -1245,6 +1246,7 @@ body{min-height:100vh}
     background: transparent;
     color: var(--text);
     font: inherit;
+    font-weight: 600;
     text-align: center;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1306,31 +1308,37 @@ body{min-height:100vh}
 
 /* Themed rule editor scrollbars */
 .rules-modal textarea,
+.rule-geo-readable-list,
 .rules-modal {
     scrollbar-width: thin;
     scrollbar-color: var(--soft) var(--surface2);
 }
 .rules-modal textarea::-webkit-scrollbar,
+.rule-geo-readable-list::-webkit-scrollbar,
 .rules-modal::-webkit-scrollbar {
     width: 9px;
     height: 9px;
 }
 .rules-modal textarea::-webkit-scrollbar-track,
+.rule-geo-readable-list::-webkit-scrollbar-track,
 .rules-modal::-webkit-scrollbar-track {
     background: var(--surface2);
     border-radius: 8px;
 }
 .rules-modal textarea::-webkit-scrollbar-thumb,
+.rule-geo-readable-list::-webkit-scrollbar-thumb,
 .rules-modal::-webkit-scrollbar-thumb {
     background: var(--soft);
     border: 2px solid var(--surface2);
     border-radius: 8px;
 }
 .rules-modal textarea::-webkit-scrollbar-thumb:hover,
+.rule-geo-readable-list::-webkit-scrollbar-thumb:hover,
 .rules-modal::-webkit-scrollbar-thumb:hover {
     background: var(--accent);
 }
 .rules-modal textarea::-webkit-scrollbar-button,
+.rule-geo-readable-list::-webkit-scrollbar-button,
 .rules-modal::-webkit-scrollbar-button {
     display: none;
     width: 0;
@@ -1338,6 +1346,7 @@ body{min-height:100vh}
 }
 .rules-modal textarea::-webkit-scrollbar-corner,
 .rules-modal textarea::-webkit-resizer,
+.rule-geo-readable-list::-webkit-scrollbar-corner,
 .rules-modal::-webkit-scrollbar-corner {
     background: var(--surface2);
 }

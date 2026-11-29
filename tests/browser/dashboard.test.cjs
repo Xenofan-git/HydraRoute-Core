@@ -1808,3 +1808,26 @@ test('rule editor close remains clickable after scrolling and domain prefixes ro
   }
  }finally{for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
+
+test('selected GeoSite list uses themed scrolling and default target uses medium-bold text',async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ try{
+  Object.assign(routing,{enabled:true,default_action:'profile',default_profile_id:'foreign',rules:[{id:'geo-scroll',name:'Direct',enabled:true,match_type:'domain',action:'direct',values:Array.from({length:14},(_,i)=>'geosite:fixture-'+i)}]});
+  for(const theme of ['dark','light']){
+   const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(7000);
+   try{
+    await page.addInitScript(t=>localStorage.setItem('hr-theme',t),theme);
+    await page.goto(baseURL);
+    const target=page.locator('#routingDefaultTrigger');await target.waitFor();
+    assert.equal(await target.evaluate(e=>getComputedStyle(e).fontWeight),'600');
+    await target.click();
+    assert.equal(await page.locator('.rules-default-option').first().evaluate(e=>getComputedStyle(e).fontWeight),'600');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-edit-rule="0"]').click();
+    const list=page.locator('#ruleGeoReadable');
+    const s=await list.evaluate(el=>{const style=getComputedStyle(el);el.scrollTop=100;return {width:style.scrollbarWidth,color:style.scrollbarColor,legacyWidth:getComputedStyle(el,'::-webkit-scrollbar').width,button:getComputedStyle(el,'::-webkit-scrollbar-button').display,scroll:el.scrollTop};});
+    assert.equal(s.width,'thin');assert.notEqual(s.color,'auto');assert.equal(s.legacyWidth,'9px');assert.equal(s.button,'none');assert.ok(s.scroll>0);
+   }finally{await page.close();}
+  }
+ }finally{for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
+});
