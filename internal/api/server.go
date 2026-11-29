@@ -26,6 +26,7 @@ import (
 	"golang.org/x/net/proxy"
 
 	"hydraroute.local/core/internal/compiler"
+	"hydraroute.local/core/internal/diagnostic"
 	"hydraroute.local/core/internal/dnsservice"
 	dnsblocklist "hydraroute.local/core/internal/dnsservice/blocklist"
 	hrsmartdns "hydraroute.local/core/internal/dnsservice/smartdns"
@@ -48,17 +49,21 @@ const maxGeoDataAssetBytes = 128 << 20
 const smartDNSBinaryPath = "/usr/local/libexec/hydraroute/smartdns"
 
 type geoDataAssetStatus struct {
-	Name      string `json:"name"`
-	Available bool   `json:"available"`
-	Size      int64  `json:"size,omitempty"`
-	SHA256    string `json:"sha256,omitempty"`
+	Name       string     `json:"name"`
+	Available  bool       `json:"available"`
+	Size       int64      `json:"size,omitempty"`
+	SHA256     string     `json:"sha256,omitempty"`
+	Tags       int        `json:"tags,omitempty"`
+	ModifiedAt *time.Time `json:"modified_at,omitempty"`
 }
 
 type geoDataStatusResponse struct {
-	Update geodata.StoreStatus  `json:"update"`
-	Ready  bool                 `json:"ready"`
-	Assets []geoDataAssetStatus `json:"assets"`
-	Error  string               `json:"error,omitempty"`
+	Update            geodata.StoreStatus  `json:"update"`
+	Ready             bool                 `json:"ready"`
+	ExtraAssets       []extraGeoAsset      `json:"extra_assets,omitempty"`
+	ExtraInstallReady bool                 `json:"extra_install_ready"`
+	Assets            []geoDataAssetStatus `json:"assets"`
+	Error             string               `json:"error,omitempty"`
 }
 
 type Options struct {
@@ -80,46 +85,60 @@ type RefreshStatus struct {
 }
 
 type Server struct {
-	supervisor          *hrruntime.Supervisor
-	stateDir            string
-	profileStore        *profiles.Store
-	routingStore        *routeconfig.Store
-	dns                 *dnsservice.Manager
-	dnsPolicyMu         sync.RWMutex
-	smartDNSPolicyOn    bool
-	smartDNSDomainSets  []hrsmartdns.DomainSet
-	blocklists          *dnsblocklist.Manager
-	blocklistsErr       string
-	smartDNSRuntime     *hrsmartdns.Runtime
-	smartDNSConfig      hrsmartdns.Config
-	smartDNSConfigPath  string
-	smartDNSErr         string
-	opMu                sync.Mutex
-	refreshMu           sync.Mutex
-	refreshOpts         Options
-	refreshState        RefreshStatus
-	refreshWake         chan struct{}
-	blocklistWake       chan struct{}
-	probeMu             sync.RWMutex
-	probeSaveMu         sync.Mutex
-	probeCache          map[string]map[string]xrayapi.OutboundStatus
-	events              *events.Store
-	healthMonitor       *health.Monitor
-	healthCheckMu       sync.Mutex
-	healthWake          chan struct{}
-	watchlistMu         sync.Mutex
-	watchlist           *hrwatchlist.Server
-	watchlistPath       string
-	watchlistErr        string
-	watchlistTargets    int
-	watchlistKeys       int
-	watchlistPartial    bool
-	watchlistExcluded   int
-	observatoryInterval int
-	observatoryAddress  string
-	subscriptionFetcher func(context.Context, string) (string, error)
-	l7Settings          compiler.L7SniffingConfig
-	mux                 *http.ServeMux
+	supervisor                  *hrruntime.Supervisor
+	stateDir                    string
+	profileStore                *profiles.Store
+	routingStore                *routeconfig.Store
+	dns                         *dnsservice.Manager
+	dnsPolicyMu                 sync.RWMutex
+	smartDNSPolicyOn            bool
+	smartDNSDomainSets          []hrsmartdns.DomainSet
+	blocklists                  *dnsblocklist.Manager
+	blocklistsErr               string
+	smartDNSRuntime             *hrsmartdns.Runtime
+	smartDNSConfig              hrsmartdns.Config
+	smartDNSConfigPath          string
+	smartDNSErr                 string
+	opMu                        sync.Mutex
+	operatorStopped             bool // guarded by opMu; current service lifetime
+	settingsReadMu              sync.RWMutex
+	geoCatalogMu                sync.Mutex
+	refreshMu                   sync.Mutex
+	refreshOpts                 Options
+	refreshState                RefreshStatus
+	refreshWake                 chan struct{}
+	blocklistWake               chan struct{}
+	probeMu                     sync.RWMutex
+	probeSaveMu                 sync.Mutex
+	probeCache                  map[string]map[string]xrayapi.OutboundStatus
+	events                      *events.Store
+	diagnostics                 *diagnostic.Journal
+	diagnosticCPU               diagnosticCPU
+	healthMonitor               *health.Monitor
+	healthCheckMu               sync.Mutex
+	healthWake                  chan struct{}
+	wanHealth                   wanRecovery
+	wanControlProbe             func(context.Context, health.Control) bool
+	adaptive                    adaptiveSchedule
+	manualProbe                 manualRound
+	handoffProgress             map[string]*subscriptionHandoff
+	handoffRetryAt              time.Time
+	watchlistMu                 sync.Mutex
+	watchlist                   *hrwatchlist.Server
+	watchlistPath               string
+	watchlistErr                string
+	watchlistTargets            int
+	watchlistKeys               int
+	watchlistPartial            bool
+	watchlistExcluded           int
+	watchlistExactApproximation bool
+	watchlistOrderApproximation bool
+	watchlistIPConditions       int
+	observatoryInterval         int
+	observatoryAddress          string
+	subscriptionFetcher         func(context.Context, string) (string, error)
+	l7Settings                  compiler.L7SniffingConfig
+	mux                         *http.ServeMux
 }
 
 func New(supervisor *hrruntime.Supervisor) *Server {
@@ -142,9 +161,11 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 	}
 	s := &Server{supervisor: supervisor, stateDir: stateDir, refreshOpts: opts, refreshState: RefreshStatus{Enabled: opts.RefreshInterval > 0, IntervalSeconds: int64(opts.RefreshInterval.Seconds())}, refreshWake: make(chan struct{}, 1), blocklistWake: make(chan struct{}, 1), probeCache: make(map[string]map[string]xrayapi.OutboundStatus), observatoryInterval: 120, subscriptionFetcher: parser.FetchSubscription, l7Settings: compiler.L7SniffingConfig{HTTP: true, TLS: true, QUIC: true}, mux: http.NewServeMux()}
 	s.events = events.New("")
+	s.diagnostics = diagnostic.New("")
 	healthSettings := health.DefaultSettings()
 	if stateDir != "" {
 		s.events = events.New(filepath.Join(stateDir, "events", "events.json"))
+		s.diagnostics = diagnostic.New(filepath.Join(stateDir, "diagnostics"))
 		healthSettings = loadHealthSettings(filepath.Join(stateDir, "health", "settings.json"))
 		s.loadProbeCache()
 		s.loadObservatorySettings()
@@ -153,7 +174,7 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 		s.routingStore = routeconfig.NewStore(stateDir)
 		s.dns = dnsservice.New(filepath.Join(stateDir, "dns", "config.json"))
 		if routing, found, err := s.routingStore.Load(); err == nil && found {
-			s.dns.SetRoutingRules(routing.Rules)
+			s.syncDNSRouting(routing)
 		}
 		s.smartDNSConfig = hrsmartdns.DefaultConfig()
 		s.smartDNSConfigPath = filepath.Join(stateDir, "dns", "smartdns", "config.json")
@@ -205,12 +226,17 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 		} else if !os.IsNotExist(err) { /* retain constructor defaults; status reports no saved override */
 		}
 	}
+	s.loadRefreshHistory()
 	s.healthMonitor = health.New(healthSettings)
 	s.healthWake = make(chan struct{}, 1)
 	s.mux.HandleFunc("/healthz", s.health)
 	s.mux.HandleFunc("/v1/health/monitor", s.healthMonitorStatus)
 	s.mux.HandleFunc("/v1/health/check", s.healthMonitorCheck)
 	s.mux.HandleFunc("/v1/health/settings", s.healthMonitorSettings)
+	s.mux.HandleFunc("/v1/health/diagnostics", s.diagnosticEndpoint)
+	s.mux.HandleFunc("/v1/diagnostics/domain", s.domainDiagnostics)
+	s.mux.HandleFunc("/v1/health/smart", s.smartHealthEndpoint)
+	s.mux.HandleFunc("/v1/health/probe", s.requestManualRound)
 	s.mux.HandleFunc("/v1/config", s.config)
 	s.mux.HandleFunc("/v1/subscriptions/compile", s.compileSubscription)
 	s.mux.HandleFunc("/v1/selections", s.selections)
@@ -218,13 +244,18 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 	s.mux.HandleFunc("/v1/profiles/preview", s.profilePreview)
 	s.mux.HandleFunc("/v1/profiles/test", s.profileTest)
 	s.mux.HandleFunc("/v1/refresh/status", s.refreshStatus)
+	s.mux.HandleFunc("/v1/monitor/profiles", s.profileMonitor)
 	s.mux.HandleFunc("/v1/observatory/status", s.observatoryStatus)
 	s.mux.HandleFunc("/v1/observatory/settings", s.observatorySettings)
 	s.mux.HandleFunc("/v1/profiles/ping", s.profilePingStream)
 	s.mux.HandleFunc("/v1/profiles", s.profileCollection)
 	s.mux.HandleFunc("/v1/interfaces", s.interfaces)
 	s.mux.HandleFunc("/v1/routing", s.routingConfig)
+	s.mux.HandleFunc("/v1/routing/diagnostics", s.routingDiagnostics)
 	s.mux.HandleFunc("/v1/geodata/status", s.geoDataStatus)
+	s.mux.HandleFunc("/v1/geodata/browse", s.geoDataBrowse)
+	s.mux.HandleFunc("/v1/geodata/install-extra", s.geoDataInstallExtra)
+	s.mux.HandleFunc("/v1/geodata/catalog", s.geoDataCatalog)
 	s.mux.HandleFunc("/v1/geodata/preflight", s.geoDataPreflight)
 	s.mux.HandleFunc("/v1/geodata/activate", s.geoDataActivate)
 	s.mux.HandleFunc("/v1/watchlist/status", s.watchlistStatus)
@@ -267,6 +298,16 @@ func (s *Server) Serve(ctx context.Context, address string) error {
 		return fmt.Errorf("API listen address must be a literal loopback IP")
 	}
 	defer s.closeWatchlist()
+	if s.diagnostics != nil {
+		s.diagnostics.StartAsync()
+		defer func() {
+			flushCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := s.diagnostics.Close(flushCtx); err != nil {
+				fmt.Fprintln(os.Stderr, "diagnostic journal: shutdown flush timed out")
+			}
+		}()
+	}
 	xrayStartedHere := false
 	if s.refreshOpts.AutoStart && s.supervisor != nil {
 		// Serialize the startup guard and Xray start with other API lifecycle
@@ -442,6 +483,13 @@ func (s *Server) runProcessRecovery(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			s.runStartupConfigRecovery(ctx)
+		}()
+	}
+	if s.refreshOpts.AutoStart && s.supervisor != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			s.runRecoveryLoop(ctx, "runtime", func(callCtx context.Context) error {
 				if err := s.checkGeoDataStartup(); err != nil {
 					return err
@@ -449,6 +497,9 @@ func (s *Server) runProcessRecovery(ctx context.Context) {
 				s.opMu.Lock()
 				defer s.opMu.Unlock()
 				if err := s.checkGeoDataStartup(); err != nil {
+					return err
+				}
+				if err := s.pendingSubscriptionRecovery(); err != nil {
 					return err
 				}
 				return s.supervisor.Recover(callCtx)
@@ -516,6 +567,10 @@ func (s *Server) runXrayReadinessRecovery(ctx context.Context) {
 			continue
 		}
 		s.opMu.Lock()
+		if s.pendingSubscriptionRecovery() != nil {
+			s.opMu.Unlock()
+			continue
+		}
 		restartCtx, restartCancel := context.WithTimeout(ctx, 8*time.Second)
 		restarted, restartErr := s.supervisor.RestartIfRunning(restartCtx, status.PID)
 		restartCancel()
@@ -598,8 +653,15 @@ func (s *Server) startSmartDNSWithPolicyForwarder(ctx context.Context) error {
 }
 
 func (s *Server) recordEvent(level, component, eventType, message string) {
+	// Copy only controlled metadata, never arbitrary event text or raw stderr.
+	if s.diagnostics != nil {
+		s.diagnostics.Append("event", map[string]string{"level": level, "component": component, "type": eventType})
+	}
 	if s.events != nil {
-		_, _ = s.events.Append(level, component, eventType, message)
+		_, err := s.events.Append(level, component, eventType, message)
+		if err != nil && s.diagnostics != nil {
+			s.diagnostics.Append("event_store_error", map[string]string{"component": component, "type": eventType})
+		}
 	}
 }
 
@@ -748,7 +810,7 @@ type healthSettingsFile struct {
 func loadHealthSettings(path string) health.Settings {
 	settings := health.DefaultSettings()
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 || info.Size() > 4096 {
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0077 != 0 || info.Size() > health.MaxSettingsBytes {
 		return settings
 	}
 	data, err := os.ReadFile(path)
@@ -802,6 +864,15 @@ func (s *Server) saveHealthSettings(settings health.Settings) error {
 	return os.Rename(name, filepath.Join(dir, "settings.json"))
 }
 
+func writeHealthSettings(w http.ResponseWriter, settings health.Settings) {
+	settings = settings.WithAdaptiveDefaults()
+	settings.ControlIDs = settings.EffectiveControlIDs()
+	if settings.ControlCatalog == "" {
+		settings.ControlCatalog, _ = health.NewCatalog(health.Controls())
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
 func (s *Server) healthMonitorSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
@@ -809,16 +880,20 @@ func (s *Server) healthMonitorSettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local request required")
 			return
 		}
-		writeJSON(w, http.StatusOK, s.healthMonitor.Settings())
+		writeHealthSettings(w, s.healthMonitor.Settings())
 	case http.MethodPut:
 		if !validLocalJSONRequest(r) {
 			writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 			return
 		}
 		var settings health.Settings
-		if err := decodeStrictJSON(w, r, &settings, 4096); err != nil {
+		if err := decodeStrictJSON(w, r, &settings, health.MaxSettingsBytes); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid health monitor settings")
 			return
+		}
+		// Old clients omit the editable catalog. Preserve existing resources.
+		if settings.ControlCatalog == "" {
+			settings.ControlCatalog = s.healthMonitor.Settings().ControlCatalog
 		}
 		if err := settings.Validate(); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
@@ -837,7 +912,7 @@ func (s *Server) healthMonitorSettings(w http.ResponseWriter, r *http.Request) {
 		default:
 		}
 		s.recordEvent("info", "health", "settings_updated", "Health monitor settings updated")
-		writeJSON(w, http.StatusOK, settings)
+		writeHealthSettings(w, settings)
 	default:
 		methodNotAllowed(w)
 	}
@@ -876,11 +951,34 @@ func (s *Server) runHealthMonitor(ctx context.Context) {
 	for {
 		settings := s.healthMonitor.Settings()
 		if settings.Enabled {
+			s.runWANCheck(ctx, settings)
+			s.updateAdaptiveSchedule(ctx, settings)
 			checkCtx, cancel := context.WithTimeout(ctx, time.Duration(settings.TimeoutSeconds)*time.Second)
 			s.runHealthCheck(checkCtx)
 			cancel()
+		} else {
+			s.wanHealth.reset()
+			s.updateAdaptiveSchedule(ctx, settings)
 		}
-		timer := time.NewTimer(time.Duration(settings.IntervalSeconds) * time.Second)
+		s.pollManualRound(ctx)
+		s.pollSubscriptionHandoffs(ctx)
+		delay := time.Duration(settings.IntervalSeconds) * time.Second
+		s.manualProbe.mu.Lock()
+		if s.manualProbe.status == "queued" && delay > 5*time.Second {
+			delay = 5 * time.Second
+		}
+		s.manualProbe.mu.Unlock()
+		if adaptiveEnabled(settings) {
+			if limit := time.Duration(settings.WithAdaptiveDefaults().OfflineSeconds) * time.Second; delay > limit {
+				delay = limit
+			}
+			s.adaptive.mu.Lock()
+			if s.adaptive.mode == "starting" && delay > 3*time.Second {
+				delay = 3 * time.Second
+			}
+			s.adaptive.mu.Unlock()
+		}
+		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			if !timer.Stop() {
@@ -921,6 +1019,7 @@ func probeLocalSOCKS5(ctx context.Context, address string) error {
 }
 
 func (s *Server) runHealthCheck(ctx context.Context) health.Snapshot {
+	started := time.Now()
 	s.healthCheckMu.Lock()
 	defer s.healthCheckMu.Unlock()
 	checks := make([]health.Check, 0, 8)
@@ -928,6 +1027,7 @@ func (s *Server) runHealthCheck(ctx context.Context) health.Snapshot {
 		checks = append(checks, health.Check{Name: name, State: state, Message: message})
 	}
 	add("api", "healthy", "Local API is responding")
+	checks = append(checks, s.wanHealth.snapshot(s.healthMonitor.Settings()), s.adaptive.check(s.healthMonitor.Settings()))
 	if s.supervisor == nil {
 		add("xray", "failed", "Xray supervisor is unavailable")
 	} else {
@@ -1118,6 +1218,7 @@ func (s *Server) runHealthCheck(ctx context.Context) health.Snapshot {
 		}
 		s.recordEvent(level, "health", "overall_state_changed", "Health status changed: "+previous.Status+" -> "+result.Status)
 	}
+	s.diagnosticSample(result, started)
 	return result
 }
 
@@ -1166,6 +1267,12 @@ func (s *Server) geoDataStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result.Ready = true
+	result.ExtraInstallReady = s.extraGeoDir() != ""
+	result.ExtraAssets, err = extraGeoVerifiedList(r.Context(), s.extraGeoDir())
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "additional database status unavailable")
+		return
+	}
 	for i := range result.Assets {
 		asset := &result.Assets[i]
 		path := filepath.Join(assetDir, asset.Name)
@@ -1195,6 +1302,11 @@ func (s *Server) geoDataStatus(w http.ResponseWriter, r *http.Request) {
 		asset.Available = true
 		asset.Size = int64(len(data))
 		asset.SHA256 = hex.EncodeToString(sum[:])
+		if tags, err := geodata.TagCount(asset.Name, data); err == nil {
+			asset.Tags = tags
+		}
+		modified := openedInfo.ModTime().UTC()
+		asset.ModifiedAt = &modified
 	}
 	if !result.Ready && result.Error == "" {
 		result.Error = "One or more required Xray geodata assets are missing or invalid"
@@ -1219,7 +1331,7 @@ func (s *Server) routingConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !found {
-			cfg = compiler.RoutingConfig{}
+			cfg = compiler.RoutingConfig{DefaultAction: "direct"}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"routing": cfg, "configured": found})
 	case http.MethodPut:
@@ -1227,11 +1339,20 @@ func (s *Server) routingConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 			return
 		}
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
+		if s.rejectSubscriptionMutation(w) {
+			return
+		}
 		var cfg compiler.RoutingConfig
 		if err := decodeStrictJSON(w, r, &cfg, 1<<20); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid routing config")
+			return
+		}
+		if err := compiler.ValidateRoutingDomainStrategy(cfg.DomainStrategy); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		previous, hadPrevious, err := s.routingStore.Load()
@@ -1258,7 +1379,7 @@ func (s *Server) routingConfig(w http.ResponseWriter, r *http.Request) {
 				}
 				s.syncWatchlist()
 				if s.dns != nil {
-					s.dns.SetRoutingRules(cfg.Rules)
+					s.syncDNSRouting(cfg)
 				}
 				writeJSON(w, http.StatusOK, map[string]any{"routing": cfg, "status": "saved"})
 				return
@@ -1286,7 +1407,7 @@ func (s *Server) routingConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.dns != nil {
-			s.dns.SetRoutingRules(cfg.Rules)
+			s.syncDNSRouting(cfg)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"routing": cfg, "apply": result})
 	default:
@@ -1315,8 +1436,13 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 		return
 	}
-	s.opMu.Lock()
+	if !s.trySubscriptionOperation(w, r) {
+		return
+	}
 	defer s.opMu.Unlock()
+	if s.rejectSubscriptionMutation(w) {
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -1358,8 +1484,13 @@ func (s *Server) compileSubscription(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 		return
 	}
-	s.opMu.Lock()
+	if !s.trySubscriptionOperation(w, r) {
+		return
+	}
 	defer s.opMu.Unlock()
+	if s.rejectSubscriptionMutation(w) {
+		return
+	}
 	if s.stateDir == "" {
 		writeError(w, http.StatusServiceUnavailable, "selection state directory is not configured")
 		return
@@ -1429,8 +1560,13 @@ func (s *Server) selections(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 			return
 		}
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
+		if s.rejectSubscriptionMutation(w) {
+			return
+		}
 		var req selectionRequest
 		if err := decodeStrictJSON(w, r, &req, 1<<20); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid selection request")
@@ -1623,8 +1759,13 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 			return
 		}
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
+		if s.rejectSubscriptionMutation(w) {
+			return
+		}
 		var p profiles.Profile
 		if err := decodeStrictJSON(w, r, &p, maxRequestBytes); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid profile request")
@@ -1645,8 +1786,14 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 			return
 		}
-		s.opMu.Lock()
+		if !s.opMu.TryLock() {
+			writeError(w, http.StatusConflict, "Другая операция уже выполняется")
+			return
+		}
 		defer s.opMu.Unlock()
+		if s.rejectSubscriptionRecovery(w) {
+			return
+		}
 		var req struct {
 			ID                 string              `json:"id"`
 			Enabled            *bool               `json:"enabled,omitempty"`
@@ -1764,6 +1911,30 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 		fallbackCtx, fallbackCancel := context.WithTimeout(r.Context(), 6*time.Second)
 		previousFallback := s.profileFallbackSnapshot(fallbackCtx, previous)
 		fallbackCancel()
+
+		pending, pendingErr := s.activeHandoffs()
+		if pendingErr != nil {
+			writeError(w, http.StatusConflict, "Cannot verify subscription transition")
+			return
+		}
+		if len(pending) > 0 {
+			var selection *state.Profile
+			if selectionChanged {
+				selection = &newSelection
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+			defer cancel()
+			if _, err := s.refreshProfilesTransaction(ctx, false, "", map[string]service.ProfileFallback{p.ID: previousFallback}, &p, selection, false); err != nil {
+				writeError(w, http.StatusUnprocessableEntity, "profile update was rolled back: "+err.Error())
+				return
+			}
+			select {
+			case s.refreshWake <- struct{}{}:
+			default:
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"status": "updated", "profile_id": p.ID, "runtime": s.supervisor.Status()})
+			return
+		}
 		if err := s.profileStore.Save(p); err != nil {
 			writeError(w, http.StatusInternalServerError, "cannot save profile settings")
 			return
@@ -1798,8 +1969,13 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 			return
 		}
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
+		if s.rejectSubscriptionMutation(w) {
+			return
+		}
 		var req struct {
 			ID string `json:"id"`
 		}
@@ -2065,6 +2241,7 @@ type observatoryStatusResponse struct {
 	BalancerCandidateKey  string                            `json:"balancer_candidate_key,omitempty"`
 	BalancerCandidateName string                            `json:"balancer_candidate_name,omitempty"`
 	BalancerDisplayName   string                            `json:"balancer_display_name,omitempty"`
+	Handoff               *handoffView                      `json:"handoff,omitempty"`
 	Statuses              map[string]xrayapi.OutboundStatus `json:"statuses"`
 	Error                 string                            `json:"error,omitempty"`
 }
@@ -2167,6 +2344,10 @@ func (s *Server) collectObservatoryStatus(ctx context.Context, profileID string,
 		if len(eligibleNodes) > 1 {
 			result.BalancerDisplayName = result.BalancerCandidateName
 		}
+	}
+	result.Handoff = s.handoffViews(true, byTag)[profileID]
+	if h := result.Handoff; h != nil && h.UsingFallback {
+		result.BalancerDisplayName = h.Name
 	}
 	s.probeMu.Lock()
 	cache := s.probeCache[profileID]
@@ -2356,10 +2537,7 @@ func (s *Server) profilePingStream(w http.ResponseWriter, r *http.Request) {
 		flusher.Flush()
 		return true
 	}
-	// Start the freshness window before ICMP work. On large subscriptions the
-	// bounded ICMP phase can take several seconds; starting afterward would
-	// discard perfectly fresh Xray probes completed while ICMP was running.
-	started := time.Now().Unix()
+
 	keys := make([]string, 0, len(eligibleNodes))
 	tags := make(map[string]string, len(eligibleNodes))
 	for _, node := range eligibleNodes {
@@ -2436,17 +2614,25 @@ func (s *Server) profilePingStream(w http.ResponseWriter, r *http.Request) {
 		send(pingStreamEvent{Done: true, Error: "Xray не запущен: прокси-задержка недоступна"})
 		return
 	}
-	// Xray probes all selected subjects concurrently. The configured interval
-	// is the pause between complete observation cycles, not a per-node slice.
-	// Keep the stream alive and let the caller cancel it if the wait is unwanted.
-	s.opMu.Lock()
-	cycleSeconds := s.observatoryInterval
-	s.opMu.Unlock()
-	if cycleSeconds < 5 || cycleSeconds > 3600 {
-		cycleSeconds = 120
+	// Request the same tracked manual round as Smart Health Monitor.
+	request, _, err := s.queueManualObservatoryRound(ctx, true)
+	if err != nil {
+		send(pingStreamEvent{Done: true, Error: "Опрос Observatory не запущен: " + err.Error()})
+		return
 	}
-	cycleDuration := time.Duration(cycleSeconds) * time.Second
-	deadline := time.Now().Add(cycleDuration + 10*time.Second)
+	deadline := request.deadline
+	missing := 0
+	for key, tag := range tags {
+		if !request.expected[tag] {
+			delete(tags, key)
+			missing++
+		}
+	}
+	if len(tags) == 0 {
+		send(pingStreamEvent{Done: true, Error: "Выбранные узлы ещё не применены к Xray"})
+		return
+	}
+
 	sent := map[string]bool{}
 	poll := time.NewTicker(500 * time.Millisecond)
 	heartbeat := time.NewTicker(10 * time.Second)
@@ -2463,11 +2649,28 @@ func (s *Server) profilePingStream(w http.ResponseWriter, r *http.Request) {
 			flusher.Flush()
 		case <-poll.C:
 		}
+		rt := s.supervisor.Status()
+		if !rt.Running || rt.PID != request.pid {
+			send(pingStreamEvent{Done: true, Error: "Конфигурация Xray изменилась во время опроса"})
+			return
+		}
+		completed, measured, progressErr := xrayapi.GetProbeProgress(ctx, s.observatoryAPIAddress())
+		if progressErr != nil || completed < request.ticket {
+			continue
+		}
+		if !completedExpectedTags(request.expected, measured) {
+			send(pingStreamEvent{Done: true, Error: "Цикл Observatory завершён не для всех узлов"})
+			return
+		}
 		probeCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		items, probeErr := xrayapi.GetOutboundStatus(probeCtx, s.observatoryAPIAddress())
 		cancel()
 		if probeErr != nil {
 			continue
+		}
+		if rt := s.supervisor.Status(); !rt.Running || rt.PID != request.pid {
+			send(pingStreamEvent{Done: true, Error: "Конфигурация Xray изменилась во время опроса"})
+			return
 		}
 		byTag := make(map[string]xrayapi.OutboundStatus, len(items))
 		for _, item := range items {
@@ -2479,7 +2682,7 @@ func (s *Server) profilePingStream(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			item, found := byTag[tag]
-			if !found || !isFreshObservatoryProbe(item.LastTryTime, started) {
+			if !found || item.Stale || item.LastTryTime <= 0 {
 				continue
 			}
 			sent[key] = true
@@ -2500,8 +2703,8 @@ func (s *Server) profilePingStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if len(sent) < len(tags) {
-		send(pingStreamEvent{Done: true, Error: "Не все узлы получили новый результат Observatory за отведённое время; показаны только свежие измерения"})
+	if len(sent) < len(tags) || missing > 0 {
+		send(pingStreamEvent{Done: true, Error: "Не все выбранные узлы получили результат нового цикла Observatory; проверьте применённую конфигурацию"})
 		return
 	}
 	send(pingStreamEvent{Done: true})
@@ -2565,7 +2768,9 @@ func (s *Server) profilePreview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 		return
 	}
-	s.opMu.Lock()
+	if !s.trySubscriptionOperation(w, r) {
+		return
+	}
 	defer s.opMu.Unlock()
 	if s.profileStore == nil {
 		writeError(w, http.StatusServiceUnavailable, "profile store is not configured")
@@ -2602,8 +2807,14 @@ func (s *Server) refreshProfiles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 		return
 	}
-	s.opMu.Lock()
+	if !s.opMu.TryLock() {
+		writeError(w, http.StatusConflict, "Другая операция уже выполняется; повторите обновление позже")
+		return
+	}
 	defer s.opMu.Unlock()
+	if s.rejectSubscriptionRecovery(w) {
+		return
+	}
 	var req struct {
 		ProfileID string `json:"profile_id"`
 	}
@@ -2613,12 +2824,18 @@ func (s *Server) refreshProfiles(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
+	s.beginRefreshAttempt()
 	var result map[string]any
 	var err error
 	if req.ProfileID != "" {
 		result, err = s.refreshProfileLocked(ctx, req.ProfileID)
 	} else {
 		result, err = s.refreshProfilesLocked(ctx)
+	}
+	s.finishRefreshAttempt(err)
+	select {
+	case s.refreshWake <- struct{}{}:
+	default:
 	}
 	if err != nil {
 		s.recordEvent("error", "subscriptions", "refresh_failed", "Subscription refresh failed")
@@ -2714,9 +2931,25 @@ func (s *Server) refreshProfilesMode(ctx context.Context, forceFetch bool, targe
 	return s.refreshProfilesModeWithFallbacks(ctx, forceFetch, targetProfile, nil)
 }
 
-func (s *Server) refreshProfilesModeWithFallbacks(ctx context.Context, forceFetch bool, targetProfile string, suppliedFallbacks map[string]service.ProfileFallback) (map[string]any, error) {
+func (s *Server) refreshProfilesModeWithFallbacks(ctx context.Context, forceFetch bool, targetProfile string, suppliedFallbacks map[string]service.ProfileFallback) (response map[string]any, refreshErr error) {
+	return s.refreshProfilesTransaction(ctx, forceFetch, targetProfile, suppliedFallbacks, nil, nil, false)
+}
+
+func (s *Server) refreshProfilesTransaction(ctx context.Context, forceFetch bool, targetProfile string, suppliedFallbacks map[string]service.ProfileFallback, edited *profiles.Profile, editedSelection *state.Profile, startupPreferCache bool) (response map[string]any, refreshErr error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if s.profileStore == nil {
 		return nil, fmt.Errorf("profile store is not configured")
+	}
+	if _, err := os.Lstat(filepath.Join(s.stateDir, subscriptionTxnName)); !os.IsNotExist(err) {
+		return nil, fmt.Errorf("previous subscription transaction requires recovery")
+	}
+	pending, err := s.activeHandoffs()
+	if err != nil {
+		return nil, fmt.Errorf("cannot verify previous subscription transition: %w", err)
 	}
 	stored, err := s.profileStore.ListProfiles()
 	if err != nil {
@@ -2737,14 +2970,30 @@ func (s *Server) refreshProfilesModeWithFallbacks(ctx context.Context, forceFetc
 	}
 	inputs := make([]service.ProfileRequest, 0, len(stored))
 	nowUnix := time.Now().Unix()
+	staged := make([]profiles.Profile, 0)
+	originals := map[string]profiles.Profile{}
+	selectionChanges := map[string]*refreshedSelection{}
 	for _, p := range stored {
 		if err := validateOutboundInterface(p.OutboundInterface); err != nil {
 			return nil, fmt.Errorf("profile %s: %w", p.ID, err)
 		}
 		subscription := p.Subscription
+		var selectionOverride *state.Profile
+		if edited != nil && p.ID == edited.ID {
+			originals[p.ID] = p
+			p = *edited
+			staged = append(staged, p)
+			if editedSelection != nil {
+				selectionChanges[p.ID] = &refreshedSelection{next: *editedSelection}
+				selectionOverride = editedSelection
+			}
+		}
 		if p.SubscriptionURL != "" {
 			due := forceFetch || p.ID == targetProfile || p.CachedSubscription == "" || (p.AutoUpdateEnabled && (p.LastSubscriptionUpdate == 0 || nowUnix-p.LastSubscriptionUpdate >= int64(p.AutoUpdateInterval*60)))
-			if due {
+			if startupPreferCache && p.CachedSubscription != "" {
+				due = false
+			}
+			if due && edited == nil {
 				fetcher := s.subscriptionFetcher
 				if fetcher == nil {
 					fetcher = parser.FetchSubscription
@@ -2753,14 +3002,31 @@ func (s *Server) refreshProfilesModeWithFallbacks(ctx context.Context, forceFetc
 				if fetchErr != nil {
 					return nil, fmt.Errorf("profile %s subscription refresh failed: %w", p.ID, fetchErr)
 				}
+				_, skipped, parseErr := parser.ParseProviderSubscription(p.SourceID, body)
+				if parseErr != nil {
+					return nil, fmt.Errorf("profile %s subscription parsing failed; previous cache retained", p.ID)
+				}
+				originals[p.ID] = p
 				p.CachedSubscription, p.LastSubscriptionUpdate = body, nowUnix
-				if saveErr := s.profileStore.Save(p); saveErr != nil {
-					return nil, fmt.Errorf("profile %s subscription cache could not be saved", p.ID)
+				if err := profiles.Validate(p); err != nil {
+					return nil, fmt.Errorf("profile %s downloaded source exceeds limits or is invalid", p.ID)
+				}
+				change, err := refreshedProviderSelection(s.stateDir, originals[p.ID], p)
+				if err != nil {
+					return nil, fmt.Errorf("profile %s: %w", p.ID, err)
+				}
+				if change != nil {
+					selectionChanges[p.ID] = change
+					selectionOverride = &change.next
+				}
+				staged = append(staged, p)
+				if skipped > 0 {
+					s.recordEvent("warning", "subscriptions", "unsupported_links_skipped", fmt.Sprintf("Profile %s: %d unsupported or invalid links in downloaded source", p.ID, skipped))
 				}
 			}
 			subscription = p.CachedSubscription
 		}
-		inputs = append(inputs, service.ProfileRequest{Source: p.SourceID, Profile: service.ProfileInput{ID: p.ID, Enabled: p.Enabled, Listen: p.Listen, Port: p.Port, Strategy: p.Strategy, OutboundInterface: p.OutboundInterface, MuxEnabled: p.MuxEnabled, DPIBypass: compiler.DPIBypass{NoiseTraffic: p.DPIBypass.NoiseTraffic, TLSFragmentation: p.DPIBypass.TLSFragmentation, RandomTLSFingerprint: p.DPIBypass.RandomTLSFingerprint}, FilterKeep: p.FilterKeep, FilterExclude: p.FilterExclude, AutoUpdateEnabled: p.AutoUpdateEnabled, AutoUpdateInterval: p.AutoUpdateInterval, Fallback: fallbacks[p.ID]}, Links: p.Links, Subscription: subscription, SubscriptionURL: ""})
+		inputs = append(inputs, service.ProfileRequest{Source: p.SourceID, Profile: service.ProfileInput{ID: p.ID, Enabled: p.Enabled, Listen: p.Listen, Port: p.Port, Strategy: p.Strategy, OutboundInterface: p.OutboundInterface, MuxEnabled: p.MuxEnabled, DPIBypass: compiler.DPIBypass{NoiseTraffic: p.DPIBypass.NoiseTraffic, TLSFragmentation: p.DPIBypass.TLSFragmentation, RandomTLSFingerprint: p.DPIBypass.RandomTLSFingerprint}, FilterKeep: p.FilterKeep, FilterExclude: p.FilterExclude, AutoUpdateEnabled: p.AutoUpdateEnabled, AutoUpdateInterval: p.AutoUpdateInterval, Fallback: fallbacks[p.ID]}, Links: p.Links, Subscription: subscription, SubscriptionURL: "", ProviderSubscription: p.SubscriptionURL != "", SelectionOverride: selectionOverride})
 	}
 	var routing *compiler.RoutingConfig
 	if s.routingStore != nil {
@@ -2774,74 +3040,7 @@ func (s *Server) refreshProfilesModeWithFallbacks(ctx context.Context, forceFetc
 	if err != nil {
 		return nil, err
 	}
-	wasRunning := s.supervisor.Status().Running
-	shouldRun := wasRunning || s.refreshOpts.AutoStart
-	previousConfig, err := s.supervisor.SnapshotConfig()
-	if err != nil {
-		return nil, fmt.Errorf("cannot snapshot last-good config: %w", err)
-	}
-	if wasRunning {
-		stopCtx, cancel := context.WithTimeout(ctx, 7*time.Second)
-		stopErr := s.supervisor.Stop(stopCtx)
-		cancel()
-		if stopErr != nil {
-			return nil, fmt.Errorf("cannot stop Xray for refresh: %w", stopErr)
-		}
-	}
-	prepareErr := s.supervisor.Prepare(ctx, result.Config)
-	if prepareErr != nil {
-		if wasRunning {
-			if restartErr := s.supervisor.Start(context.Background()); restartErr != nil {
-				return nil, fmt.Errorf("refresh failed and previous Xray could not be restarted: %w", restartErr)
-			}
-		}
-		return nil, fmt.Errorf("refresh config validation failed; previous config retained: %w", prepareErr)
-	}
-	if shouldRun {
-		startErr := s.supervisor.Start(context.Background())
-		if startErr == nil {
-			// Starting the child does not prove that Xray accepted its ports.
-			// Detect immediate startup exits before reporting refresh success.
-			timer := time.NewTimer(350 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				startErr = ctx.Err()
-			case <-timer.C:
-				if !s.supervisor.Status().Running {
-					startErr = fmt.Errorf("Xray exited immediately after startup")
-				}
-			}
-		}
-		if startErr != nil {
-			if s.supervisor.Status().Running {
-				stopCtx, stopCancel := context.WithTimeout(context.Background(), 7*time.Second)
-				stopErr := s.supervisor.Stop(stopCtx)
-				stopCancel()
-				if stopErr != nil {
-					return nil, fmt.Errorf("new Xray failed and cannot be stopped for rollback: %w", stopErr)
-				}
-			}
-			if len(previousConfig) == 0 {
-				return nil, fmt.Errorf("new Xray startup failed; no previous config to restore: %w", startErr)
-			}
-			restoreCtx, restoreCancel := context.WithTimeout(context.Background(), 20*time.Second)
-			restoreErr := s.supervisor.Prepare(restoreCtx, previousConfig)
-			restoreCancel()
-			if restoreErr != nil {
-				return nil, fmt.Errorf("new Xray startup failed; previous config restore failed: %w", restoreErr)
-			}
-			if wasRunning {
-				if restartErr := s.supervisor.Start(context.Background()); restartErr != nil {
-					return nil, fmt.Errorf("new Xray startup failed; previous config restored but restart failed: %w", restartErr)
-				}
-			}
-			return nil, fmt.Errorf("new Xray startup failed; previous config restored: %w", startErr)
-		}
-	}
-	s.syncWatchlist()
-	s.recordEvent("info", "subscriptions", "configuration_refreshed", "Subscription configuration refreshed")
-	return map[string]any{"status": "prepared", "profiles": result.ProfileCount, "nodes": result.NodeCount, "bytes": len(result.Config), "runtime": s.supervisor.Status()}, nil
+	return s.applySubscriptionGeneration(ctx, result, staged, selectionChanges, pending)
 }
 
 func (s *Server) refreshStatus(w http.ResponseWriter, r *http.Request) {
@@ -2851,21 +3050,10 @@ func (s *Server) refreshStatus(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local request required")
 			return
 		}
-		s.refreshMu.Lock()
-		status := s.refreshState
-		s.refreshMu.Unlock()
-		if s.profileStore != nil {
-			if items, err := s.profileStore.ListProfiles(); err == nil {
-				for _, p := range items {
-					if p.AutoUpdateEnabled {
-						status.Enabled = true
-						seconds := int64(p.AutoUpdateInterval * 60)
-						if status.IntervalSeconds == 0 || seconds < status.IntervalSeconds {
-							status.IntervalSeconds = seconds
-						}
-					}
-				}
-			}
+		status, err := s.subscriptionMonitorStatus()
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, err.Error())
+			return
 		}
 		writeJSON(w, http.StatusOK, status)
 	case http.MethodPut:
@@ -3065,6 +3253,9 @@ func (s *Server) runRefreshScheduler(ctx context.Context) {
 			}
 		}
 		if interval <= 0 {
+			s.refreshMu.Lock()
+			s.refreshState.NextAttempt = nil
+			s.refreshMu.Unlock()
 			select {
 			case <-ctx.Done():
 				return
@@ -3076,6 +3267,10 @@ func (s *Server) runRefreshScheduler(ctx context.Context) {
 		if retryDelay > 0 {
 			delay = retryDelay
 		}
+		nextWake := time.Now().UTC().Add(delay)
+		s.refreshMu.Lock()
+		s.refreshState.NextAttempt = &nextWake
+		s.refreshMu.Unlock()
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
@@ -3086,33 +3281,32 @@ func (s *Server) runRefreshScheduler(ctx context.Context) {
 			continue
 		case <-timer.C:
 		}
-		now := time.Now().UTC()
-		s.refreshMu.Lock()
-		s.refreshState.Running = true
-		s.refreshState.LastAttempt = &now
-		s.refreshMu.Unlock()
 		refreshCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		s.opMu.Lock()
+		if !s.opMu.TryLock() {
+			cancel()
+			retryDelay = time.Minute
+			continue
+		}
+		if ctx.Err() != nil {
+			s.opMu.Unlock()
+			cancel()
+			return
+		}
+		s.beginRefreshAttempt()
 		var refreshErr error
 		if profileScheduled {
 			_, refreshErr = s.refreshProfilesScheduledLocked(refreshCtx)
 		} else {
 			_, refreshErr = s.refreshProfilesLocked(refreshCtx)
 		}
+		s.finishRefreshAttempt(refreshErr)
 		s.opMu.Unlock()
 		cancel()
 		next := interval
 		s.refreshMu.Lock()
-		s.refreshState.Running = false
 		if refreshErr == nil {
 			retryDelay = 0
-			lastSuccess := time.Now().UTC()
-			s.refreshState.LastSuccess = &lastSuccess
-			s.refreshState.LastError = ""
-			s.refreshState.ConsecutiveFailures = 0
 		} else {
-			s.refreshState.LastError = refreshErr.Error()
-			s.refreshState.ConsecutiveFailures++
 			next = s.refreshOpts.RetryMin
 			for i := 1; i < s.refreshState.ConsecutiveFailures && next < s.refreshOpts.RetryMax; i++ {
 				if next > s.refreshOpts.RetryMax/2 {
@@ -3148,7 +3342,9 @@ func (s *Server) runtime(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local same-origin JSON request required")
 			return
 		}
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
 		var body struct {
 			Action string `json:"action"`
@@ -3161,6 +3357,10 @@ func (s *Server) runtime(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		switch strings.ToLower(body.Action) {
 		case "start":
+			if err := s.pendingSubscriptionRecovery(); err != nil {
+				writeError(w, http.StatusConflict, err.Error())
+				return
+			}
 			// Manual starts must not bypass the same crash-recovery guard
 			// used by CLI autostart and the background recovery loop.
 			if err := s.checkGeoDataStartup(); err != nil {
@@ -3173,6 +3373,7 @@ func (s *Server) runtime(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusConflict, err.Error())
 				return
 			}
+			s.operatorStopped = false
 			s.recordEvent("info", "runtime", "started", "Xray process started")
 		case "stop":
 			if err := s.supervisor.Stop(ctx); err != nil {
@@ -3180,6 +3381,7 @@ func (s *Server) runtime(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusConflict, err.Error())
 				return
 			}
+			s.operatorStopped = true
 			s.recordEvent("warning", "runtime", "stopped", "Xray process stopped")
 		default:
 			writeError(w, http.StatusBadRequest, "action must be start or stop")
@@ -3361,6 +3563,13 @@ func (s *Server) dnsConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "invalid DNS configuration")
 			return
 		}
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
+		defer s.opMu.Unlock()
+		if s.rejectSubscriptionMutation(w) {
+			return
+		}
 		previous := s.dns.Config()
 		wasRunning, _ := s.dns.Status()["running"].(bool)
 		if !c.Enabled && s.smartDNSRuntime != nil && s.smartDNSRuntime.Status().Running {
@@ -3407,6 +3616,7 @@ func (s *Server) dnsConfig(w http.ResponseWriter, r *http.Request) {
 		if !c.Enabled {
 			_ = s.dns.SetSmartDNSForwarder("")
 		}
+		s.reloadDNSRouting()
 		s.recordEvent("info", "dns", "configuration_updated", "Core DNS configuration updated")
 		writeJSON(w, 200, map[string]any{"config": s.dns.Config(), "status": s.dns.Status(), "stats": s.dns.Stats()})
 	default:
@@ -3430,6 +3640,13 @@ func (s *Server) dnsService(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Action string }
 	if err := decodeStrictJSON(w, r, &req, 4096); err != nil {
 		writeError(w, 400, "invalid DNS service action")
+		return
+	}
+	if !s.trySubscriptionOperation(w, r) {
+		return
+	}
+	defer s.opMu.Unlock()
+	if s.rejectSubscriptionMutation(w) {
 		return
 	}
 	previous := s.dns.Config()
@@ -3556,9 +3773,9 @@ func (s *Server) l7SettingsHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local request required")
 			return
 		}
-		s.opMu.Lock()
+		s.settingsReadMu.RLock()
 		settings := s.l7Settings
-		s.opMu.Unlock()
+		s.settingsReadMu.RUnlock()
 		writeJSON(w, http.StatusOK, settings)
 	case http.MethodPut:
 		if !validLocalJSONRequest(r) {
@@ -3574,11 +3791,29 @@ func (s *Server) l7SettingsHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "select at least one L7 protocol")
 			return
 		}
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
+		if s.rejectSubscriptionMutation(w) {
+			return
+		}
 		if s.stateDir == "" {
 			writeError(w, http.StatusServiceUnavailable, "state directory is not configured")
 			return
+		}
+		if s.routingStore != nil {
+			cfg, found, err := s.routingStore.Load()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "cannot inspect routing rules")
+				return
+			}
+			if found {
+				if err := compiler.ValidateRoutingL7(&cfg, req); err != nil {
+					writeError(w, http.StatusUnprocessableEntity, err.Error())
+					return
+				}
+			}
 		}
 		dir := filepath.Join(s.stateDir, "l7")
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -3614,7 +3849,9 @@ func (s *Server) l7SettingsHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "cannot persist L7 settings")
 			return
 		}
+		s.settingsReadMu.Lock()
 		s.l7Settings = req
+		s.settingsReadMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"status": "saved", "settings": req, "applies": "next configuration build", "scope": "Core SOCKS5 inbounds only"})
 	default:
 		methodNotAllowed(w)
@@ -3714,9 +3951,9 @@ func (s *Server) observatorySettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local request required")
 			return
 		}
-		s.opMu.Lock()
+		s.settingsReadMu.RLock()
 		value := s.observatoryInterval
-		s.opMu.Unlock()
+		s.settingsReadMu.RUnlock()
 		writeJSON(w, http.StatusOK, observatorySettings{ProbeIntervalSeconds: value})
 	case http.MethodPut:
 		if !validLocalJSONRequest(r) {
@@ -3732,8 +3969,13 @@ func (s *Server) observatorySettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnprocessableEntity, "probe interval must be between 5 and 3600 seconds")
 			return
 		}
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
+		if s.rejectSubscriptionMutation(w) {
+			return
+		}
 		if s.stateDir == "" {
 			writeError(w, http.StatusServiceUnavailable, "state directory is not configured")
 			return
@@ -3786,7 +4028,9 @@ func (s *Server) observatorySettings(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "cannot persist Observatory settings")
 			return
 		}
+		s.settingsReadMu.Lock()
 		s.observatoryInterval = req.ProbeIntervalSeconds
+		s.settingsReadMu.Unlock()
 		applies := "saved for next configuration build"
 		if runtimeUpdated && wasRunning {
 			applies = "active Xray runtime restarted"
@@ -3813,6 +4057,9 @@ func (s *Server) syncWatchlist() {
 		s.watchlistKeys = 0
 		s.watchlistPartial = false
 		s.watchlistExcluded = 0
+		s.watchlistExactApproximation = false
+		s.watchlistOrderApproximation = false
+		s.watchlistIPConditions = 0
 	}
 	if s.routingStore == nil {
 		fail(fmt.Errorf("shared routing store is not configured"))
@@ -3834,13 +4081,24 @@ func (s *Server) syncWatchlist() {
 		s.watchlistKeys = 0
 		s.watchlistPartial = false
 		s.watchlistExcluded = 0
+		s.watchlistExactApproximation = false
+		s.watchlistOrderApproximation = false
+		s.watchlistIPConditions = 0
 		return
 	}
 	if s.supervisor == nil || !s.supervisor.Status().Configured {
 		fail(fmt.Errorf("shared routing runtime is not configured"))
 		return
 	}
-	snapshot, err := hrwatchlist.Build(cfg, os.Getenv("XRAY_LOCATION_ASSET"))
+	assetDir := os.Getenv("XRAY_LOCATION_ASSET")
+	if s.stateDir != "" && assetDir == filepath.Join(s.stateDir, "geodata", "current") {
+		status := geodata.InspectStore(filepath.Join(s.stateDir, "geodata"))
+		if !status.Ready || status.Pending || status.Error != "" {
+			fail(fmt.Errorf("managed GeoData generation not ready"))
+			return
+		}
+	}
+	snapshot, err := hrwatchlist.Build(cfg, assetDir)
 	if err != nil {
 		fail(fmt.Errorf("cannot build watchlist snapshot: %w", err))
 		return
@@ -3874,6 +4132,9 @@ func (s *Server) syncWatchlist() {
 	s.watchlistKeys = len(snapshot.Entries())
 	s.watchlistPartial = snapshot.Partial()
 	s.watchlistExcluded = snapshot.ExcludedPatterns
+	s.watchlistExactApproximation = snapshot.ExactApproximation
+	s.watchlistOrderApproximation = snapshot.OrderApproximation
+	s.watchlistIPConditions = snapshot.IPConditions
 }
 
 func (s *Server) closeWatchlist() {
@@ -3888,6 +4149,9 @@ func (s *Server) closeWatchlist() {
 	s.watchlistKeys = 0
 	s.watchlistPartial = false
 	s.watchlistExcluded = 0
+	s.watchlistExactApproximation = false
+	s.watchlistOrderApproximation = false
+	s.watchlistIPConditions = 0
 }
 
 func (s *Server) watchlistStatus(w http.ResponseWriter, r *http.Request) {
@@ -3901,12 +4165,15 @@ func (s *Server) watchlistStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	s.watchlistMu.Lock()
 	status := map[string]any{
-		"ready":             s.watchlist != nil,
-		"path":              s.watchlistPath,
-		"targets":           s.watchlistTargets,
-		"keys":              s.watchlistKeys,
-		"partial":           s.watchlistPartial,
-		"excluded_patterns": s.watchlistExcluded,
+		"ready":               s.watchlist != nil,
+		"path":                s.watchlistPath,
+		"targets":             s.watchlistTargets,
+		"keys":                s.watchlistKeys,
+		"partial":             s.watchlistPartial,
+		"excluded_patterns":   s.watchlistExcluded,
+		"exact_approximation": s.watchlistExactApproximation,
+		"order_approximation": s.watchlistOrderApproximation,
+		"ip_conditions":       s.watchlistIPConditions,
 	}
 	if s.watchlistErr != "" {
 		status["error"] = s.watchlistErr
@@ -4060,7 +4327,9 @@ func (s *Server) smartDNSHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "local request required")
 			return
 		}
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
 		writeJSON(w, http.StatusOK, map[string]any{"config": s.smartDNSConfig, "status": s.smartDNSRuntime.Status(), "error": s.smartDNSStatusError()})
 	case http.MethodPut:
@@ -4086,7 +4355,9 @@ func (s *Server) smartDNSHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		cfg.CAPath = defaults.CAPath
 		cfg.DataDir = ""
-		s.opMu.Lock()
+		if !s.trySubscriptionOperation(w, r) {
+			return
+		}
 		defer s.opMu.Unlock()
 		previous := s.smartDNSConfig
 		wasRunning := s.smartDNSRuntime.Status().Running
@@ -4140,7 +4411,9 @@ func (s *Server) smartDNSAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	action := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/dns/smartdns/"), "/")
-	s.opMu.Lock()
+	if !s.trySubscriptionOperation(w, r) {
+		return
+	}
 	defer s.opMu.Unlock()
 	switch action {
 	case "start":

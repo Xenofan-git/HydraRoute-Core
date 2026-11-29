@@ -171,8 +171,8 @@ func TestCompileSharedSOCKSOrderedRulesAndExplicitDefault(t *testing.T) {
 		t.Fatalf("want 2 profile inbounds, shared inbound and private API inbound, got %d", len(inbounds))
 	}
 	routing := cfg["routing"].(map[string]any)
-	if routing["domainStrategy"] != "IPIfNonMatch" {
-		t.Fatalf("IP rules must enable IPIfNonMatch, got %v", routing["domainStrategy"])
+	if routing["domainStrategy"] != "IPOnDemand" {
+		t.Fatalf("automatic IP rules must enable IPOnDemand, got %v", routing["domainStrategy"])
 	}
 	rules := routing["rules"].([]any)
 	if len(rules) != 7 {

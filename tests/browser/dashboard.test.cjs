@@ -15,7 +15,7 @@ let savedRouting;
 let savedRefresh;
 let savedObservatorySettings = { probe_interval_seconds: 120 };
 let savedL7Settings = { enabled: false, http: true, tls: true, quic: true };
-let savedHealthSettings = { enabled: true, interval_seconds: 30, timeout_seconds: 4, fail_threshold: 2, recover_threshold: 2 };
+let savedHealthSettings = { enabled: true, wan_enabled: true, adaptive_enabled: true, control_ids: 'fixture', control_catalog: [{id:'fixture',name:'Test control',protocol:'HTTPS',host:'example.test'}], normal_seconds: 180, degraded_seconds: 60, proxies_seconds: 30, offline_seconds: 10, interval_seconds: 30, timeout_seconds: 4, fail_threshold: 2, recover_threshold: 2 };
 let healthSnapshot = { status: 'healthy', checked_at: new Date().toISOString(), checks: [{ name: 'api', state: 'healthy', message: 'Local API is responding' }], metrics: {} };
 let eventItems = [{ id: 1, time: new Date().toISOString(), level: 'info', component: 'api', type: 'started', message: 'HydraRoute Core API started' }];
 
@@ -105,6 +105,7 @@ before(async () => {
       if (url.pathname === '/v1/observatory/settings' && req.method === 'GET') return json(res, 200, savedObservatorySettings);
       if (url.pathname === '/v1/observatory/settings' && req.method === 'PUT') { savedObservatorySettings = await readBody(req); return json(res, 200, { ...savedObservatorySettings, applies: 'prepared Xray configuration updated' }); }
       if (url.pathname === '/v1/geodata/status' && req.method === 'GET') return json(res, 200, { ready: true, assets: [{ name: 'geoip.dat', available: true, size: 3312784, sha256: 'a'.repeat(64) }, { name: 'geosite.dat', available: true, size: 7554929, sha256: 'b'.repeat(64) }] });
+      if (url.pathname === '/v1/geodata/catalog' && req.method === 'GET') return json(res, 200, { sources: [] });
       if (url.pathname === '/v1/watchlist/status' && req.method === 'GET') return json(res, 200, { ready: true, path: '/var/lib/hydraroute/state/watchlist.sock', targets: 3, keys: 178, partial: true, excluded_patterns: 12 });
       if (url.pathname === '/v1/l7/settings' && req.method === 'GET') return json(res, 200, savedL7Settings);
       if (url.pathname === '/v1/l7/settings' && req.method === 'PUT') { savedL7Settings = await readBody(req); return json(res, 200, savedL7Settings); }
@@ -120,6 +121,17 @@ before(async () => {
         res.end('data: ' + JSON.stringify({ done: true }) + '\n\n');
         return;
       }
+      if (url.pathname === '/v1/routing/diagnostics' && req.method === 'POST') {
+        const draft = await readBody(req);
+        const rows=draft.rules||[], findings=[];
+        for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){
+          const a=rows[i],b=rows[j];
+          if(draft.enabled&&a.id==='diag-broad'&&b.id==='diag-narrow'&&a.enabled&&b.enabled&&!a.shared_disabled&&!b.shared_disabled)
+            findings.push({earlier_id:a.id,later_id:b.id,earlier_position:i+1,later_position:j+1,kind:'shadowed',different_target:a.action!==b.action,covered_branches:1,total_branches:1});
+        }
+        const hasGeo=rows.some(r=>r.id==='diag-geo');
+        return json(res,200,{state:draft.enabled?'checked':'disabled',checked_rules:rows.length,findings,geo_expanded:hasGeo?1:0,geo_unresolved:hasGeo?['geoip:missing']:[]});
+      }
       if (url.pathname === '/v1/routing' && req.method === 'PUT') {
         savedRouting = await readBody(req);
         Object.assign(routing, savedRouting);
@@ -127,7 +139,7 @@ before(async () => {
       }
       if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' });
       const asset = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-      if (!['index.html', 'app.js', 'app.css'].includes(asset)) return json(res, 404, { error: 'not found' });
+      if (!['index.html', 'app.js', 'app.css', 'rule-diagnostics.js', 'rule-diagnostics.css'].includes(asset)) return json(res, 404, { error: 'not found' });
       const body = fs.readFileSync(path.join(staticDir, asset));
       const type = asset.endsWith('.js') ? 'text/javascript; charset=utf-8'
         : asset.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8';
@@ -155,28 +167,31 @@ after(async () => {
 });
 
 
-test('rules page displays local Watchlist readiness and partial coverage', async () => {
+test('Hydra displays local Watchlist readiness and partial coverage', async () => {
   const page = await browser.newPage();
   try {
     await page.goto(baseURL);
     await page.getByText('API подключён').waitFor();
+    await page.locator('.nav-item[data-page="hydra"]').click();
+    await page.locator('[data-hydra-section="geo"] > summary').click();
     await page.getByRole('heading', { name: 'Watchlist MATCH / DUMP' }).waitFor();
     await page.getByText('Активен', { exact: true }).waitFor();
-    await page.getByText(/Частичный список: 12/).waitFor();
+    await page.getByText(/Исключено шаблонов: 12/).waitFor();
   } finally {
     await page.close();
   }
 });
 
-test('rules page displays GeoIP and GeoSite asset readiness', async () => {
+test('Hydra displays GeoIP and GeoSite asset readiness', async () => {
   const page = await browser.newPage();
   try {
     await page.goto(baseURL);
     await page.getByText('API подключён').waitFor();
-    await page.getByRole('heading', { name: 'Геоданные Xray' }).waitFor();
-    await page.getByText('GeoIP', { exact: true }).waitFor();
-    await page.getByText('GeoSite', { exact: true }).waitFor();
-    await page.getByText('Доступны', { exact: true }).waitFor();
+    await page.locator('.nav-item[data-page="hydra"]').click();
+    await page.locator('[data-hydra-section="geo"] > summary').click();
+    await page.getByRole('heading', { name: 'GeoIP / GeoSite' }).waitFor();
+    await page.getByText('1 активная пара', { exact: true }).waitFor();
+    assert.match(await page.locator('.geo-summary').textContent(), /GeoIP .*GeoSite/);
   } finally {
     await page.close();
   }
@@ -187,7 +202,7 @@ test('Russian menu opens on Rules and rules can be reordered by dragging', async
   try {
     await page.goto(baseURL);
     await page.getByText('API подключён').waitFor();
-    assert.deepEqual((await page.locator('.nav-item').allTextContents()).map(x => x.replace(/^[^\p{L}]+/u, '').trim()), ['Правила','Сеть','DNS','Hydra','Инфо','Настройки','Выход']);
+    assert.deepEqual((await page.locator('.nav-item').allTextContents()).map(x => x.replace(/^[^\p{L}]+/u, '').trim()), ['Правила','Подключения','DNS','Hydra','Инфо','Настройки','Выход']);
     assert.equal(await page.locator('#pageTitle').textContent(), 'Правила');
     assert.equal(await page.locator('.rule-card[data-rule]').count(), 2);
     assert.equal(await page.locator('.rule-drag-handle').count(), 2);
@@ -201,8 +216,9 @@ test('subscription modal supports select-all, manual node selection, filters and
   try {
     await page.goto(baseURL);
     await page.getByText('API подключён').waitFor();
-    await page.locator('.nav-item[data-page="hydra"]').click();
-    await page.locator('[data-preview-servers="foreign"]').click();
+    await page.locator('.nav-item[data-page="network"]').click();
+    await page.locator('[data-connection-menu="foreign"]').click();
+    await page.locator('.connection-card:has([data-connection-menu="foreign"]) [data-menu-servers]').click();
     await page.getByRole('heading', { name: 'Серверы: foreign' }).waitFor();
     assert.equal(await page.locator('.subscription-node-row').count(), 2);
     assert.equal(await page.locator('.pick-node:checked').count(), 2);
@@ -217,10 +233,10 @@ test('subscription modal supports select-all, manual node selection, filters and
     assert.equal(await page.locator('.subscription-node-row:visible').count(), 1);
     await page.locator('#subscriptionSearch').fill('');
     await page.locator('[data-sub-tab="filters"]').click();
-    await page.locator('#filterInclude').fill('Beta');
+    await page.locator('[data-filter-editor="filterInclude"]').fill('Beta');
     await page.locator('#applySubscriptionFilters').click();
     assert.equal(await page.locator('.subscription-node-row:visible').count(), 1);
-    await page.locator('[data-drop-missing="picked:0"]').click();
+    assert.equal(await page.locator('[data-drop-missing="picked:0"]').count(), 0);
     await page.locator('[data-sub-tab="update"]').click();
     await page.locator('#autoUpdateSubscription').check();
     await page.locator('#refreshHours').fill('24');
@@ -241,8 +257,9 @@ test('subscription modal permits deliberately empty server pool', async () => {
   try {
     await page.goto(baseURL);
     await page.getByText('API подключён').waitFor();
-    await page.locator('.nav-item[data-page="hydra"]').click();
-    await page.locator('[data-preview-servers="foreign"]').click();
+    await page.locator('.nav-item[data-page="network"]').click();
+    await page.locator('[data-connection-menu="foreign"]').click();
+    await page.locator('.connection-card:has([data-connection-menu="foreign"]) [data-menu-servers]').click();
     await page.locator('#pickAllNodes').uncheck();
     assert.equal(await page.locator('.pick-node:checked').count(), 0);
     await page.locator('#saveSubscription').click();
@@ -259,7 +276,7 @@ test('HRNeo navigation order and draggable routing rules are preserved', async (
     await page.goto(baseURL);
     await page.getByText('API подключён').waitFor();
     const nav = await page.locator('.nav-list .nav-item').allTextContents();
-    assert.deepEqual(nav.map(x => x.replace(/^[^\p{L}]+/u, '').trim()), ['Правила', 'Сеть', 'DNS', 'Hydra', 'Инфо', 'Настройки', 'Выход']);
+    assert.deepEqual(nav.map(x => x.replace(/^[^\p{L}]+/u, '').trim()), ['Правила', 'Подключения', 'DNS', 'Hydra', 'Инфо', 'Настройки', 'Выход']);
     assert.equal(await page.locator('.nav-item[data-page="rules"]').getAttribute('class').then(v => v.includes('active')), true);
     assert.equal(await page.locator('.rule-card').count(), 2);
     await page.evaluate(() => {
@@ -271,7 +288,7 @@ test('HRNeo navigation order and draggable routing rules are preserved', async (
       target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
       source.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));
     });
-    assert.equal((await page.locator('.rule-card').first().locator('.rule-name-text').textContent()).trim(), 'Second');
+    assert.equal((await page.locator('.rule-card').first().locator('.rules-comment').textContent()).trim(), 'Second');
     await page.locator('#saveRouting').click();
     await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
     assert.deepEqual(savedRouting.rules.map(rule => rule.name), ['Second', 'Sample']);
@@ -288,7 +305,7 @@ test('routing editor splits CRLF, LF and comma-separated values before saving', 
     await page.getByText('API подключён').waitFor();
     await page.locator('.nav-item[data-page="rules"]').click();
     await page.locator('[data-edit-rule="0"]').dispatchEvent('click');
-    await page.locator('.rule-values').fill('domain:one.example\r\ndomain:two.example,domain:three.example');
+    await page.locator('#ruleHostValues').fill('domain:one.example\r\ndomain:two.example,domain:three.example');
     await page.locator('#ruleEditorForm button[type="submit"]').click();
     await page.locator('#saveRouting').click();
     await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
@@ -345,28 +362,35 @@ test('connection settings persist independently per profile: DPI, balancing and 
     await page.getByText('API подключён').waitFor();
     await page.locator('.nav-item[data-page="network"]').click();
     const card = page.locator('.connection-card').filter({ hasText: 'foreign' });
+    async function applyAndWaitForRender(change) {
+      const previousCard = await card.elementHandle();
+      try {
+        await change();
+        await page.getByText('Настройки подключения сохранены').waitFor();
+        await page.waitForFunction(el => !el.isConnected, previousCard, {timeout:5000});
+        if (await page.locator('#toastClose').isVisible()) await page.locator('#toastClose').click();
+        await page.locator('#toast').waitFor({state:'hidden'});
+      } finally { await previousCard.dispose(); }
+    }
     await card.locator('[data-connection-menu]').click();
     await card.locator('[data-menu-dpi]').click();
     await page.getByText('Шумовой трафик').waitFor();
     await page.locator('.connection-option-panel [name="noise_traffic"]').check();
     await page.locator('.connection-option-panel [name="random_tls_fingerprint"]').check();
-    await page.locator('[data-option-save]').click();
-    await page.getByText('Настройки подключения сохранены').waitFor();
+    await applyAndWaitForRender(() => page.locator('[data-option-save]').click());
     assert.deepEqual(profiles[0].dpi_bypass, { noise_traffic: true, tls_fragmentation: false, random_tls_fingerprint: true });
     assert.deepEqual(profiles[1].dpi_bypass, {});
 
     await card.locator('[data-connection-menu]').click();
     await card.locator('[data-menu-balance]').click();
-    await page.locator('.connection-option-panel [value="roundRobin"]').check();
-    await page.getByText('Настройки подключения сохранены').waitFor();
+    await applyAndWaitForRender(() => page.locator('.connection-option-panel [value="roundRobin"]').check());
     assert.equal(profiles[0].strategy, 'roundRobin');
     assert.equal(profiles[1].strategy, 'random');
 
     await card.locator('[data-connection-menu]').click();
     await card.locator('[data-menu-interface]').click();
     await page.getByText('wg0').waitFor();
-    await page.locator('[data-interface-value="wg0"]').click();
-    await page.getByText('Настройки подключения сохранены').waitFor();
+    await applyAndWaitForRender(() => page.locator('[data-interface-value="wg0"]').click());
     assert.equal(profiles[0].outbound_interface, 'wg0');
     assert.equal(profiles[1].outbound_interface, '');
   } finally { await page.close(); }
@@ -377,16 +401,21 @@ test('Health Monitor settings persist and event journal is visible', async () =>
   try {
     await page.goto(baseURL);
     await page.getByText('API подключён').waitFor();
-    await page.locator('[data-page="settings"]').click();
-    await page.getByRole('heading', { name: 'Health Monitor' }).first().waitFor();
+    await page.locator('.nav-item[data-page="network"]').click();
+    await page.locator('[data-network-tab="smart-health"]').click();
+    await page.getByRole('heading', { name: 'Настройки Smart Health Monitor' }).waitFor();
+    await page.locator('.health-general-interval-section > summary').click();
     await page.locator('#healthInterval').fill('45');
     await page.locator('#healthTimeout').fill('3');
     await page.locator('#healthFailThreshold').fill('3');
     await page.locator('#healthRecoverThreshold').fill('2');
     await page.locator('#saveHealthSettings').click();
     await page.getByText('Настройки Health Monitor сохранены').waitFor();
-    assert.deepEqual(savedHealthSettings, { enabled: true, interval_seconds: 45, timeout_seconds: 3, fail_threshold: 3, recover_threshold: 2 });
-    await page.getByRole('heading', { name: 'Журнал событий' }).waitFor();
+    assert.deepEqual(savedHealthSettings, { enabled: true, wan_enabled: true, adaptive_enabled: true, control_ids: 'fixture', control_catalog: [{id:'fixture',name:'Test control',protocol:'HTTPS',host:'example.test'}], normal_seconds:180, degraded_seconds:60, proxies_seconds:30, offline_seconds:10, interval_seconds:45, timeout_seconds:3, fail_threshold:3, recover_threshold:2 });
+    await page.locator('#toastClose').click();
+    await page.locator('.nav-item[data-page="hydra"]').click();
+    await page.locator('[data-hydra-section="journal"] > summary').click();
+    await page.locator('#primaryEventJournal').waitFor();
     await page.getByText('HydraRoute Core API started').waitFor();
   } finally {
     await page.close();
@@ -401,8 +430,9 @@ test('pasting a copied country flag into a filter immediately filters servers', 
   try {
     await page.goto(baseURL);
     await page.getByText('API подключён').waitFor();
-    await page.locator('.nav-item[data-page="hydra"]').click();
-    await page.locator('[data-preview-servers="foreign"]').click();
+    await page.locator('.nav-item[data-page="network"]').click();
+    await page.locator('[data-connection-menu="foreign"]').click();
+    await page.locator('.connection-card:has([data-connection-menu="foreign"]) [data-menu-servers]').click();
     await page.locator('[data-sub-tab="filters"]').click();
     await page.locator('.subscription-node-row .subscription-server-flag').first().click();
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), '🇳🇱');
@@ -415,4 +445,597 @@ test('pasting a copied country flag into a filter immediately filters servers', 
     await page.close();
     preview.nodes.forEach((n,i) => n.name = previous[i]);
   }
+});
+
+test('copying a country flag without Clipboard API uses the clipboard and filters servers', async () => {
+  const previous = preview.nodes.map(n => n.name);
+  preview.nodes[0].name = 'NL Hysteria2 Amsterdam';
+  preview.nodes[1].name = 'DE VLESS Berlin';
+  const page = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    await page.addInitScript(() => { window.readFlagClipboard = navigator.clipboard.readText.bind(navigator.clipboard); Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}); });
+    await page.goto(baseURL);
+    await page.getByText('API подключён').waitFor();
+    await page.locator('.nav-item[data-page="network"]').click();
+    await page.locator('[data-connection-menu="foreign"]').click();
+    await page.locator('.connection-card:has([data-connection-menu="foreign"]) [data-menu-servers]').click();
+    await page.locator('[data-sub-tab="filters"]').click();
+    await page.locator('.subscription-node-row .subscription-server-flag').first().click();
+    assert.equal(await page.evaluate(() => window.readFlagClipboard()), '🇳🇱');
+    assert.equal(await page.locator('#toast').evaluate(el=>el.classList.contains('show')),false);
+    await page.locator('[data-filter-editor="filterInclude"]').click();
+    await page.keyboard.press('ControlOrMeta+V');
+    await page.locator('[data-filter-editor="filterInclude"] img.filter-inline-flag').waitFor();
+    assert.equal(await page.locator('.subscription-table-wrap .subscription-node-row').count(), 1);
+    assert.match(await page.locator('.subscription-node-row').first().textContent(), /Hysteria2/);
+  } finally {
+    await page.close();
+    preview.nodes.forEach((n,i) => n.name = previous[i]);
+  }
+});
+
+test('automatic routing strategy is displayed, overridden and saved', {timeout: 25000}, async () => {
+  const original = JSON.parse(JSON.stringify(routing));
+  const previousSave = savedRouting;
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    Object.assign(routing, {enabled:true, domain_strategy:'', rules:[
+      {id:'domain',name:'Domain',enabled:true,match_type:'domain',values:['domain:example.test'],action:'direct'},
+      {id:'ip',name:'IP',enabled:true,match_type:'ip',values:['192.0.2.0/24'],action:'block'}
+    ]});
+    await page.goto(baseURL);
+    await page.locator('#routingStrategyEffective').waitFor();
+    assert.equal(await page.locator('#routingStrategyMode').textContent(),'Автоматическая');
+    assert.equal(await page.locator('#routingStrategyEffective').textContent(),'IPOnDemand');
+    await page.getByText('Расширенные настройки',{exact:true}).click();
+    await page.locator('#routingDomainStrategy').selectOption('AsIs');
+    assert.equal(await page.locator('#routingStrategyMode').textContent(),'Ручная');
+    assert.equal(await page.locator('#routingStrategyEffective').textContent(),'AsIs');
+    await page.locator('#saveRouting').click();
+    await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+    assert.equal(savedRouting.domain_strategy,'AsIs');
+    await page.reload();
+    await page.locator('#routingStrategyEffective').waitFor();
+    assert.equal(await page.locator('#routingDomainStrategy').inputValue(),'AsIs');
+    await page.locator('#routingDomainStrategy').selectOption('');
+    assert.equal(await page.locator('#routingStrategyEffective').textContent(),'IPOnDemand');
+    await page.locator('#saveRouting').click();
+    await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+    assert.equal(savedRouting.domain_strategy,'');
+    await page.reload();
+    await page.locator('#routingStrategyEffective').waitFor();
+    assert.equal(await page.locator('#routingStrategyMode').textContent(),'Автоматическая');
+    assert.equal(await page.locator('#routingStrategyEffective').textContent(),'IPOnDemand');
+    routing.rules[1].enabled=false;
+    await page.reload();
+    await page.locator('#routingStrategyEffective').waitFor();
+    assert.equal(await page.locator('#routingStrategyEffective').textContent(),'AsIs');
+  } finally {
+    await page.close();
+    for(const key of Object.keys(routing)) delete routing[key];
+    Object.assign(routing,original);
+    savedRouting=previousSave;
+  }
+});
+
+test('routing inbound column distinguishes profile listener and common participation', async () => {
+  const original = JSON.parse(JSON.stringify(routing));
+  const page = await browser.newPage();
+  try {
+    Object.assign(routing, {enabled:true, listen:'127.0.0.1', port:16080, rules:[
+      {id:'direct',name:'Direct',enabled:true,match_type:'domain',values:['domain:direct.test'],action:'direct'},
+      {id:'profile',name:'Profile',enabled:true,match_type:'domain',values:['domain:profile.test'],action:'profile',profile_id:'foreign'},
+      {id:'block',name:'Block',enabled:true,match_type:'domain',values:['domain:block.test'],action:'block'},
+      {id:'missing',name:'Missing',enabled:true,match_type:'domain',values:['domain:missing.test'],action:'profile',profile_id:'missing'}
+    ]});
+    await page.goto(baseURL);
+    await page.locator('.rules-endpoint').first().waitFor();
+    assert.deepEqual(await page.locator('.rules-common-inbound').allTextContents(),Array(4).fill('Общий SOCKS5 127.0.0.1:16080'));
+    assert.deepEqual(await page.locator('.rules-profile-inbound').allTextContents(),['SOCKS5 foreign 127.0.0.1:16090']);
+    assert.deepEqual(await page.locator('.rule-route-badge').allTextContents(),['DIRECT','foreign','BLOCKED','missing']);
+    assert.match(await page.locator('tr[data-rule="3"] td').nth(4).textContent(),/не найден/);
+    routing.enabled=false;
+    await page.reload();
+    await page.locator('.rules-endpoint').first().waitFor();
+    assert.deepEqual(await page.locator('.rules-common-inbound').allTextContents(),Array(4).fill('Общий SOCKS5 127.0.0.1:16080 выкл.'));
+    assert.deepEqual(await page.locator('.rules-profile-inbound').allTextContents(),['SOCKS5 foreign 127.0.0.1:16090']);
+  } finally {
+    await page.close();
+    for(const key of Object.keys(routing)) delete routing[key];
+    Object.assign(routing,original);
+  }
+});
+
+test('mixed rule operator preserves OR and saves native AND', async () => {
+  const original=JSON.parse(JSON.stringify(routing));
+  const previousSave=savedRouting;
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    Object.assign(routing,{enabled:true,domain_strategy:'',rules:[
+      {id:'mixed',name:'Mixed',enabled:true,match_type:'mixed',values:['domain:example.test','192.0.2.0/24'],action:'direct'}
+    ]});
+    await page.goto(baseURL);
+    await page.locator('[data-edit-rule="0"]').click();
+    assert.equal(await page.locator('#ruleMatchOperator').inputValue(),'or');
+    await page.locator('#ruleMatchOperator').selectOption('and');
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.locator('#toastClose').click();
+    assert.match(await page.locator('.rules-destination').textContent(),/И/);
+    await page.locator('#saveRouting').click();
+    await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+    assert.equal(savedRouting.rules[0].match_operator,'and');
+    assert.equal(savedRouting.rules[0].match_type,'mixed');
+    assert.deepEqual(savedRouting.rules[0].values,['domain:example.test','192.0.2.0/24']);
+    await page.reload();
+    await page.locator('[data-edit-rule="0"]').click();
+    assert.equal(await page.locator('#ruleMatchOperator').inputValue(),'and');
+    await page.locator('#ruleHostValues').fill('domain:example.test');
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.getByText('Для режима И добавьте доменные и IP-условия').waitFor();
+    await page.locator('#toastClose').click();
+    await page.locator('#ruleMatchOperator').selectOption('or');
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.locator('#toastClose').click();
+    await page.locator('#saveRouting').click();
+    await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+    assert.equal(savedRouting.rules[0].match_type,'domain');
+    assert.equal(savedRouting.rules[0].match_operator,'');
+  } finally {
+    await page.close();
+    for(const key of Object.keys(routing))delete routing[key];
+    Object.assign(routing,original);
+    savedRouting=previousSave;
+  }
+});
+
+test('rule editor displays named SOCKS5 and persists common participation independently', async () => {
+  const original=JSON.parse(JSON.stringify(routing));
+  const previousSave=savedRouting;
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    Object.assign(routing,{enabled:true,domain_strategy:'',rules:[
+      {id:'ip',name:'Profile IP',enabled:true,match_type:'ip',values:['192.0.2.0/24'],action:'profile',profile_id:'foreign'}
+    ]});
+    await page.goto(baseURL);
+    await page.locator('[data-edit-rule="0"]').click();
+    for(const selector of ['.rules-modal','#ruleGeoValues','#ruleHostValues','#ruleSourceIPs']){
+      const style=await page.locator(selector).evaluate(el=>{const s=getComputedStyle(el),bar=getComputedStyle(el,'::-webkit-scrollbar');return {width:s.scrollbarWidth,color:s.scrollbarColor,legacyWidth:bar.width};});
+      assert.equal(style.width,'thin');
+      assert.notEqual(style.color,'auto');
+      assert.equal(style.legacyWidth,'9px');
+    }
+    const pickerStyle=await page.locator('#chooseRuleGeo').evaluate(el=>({font:getComputedStyle(el).fontSize,display:getComputedStyle(el).display,plus:getComputedStyle(el,'::before').backgroundImage}));
+    assert.equal(pickerStyle.font,'14px');
+    assert.ok(['flex','inline-flex'].includes(pickerStyle.display));
+    assert.match(pickerStyle.plus,/linear-gradient/);
+    await page.route('**/v1/geodata/browse?*',route=>route.fulfill({json:{categories:[{tag:'sample',count:10}],total:1}}));
+    await page.locator('#chooseRuleGeo').click();
+    const geoFile=page.locator('#ruleGeoFile');
+    assert.deepEqual(await geoFile.locator('option').allTextContents(),['GeoIP.dat','GeoSite.dat']);
+    assert.deepEqual(await geoFile.locator('option').evaluateAll(els=>els.map(el=>el.value)),['geoip.dat','geosite.dat']);
+    assert.equal(await page.locator('#ruleGeoTitle').textContent(),'Категории Geo баз');
+    for(const sel of ['#ruleGeoFile','#ruleGeoSearch','#ruleGeoTags','#ruleGeoContent','#markRuleGeo','#clearRuleGeo','#cancelRuleGeo','#applyRuleGeo']){
+      assert.equal(await page.locator(sel).evaluate(el=>getComputedStyle(el).fontSize),'13px',sel);
+    }
+    await page.locator('#ruleGeoSearch').focus();
+    const focusStyle=await page.locator('#ruleGeoSearch').evaluate(el=>{
+      const s=getComputedStyle(el),probe=document.createElement('span');
+      probe.style.color='var(--accent)';el.parentElement.append(probe);
+      const accent=getComputedStyle(probe).color;probe.remove();
+      return {outline:s.outlineStyle,shadow:s.boxShadow,width:s.borderTopWidth,color:s.borderTopColor,accent};
+    });
+    assert.equal(focusStyle.outline,'none');
+    assert.equal(focusStyle.shadow,'none');
+    assert.equal(focusStyle.width,'1px');
+    assert.equal(focusStyle.color,focusStyle.accent);
+    assert.equal(await geoFile.evaluate(el=>getComputedStyle(el).appearance),'none');
+    for(const sel of ['#ruleGeoTags','#ruleGeoContent']){
+      assert.equal(await page.locator(sel).evaluate(el=>getComputedStyle(el).scrollbarWidth),'thin',sel);
+    }
+    await page.locator('#ruleGeoTags .rule-geo-tag button').waitFor();
+    assert.equal(await page.locator('#ruleGeoTags .rule-geo-tag button').first().evaluate(el=>getComputedStyle(el).fontSize),'13px');
+    assert.equal(await page.locator('#ruleGeoTags .rule-geo-tag small').first().evaluate(el=>getComputedStyle(el).fontSize),'11px');
+    await geoFile.selectOption('geosite.dat');
+    await page.locator('#closeRuleGeo').click();
+    assert.equal(await page.locator('#ruleProfileInboundName').textContent(),'SOCKS5 foreign');
+    assert.equal(await page.locator('#ruleProfileInboundAddress').textContent(),'127.0.0.1:16090');
+    assert.equal(await page.locator('#ruleProfileInbound input').count(),0);
+    assert.equal(await page.locator('#ruleSharedEnabled').isChecked(),true);
+    assert.equal(await page.locator('#ruleEditorAction').inputValue(),'profile:foreign');
+    assert.equal(await page.locator('#ruleProfileField').count(),0);
+    assert.equal(await page.locator('.rules-inbound-box h3').count(),0);
+    assert.equal(await page.locator('.rules-enabled-box #ruleEditorEnabled').count(),1);
+    assert.equal(await page.locator('#ruleEditorAction').evaluate(el=>getComputedStyle(el).appearance),'none');
+    await page.locator('#ruleEditorAction').selectOption('profile:torrent');
+    assert.equal(await page.locator('#ruleProfileInboundName').textContent(),'SOCKS5 torrent');
+    assert.equal(await page.locator('#ruleProfileInboundAddress').textContent(),'127.0.0.1:16091');
+    for (const action of ['direct','block']) {
+      await page.locator('#ruleEditorAction').selectOption(action);
+      assert.equal(await page.locator('#ruleProfileInbound').isVisible(),false);
+      assert.equal(await page.locator('#ruleSharedEnabled').isVisible(),true);
+    }
+    await page.locator('#ruleEditorAction').selectOption('profile:torrent');
+    assert.equal(await page.locator('#ruleProfileInbound').isVisible(),true);
+    await page.locator('#ruleSharedEnabled').uncheck();
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.locator('#toastClose').click();
+    assert.equal(await page.locator('.rules-common-inbound').count(),0);
+    assert.match(await page.locator('.rules-profile-inbound').textContent(),/SOCKS5 torrent.*16091/);
+    assert.equal(await page.locator('#routingStrategyEffective').textContent(),'AsIs');
+    await page.locator('#saveRouting').click();
+    await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+    assert.equal(savedRouting.rules[0].shared_disabled,true);
+    assert.equal(savedRouting.rules[0].enabled,true);
+    assert.equal(savedRouting.rules[0].profile_id,'torrent');
+    await page.reload();
+    await page.locator('[data-edit-rule="0"]').click();
+    assert.equal(await page.locator('#ruleSharedEnabled').isChecked(),false);
+    await page.locator('#ruleSharedEnabled').check();
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.locator('#toastClose').click();
+    assert.equal(await page.locator('.rules-common-inbound').count(),1);
+    assert.equal(await page.locator('#routingStrategyEffective').textContent(),'IPOnDemand');
+    await page.locator('#saveRouting').click();
+    await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+    assert.equal(savedRouting.rules[0].shared_disabled,false);
+  } finally {
+    await page.close();
+    for(const key of Object.keys(routing))delete routing[key];
+    Object.assign(routing,original);
+    savedRouting=previousSave;
+  }
+});
+
+test('optional transport conditions validate, save and reload without changing legacy rules', async () => {
+  const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  try {
+    Object.assign(routing,{enabled:true,domain_strategy:'',rules:[
+      {id:'transport-edit',name:'Transport edit',enabled:true,match_type:'domain',values:['domain:example.test'],action:'block'}
+    ]});
+    await page.goto(baseURL);
+    await page.locator('[data-edit-rule="0"]').click();
+    assert.equal(await page.locator('.rules-transport-box').getAttribute('open'),null);
+    await page.locator('.rules-transport-box summary').click();
+    assert.equal(await page.locator('#ruleDestinationPorts').inputValue(),'');
+    assert.equal(await page.locator('#ruleNetwork').inputValue(),'');
+    await page.locator('#ruleDestinationPorts').fill('65536');
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.getByText('Укажите порты от 1 до 65535 или диапазоны через запятую').waitFor();
+    await page.locator('#toastClose').click();
+    await page.locator('#ruleDestinationPorts').fill('80, 443, 8000 - 8100');
+    await page.locator('#ruleNetwork').selectOption('tcp');
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.locator('#toastClose').click();
+    assert.match(await page.locator('.rules-transport-summary').textContent(),/80,443,8000-8100.*TCP/);
+    await page.locator('#saveRouting').click();
+    await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+    assert.equal(savedRouting.rules[0].destination_ports,'80,443,8000-8100');
+    assert.equal(savedRouting.rules[0].network,'tcp');
+    assert.deepEqual(savedRouting.rules[0].values,['domain:example.test']);
+    await page.reload();
+    await page.locator('[data-edit-rule="0"]').click();
+    assert.equal(await page.locator('#ruleDestinationPorts').inputValue(),'80,443,8000-8100');
+    assert.equal(await page.locator('#ruleNetwork').inputValue(),'tcp');
+    await page.locator('#ruleHostValues').fill('');
+    await page.locator('#ruleDestinationPorts').fill('53');
+    await page.locator('#ruleNetwork').selectOption('udp');
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.locator('#toastClose').click();
+    await page.locator('#saveRouting').click();
+    await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+    assert.equal(savedRouting.rules[0].match_type,'transport');
+    assert.deepEqual(savedRouting.rules[0].values,[]);
+    assert.equal(savedRouting.rules[0].network,'udp');
+    assert.equal(savedRouting.rules[0].destination_ports,'53');
+    await page.reload();
+    await page.locator('[data-edit-rule="0"]').click();
+    await page.locator('#ruleDestinationPorts').fill('');
+    await page.locator('#ruleNetwork').selectOption('');
+    await page.locator('#ruleEditorForm button[type="submit"]').click();
+    await page.getByText('Добавьте хотя бы одно условие').waitFor();
+  } finally {
+    await page.close();
+    for(const key of Object.keys(routing))delete routing[key];
+    Object.assign(routing,original);
+    savedRouting=previousSave;
+  }
+});
+
+test('source IP and port conditions validate and persist', async () => {
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();
+ page.setDefaultTimeout(5000);
+ try {
+  Object.assign(routing,{enabled:true,domain_strategy:'',rules:[
+   {id:'source-edit',name:'Source edit',enabled:true,match_type:'domain',values:['domain:example.test'],action:'block'}
+  ]});
+  await page.goto(baseURL);
+  await page.locator('[data-edit-rule="0"]').click();
+  await page.locator('.rules-transport-box summary').click();
+  await page.locator('#ruleSourceIPs').fill('192.0.2.256');
+  await page.locator('#ruleEditorForm button[type="submit"]').click();
+  await page.getByText('Укажите корректные IP или CIDR источника').waitFor();
+  await page.locator('#toastClose').click();
+  await page.locator('#ruleSourceIPs').fill('127.0.0.1\n192.0.2.0/24,2001:db8::/32');
+  await page.locator('#ruleSourcePorts').fill('9000-8000');
+  await page.locator('#ruleEditorForm button[type="submit"]').click();
+  await page.getByText('Укажите порты от 1 до 65535 или диапазоны через запятую').waitFor();
+  await page.locator('#toastClose').click();
+  await page.locator('#ruleSourcePorts').fill('1024, 3000 - 4000');
+  await page.locator('#ruleEditorForm button[type="submit"]').click();
+  await page.locator('#toastClose').click();
+  assert.match(await page.locator('.rules-transport-summary').textContent(),/Источник: 127\.0\.0\.1.*2001:db8::\/32.*1024,3000-4000/);
+  await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.deepEqual(savedRouting.rules[0].source_ips,['127.0.0.1','192.0.2.0/24','2001:db8::/32']);
+  assert.equal(savedRouting.rules[0].source_ports,'1024,3000-4000');
+  await page.reload();
+  await page.locator('[data-edit-rule="0"]').click();
+  assert.equal(await page.locator('#ruleSourceIPs').inputValue(),'127.0.0.1\n192.0.2.0/24\n2001:db8::/32');
+  assert.equal(await page.locator('#ruleSourcePorts').inputValue(),'1024,3000-4000');
+  await page.locator('#ruleHostValues').fill('');
+  await page.locator('#ruleEditorForm button[type="submit"]').click();
+  await page.locator('#toastClose').click();
+  await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.equal(savedRouting.rules[0].match_type,'transport');
+  assert.deepEqual(savedRouting.rules[0].values,[]);
+  await page.reload();
+  assert.equal(await page.locator('#routingStrategyEffective').textContent(),'AsIs');
+ } finally {
+  await page.close();
+  for(const key of Object.keys(routing))delete routing[key];
+  Object.assign(routing,original);
+  savedRouting=previousSave;
+ }
+});
+
+test('L7 conditions require enabled sniffing and compatible transport', async () => {
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting,previousL7={...savedL7Settings};
+ const page=await browser.newPage();
+ page.setDefaultTimeout(5000);
+ try {
+  savedL7Settings={enabled:false,http:true,tls:true,quic:true};
+  Object.assign(routing,{enabled:true,domain_strategy:'',rules:[
+   {id:'l7-edit',name:'L7 edit',enabled:true,match_type:'domain',values:['domain:example.test'],action:'block'}
+  ]});
+  await page.goto(baseURL);
+  await page.locator('[data-edit-rule="0"]').click();
+  await page.locator('.rules-transport-box summary').click();
+  await page.locator('input[name="protocols"][value="quic"]').check();
+  await page.locator('#ruleNetwork').selectOption('tcp');
+  await page.locator('#ruleEditorForm button[type="submit"]').click();
+  await page.getByText('HTTP и TLS требуют TCP, QUIC требует UDP').waitFor();
+  await page.locator('#toastClose').click();
+  await page.locator('#ruleNetwork').selectOption('udp');
+  await page.locator('#ruleEditorForm button[type="submit"]').click();
+  await page.getByText('Включите выбранные протоколы в L7-анализе во вкладке Hydra').waitFor();
+  savedL7Settings={enabled:true,http:true,tls:true,quic:true};
+  await page.reload();
+  await page.locator('[data-edit-rule="0"]').click();
+  await page.locator('.rules-transport-box summary').click();
+  await page.locator('input[name="protocols"][value="quic"]').check();
+  await page.locator('#ruleNetwork').selectOption('udp');
+  await page.locator('#ruleHostValues').fill('');
+  await page.locator('#ruleEditorForm button[type="submit"]').click();
+  await page.locator('#toastClose').click();
+  assert.match(await page.locator('.rules-transport-summary').textContent(),/UDP.*L7: QUIC/);
+  await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.deepEqual(savedRouting.rules[0].protocols,['quic']);
+  assert.equal(savedRouting.rules[0].match_type,'transport');
+  await page.reload();
+  await page.locator('[data-edit-rule="0"]').click();
+  assert.equal(await page.locator('input[name="protocols"][value="quic"]').isChecked(),true);
+  await page.locator('input[name="protocols"][value="quic"]').uncheck();
+  await page.locator('#ruleNetwork').selectOption('');
+  await page.locator('input[name="protocols"][value="http"]').check();
+  await page.locator('input[name="protocols"][value="tls"]').check();
+  await page.locator('#ruleEditorForm button[type="submit"]').click();
+  await page.locator('#toastClose').click();
+  await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.deepEqual(savedRouting.rules[0].protocols,['http','tls']);
+ } finally {
+  await page.close();
+  for(const key of Object.keys(routing))delete routing[key];
+  Object.assign(routing,original);savedRouting=previousSave;savedL7Settings=previousL7;
+ }
+});
+
+test('fixed catch-all row edits only the shared default and survives reordering', async () => {
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();
+ page.setDefaultTimeout(5000);
+ try {
+  Object.assign(routing,{enabled:true,default_action:'block',default_profile_id:'',domain_strategy:'',rules:[
+   {id:'first',name:'First',enabled:true,match_type:'domain',values:['domain:first.test'],action:'direct'},
+   {id:'second',name:'Second',enabled:true,match_type:'domain',values:['domain:second.test'],action:'block'}
+  ]});
+  await page.goto(baseURL);
+  await page.locator('#routingDefaultRow').waitFor();
+  const fallback=page.locator('#routingDefaultRow'),target=page.locator('#routingDefaultTarget');
+  assert.equal(await target.inputValue(),'block');
+  assert.equal(await fallback.locator('button:not(#routingDefaultTrigger):not(.rules-default-option), [draggable=true], [role=switch]').count(),0);
+  assert.equal(await page.locator('.rules-table tr').last().getAttribute('id'),'routingDefaultRow');
+  assert.equal(await page.locator('.rule-card[data-rule]').count(),2);
+  const trigger=page.locator('#routingDefaultTrigger'),menu=page.locator('#routingDefaultMenu');
+  await trigger.click();
+  await menu.waitFor();
+  const centered=await menu.locator('[role=option]').first().evaluate(el=>getComputedStyle(el).textAlign);
+  assert.equal(centered,'center');
+  await page.keyboard.press('Escape');
+  assert.equal(await menu.isVisible(),false);
+  await trigger.click();
+  await menu.locator('[data-value="profile:foreign"]').click();
+  await page.getByText('Маршрут по умолчанию изменён').waitFor();
+  await page.locator('#toastClose').click();
+  await page.evaluate(() => {
+    const src=document.querySelector('[data-drag-rule="0"]'),dst=document.querySelector('[data-rule="1"]'),dt=new DataTransfer();
+    src.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));
+    dst.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
+    src.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));
+  });
+  assert.equal(await target.inputValue(),'profile:foreign');
+  assert.equal(await page.locator('.rules-table tr').last().getAttribute('id'),'routingDefaultRow');
+  await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.equal(savedRouting.default_action,'profile');
+  assert.equal(savedRouting.default_profile_id,'foreign');
+  assert.deepEqual(savedRouting.rules.map(r=>r.id),['second','first']);
+  await page.reload();
+  assert.equal(await target.inputValue(),'profile:foreign');
+  await trigger.click();
+  await menu.locator('[data-value="direct"]').click();
+  await page.locator('#toastClose').click();
+  await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.equal(savedRouting.default_action,'direct');
+  assert.equal(savedRouting.default_profile_id,'');
+  await page.reload();
+  assert.equal(await target.inputValue(),'direct');
+  await trigger.click();
+  await menu.locator('[data-value="block"]').click();
+  await page.locator('#toastClose').click();
+  await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.equal(savedRouting.default_action,'block');
+  assert.equal(savedRouting.default_profile_id,'');
+  routing.rules=[];routing.enabled=false;
+  await page.reload();
+  await fallback.waitFor();
+  assert.equal(await page.locator('.rule-card[data-rule]').count(),0);
+  assert.equal(await page.locator('.rules-table tr').last().getAttribute('id'),'routingDefaultRow');
+  assert.match(await fallback.locator('.rules-default-inbound').textContent(),/выкл\./);
+  routing.default_action='profile';routing.default_profile_id='missing';
+  await page.reload();
+  await fallback.waitFor();
+  assert.equal(await target.inputValue(),'profile:missing');
+  assert.match(await target.locator('option:checked').textContent(),/не найдено/);
+ } finally {
+  await page.close();
+  for(const key of Object.keys(routing))delete routing[key];
+  Object.assign(routing,original);savedRouting=previousSave;
+ }
+});
+
+test('rule diagnostics marks draft conflicts and invalidates after reorder', async () => {
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();
+ page.setDefaultTimeout(6000);
+ try {
+  Object.assign(routing,{enabled:true,default_action:'block',default_profile_id:'',rules:[
+   {id:'diag-broad',name:'Broad',enabled:true,match_type:'domain',values:['domain:example.test'],action:'direct'},
+   {id:'diag-narrow',name:'Narrow',enabled:true,match_type:'domain',values:['full:a.example.test'],action:'block'}
+  ]});
+  await page.goto(baseURL);
+  await page.locator('[data-rule="1"] .rule-diag-marker').waitFor();
+  assert.match(await page.locator('#ruleDiagnosticsButton').textContent(),/\(1\)/);
+  await page.locator('[data-rule="1"] .rule-diag-marker').click();
+  const dialog=page.locator('#ruleDiagnosticsDialog');
+  await dialog.getByText('Полное перекрытие').waitFor();
+  assert.match(await dialog.textContent(),/Broad.*DIRECT.*Narrow.*BLOCKED/s);
+  await dialog.getByRole('button',{name:'Закрыть'}).click();
+  await dialog.waitFor({state:'detached'});
+  await page.evaluate(()=>{
+   const src=document.querySelector('[data-drag-rule="0"]'),dst=document.querySelector('[data-rule="1"]'),dt=new DataTransfer();
+   src.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));
+   dst.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:dt}));
+   src.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));
+  });
+  await page.locator('#ruleDiagnosticsButton').click();
+  await dialog.getByText('Перекрытий не выявлено').waitFor();
+  assert.equal(await page.locator('.rule-diag-marker').count(),0);
+  assert.deepEqual(routing.rules.map(r=>r.id),['diag-broad','diag-narrow']);
+  assert.equal(savedRouting,previousSave);
+ }finally{
+  await page.close();
+  for(const key of Object.keys(routing))delete routing[key];
+  Object.assign(routing,original);savedRouting=previousSave;
+ }
+});
+
+test('rule diagnostics discloses expanded and unresolved geodata', async () => {
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();
+ page.setDefaultTimeout(6000);
+ try {
+  Object.assign(routing,{enabled:true,default_action:'block',default_profile_id:'',rules:[
+   {id:'diag-geo',name:'Geo',enabled:true,match_type:'domain',values:['geosite:test'],action:'direct'},
+   {id:'diag-missing',name:'Missing',enabled:true,match_type:'ip',values:['geoip:missing'],action:'block'}
+  ]});
+  await page.goto(baseURL);
+  await page.locator('#ruleDiagnosticsButton').click();
+  const dialog=page.locator('#ruleDiagnosticsDialog');
+  await dialog.getByText('Проверка неполная',{exact:true}).waitFor();
+  await dialog.getByText('Раскрыто геокатегорий: 1').waitFor();
+  await dialog.getByText('Не проверены по содержимому: geoip:missing').waitFor();
+  assert.equal(await page.locator('.rule-diag-marker').count(),0);
+  assert.equal(savedRouting,previousSave);
+ } finally {
+  await page.close();
+  for(const key of Object.keys(routing))delete routing[key];
+  Object.assign(routing,original);savedRouting=previousSave;
+ }
+});
+
+test('rules toolbar keeps add on left and styles strategy selector', async () => {
+ const page=await browser.newPage({viewport:{width:1440,height:900}});
+ try {
+  await page.goto(baseURL);
+  const add=page.locator('#addRuleButton'),toolbar=page.locator('.rules-toolbar');
+  await add.waitFor();
+  assert.equal(await toolbar.locator('#addRuleButton').count(),1);
+  assert.equal(await page.locator('.rules-table-heading #addRuleButton').count(),0);
+  assert.equal(await add.textContent(),'Добавить правило');
+  const left=await add.boundingBox(),right=await page.locator('#exportRules').boundingBox();
+  assert.ok(left.x+left.width<right.x);
+  assert.ok(Math.abs(left.y-right.y)<5);
+  const selector=page.locator('#routingDomainStrategy');
+  await selector.evaluate(el=>{el.closest('details').open=true;});
+  const css=await selector.evaluate(el=>{const s=getComputedStyle(el);return {appearance:s.appearance,radius:s.borderRadius,bg:s.backgroundColor,arrow:s.backgroundImage};});
+  assert.equal(css.appearance,'none');
+  assert.equal(css.radius,'8px');
+  assert.notEqual(css.bg,'rgba(0, 0, 0, 0)');
+  assert.match(css.arrow,/data:image/);
+  await add.click();
+  await page.locator('.rules-modal').waitFor();
+ } finally {await page.close();}
+});
+
+test('additional GeoData picker shows installed files only and retains both category identities', async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();page.setDefaultTimeout(5000);
+ const ip='hr-geoip-RU-Block-'+'a'.repeat(64)+'.dat',site='hr-geosite-RU-Block-'+'b'.repeat(64)+'.dat';
+ try{
+  Object.assign(routing,{enabled:true,domain_strategy:'',rules:[{id:'multi',name:'Multi',enabled:true,match_type:'domain',values:['domain:example.test'],action:'direct'}]});
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,extra_install_ready:true,assets:[{name:'geoip.dat',available:true},{name:'geosite.dat',available:true}],extra_assets:[{name:ip,source:'RU-Block',kind:'geoip',sha256:'a'.repeat(64),available:true},{name:site,source:'RU-Block',kind:'geosite',sha256:'b'.repeat(64),available:true},{name:'not-installed.dat',source:'Hidden',kind:'geoip',available:false}]}}));
+  await page.route('**/v1/geodata/catalog',r=>r.fulfill({json:{sources:[{name:'Catalog-only',geoip_url:'https://example.test/file.dat'}]}}));
+  await page.route('**/v1/geodata/browse?*',r=>r.fulfill({json:{categories:[{tag:'same',count:1}],total:1}}));
+  await page.goto(baseURL);
+  await page.locator('[data-edit-rule="0"]').click();
+  await page.locator('#chooseRuleGeo').click();
+  const select=page.locator('#ruleGeoFile');
+  assert.deepEqual(await select.locator('option').evaluateAll(els=>els.map(el=>el.value)),['geoip.dat','geosite.dat',ip,site]);
+  for(const [file,value] of [[ip,'ext-ip:'+ip+':same'],[site,'ext:'+site+':same']]){
+   await select.selectOption(file);
+   await page.locator('#ruleGeoTags input[data-tag="'+value+'"]').check();
+  }
+  await page.locator('#applyRuleGeo').click();
+  const vals=await page.locator('#ruleGeoValues').inputValue();
+  assert.ok(vals.includes('ext-ip:'+ip+':same'));
+  assert.ok(vals.includes('ext:'+site+':same'));
+  await page.locator('#ruleEditorForm button[type=submit]').click();
+  await page.locator('#toastClose').click();
+  await page.locator('#saveRouting').click();
+  await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
+  assert.equal(savedRouting.rules[0].match_type,'mixed');
+  assert.ok(savedRouting.rules[0].values.includes('ext-ip:'+ip+':same'));
+  assert.ok(savedRouting.rules[0].values.includes('ext:'+site+':same'));
+ }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });

@@ -162,3 +162,22 @@ func TestChangingHealthThresholdsResetsPendingObservations(t *testing.T) {
 		t.Fatalf("third failure=%s", got)
 	}
 }
+
+func TestPreEvaluatedWANStatusDoesNotApplyThresholdTwice(t *testing.T) {
+	m := New(DefaultSettings())
+	m.Apply([]Check{{Name: "wan", State: "degraded", ThresholdApplied: true}}, Metrics{}, time.Now())
+	got := m.Apply([]Check{{Name: "wan", State: "healthy", ThresholdApplied: true}}, Metrics{}, time.Now())
+	if got.Status != "healthy" || got.Checks[0].State != "healthy" {
+		t.Fatalf("WAN recovery delayed twice: %+v", got)
+	}
+}
+
+func TestMonitoringEnabledByDefault(t *testing.T) {
+	s := DefaultSettings()
+	if !s.Enabled || !s.WANEnabled || !s.AdaptiveEnabled {
+		t.Fatal("fresh defaults must enable all monitoring modes", s)
+	}
+	if err := s.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

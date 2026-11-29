@@ -85,7 +85,7 @@ func (r *synchronizedStreamRecorder) String() string {
 func apiSupervisor(t *testing.T) *hrruntime.Supervisor {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "xray")
-	script := "#!/bin/sh\nif [ \"$2\" = -test ]; then exit 0; fi\nsleep 20\n"
+	script := "#!/bin/sh\nif [ \"$2\" = -test ]; then exit 0; fi\nexec sleep 20\n"
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +93,13 @@ func apiSupervisor(t *testing.T) *hrruntime.Supervisor {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+		defer cancel()
+		if err := s.Stop(ctx); err != nil {
+			t.Errorf("test supervisor cleanup: %v", err)
+		}
+	})
 	return s
 }
 
@@ -1353,7 +1360,7 @@ func TestObservatorySettingsImmediatelyUpdatePreparedXrayConfig(t *testing.T) {
 }
 
 func TestL7SettingsPersistAndApplyOnlyToCoreInbounds(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "state")
 	h := NewWithStateDir(apiSupervisor(t), dir)
 	rr := httptest.NewRecorder()
 	h.mux.ServeHTTP(rr, localPut("/v1/l7/settings", `{"enabled":true,"http":false,"tls":true,"quic":true}`))
@@ -1517,7 +1524,7 @@ func TestRoutingPublishesCoreOwnedWatchlistSocketAndStatus(t *testing.T) {
 	rr = httptest.NewRecorder()
 	h.mux.ServeHTTP(rr, localGet("/v1/watchlist/status"))
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"ready":true`) ||
-		!strings.Contains(rr.Body.String(), `"targets":3`) || !strings.Contains(rr.Body.String(), `"keys":2`) {
+		!strings.Contains(rr.Body.String(), `"targets":3`) || !strings.Contains(rr.Body.String(), `"keys":2`) || !strings.Contains(rr.Body.String(), `"partial":true`) || !strings.Contains(rr.Body.String(), `"ip_conditions":1`) {
 		t.Fatalf("watchlist status=%d body=%s", rr.Code, rr.Body.String())
 	}
 
@@ -1530,6 +1537,12 @@ func TestRoutingPublishesCoreOwnedWatchlistSocketAndStatus(t *testing.T) {
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		t.Fatalf("watchlist socket remains after routing disabled: %v", err)
 	}
+	rr = httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localGet("/v1/watchlist/status"))
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"ready":false`) || !strings.Contains(rr.Body.String(), `"partial":false`) || !strings.Contains(rr.Body.String(), `"ip_conditions":0`) {
+		t.Fatalf("disabled status: %d %s", rr.Code, rr.Body)
+	}
+
 }
 
 func TestEventJournalAPIListsClearsAndStreamsStructuredEvents(t *testing.T) {
@@ -1596,7 +1609,7 @@ func TestHealthMonitorStatusAndSettingsPersist(t *testing.T) {
 		t.Fatalf("monitor status=%d body=%s", rr.Code, rr.Body.String())
 	}
 
-	settings := `{"enabled":true,"interval_seconds":45,"timeout_seconds":3,"fail_threshold":3,"recover_threshold":2}`
+	settings := `{"enabled":true,"wan_enabled":true,"control_ids":"yandex-dot,yandex-dns","interval_seconds":45,"timeout_seconds":3,"fail_threshold":3,"recover_threshold":2}`
 	rr = httptest.NewRecorder()
 	h.mux.ServeHTTP(rr, localPut("/v1/health/settings", settings))
 	if rr.Code != http.StatusOK {
@@ -1612,7 +1625,7 @@ func TestHealthMonitorStatusAndSettingsPersist(t *testing.T) {
 	reloaded := NewWithStateDir(apiSupervisor(t), dir)
 	rr = httptest.NewRecorder()
 	reloaded.mux.ServeHTTP(rr, localGet("/v1/health/settings"))
-	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"interval_seconds":45`) || !strings.Contains(rr.Body.String(), `"fail_threshold":3`) {
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"interval_seconds":45`) || !strings.Contains(rr.Body.String(), `"fail_threshold":3`) || !strings.Contains(rr.Body.String(), `"wan_enabled":true`) || !strings.Contains(rr.Body.String(), `"control_ids":"yandex-dot,yandex-dns"`) || !strings.Contains(rr.Body.String(), `"control_catalog"`) {
 		t.Fatalf("settings reload=%d body=%s", rr.Code, rr.Body.String())
 	}
 
@@ -2229,5 +2242,195 @@ func TestGeoDataStatusRejectsWorldWritableAssetsAndDirectory(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0700) })
 	if got := read(); got.Ready || got.Error == "" {
 		t.Fatalf("world-writable asset directory must be rejected: %+v", got)
+	}
+}
+
+func TestFreshMonitoringDefaultsAndExplicitOptOut(t *testing.T) {
+	dir := t.TempDir()
+	h := NewWithStateDir(apiSupervisor(t), dir)
+	cfg := h.healthMonitor.Settings()
+	if !cfg.Enabled || !cfg.WANEnabled || !cfg.AdaptiveEnabled {
+		t.Fatal(cfg)
+	}
+	rr := httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localPut("/v1/health/settings", `{"enabled":false,"wan_enabled":false,"adaptive_enabled":false,"interval_seconds":30,"timeout_seconds":4,"fail_threshold":2,"recover_threshold":2}`))
+	if rr.Code != http.StatusOK {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	reload := NewWithStateDir(apiSupervisor(t), dir)
+	cfg = reload.healthMonitor.Settings()
+	if cfg.Enabled || cfg.WANEnabled || cfg.AdaptiveEnabled {
+		t.Fatal("explicit opt-out lost", cfg)
+	}
+}
+
+func TestSaveFiltersRetainsManualSelectionButCompilesOnlyAllowedNodes(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	h := NewWithStateDir(apiSupervisor(t), dir)
+	p := profiles.Profile{ID: "fixture", SourceID: "provider", Enabled: true, Port: 16231, SubscriptionURL: "https://example.org/sub", CachedSubscription: "socks5://one.example:1080#Keep\nsocks5://two.example:1080#Remove"}
+	if err := h.profileStore.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.refreshProfilesCachedLocked(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	save := func(filter string, want int) {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"id": p.ID, "filter_exclude": filter, "pick_mode": "manual", "picked": []parser.ServerKey{{Source: p.SourceID, Name: "Keep"}, {Source: p.SourceID, Name: "Remove"}}})
+		rr := httptest.NewRecorder()
+		h.mux.ServeHTTP(rr, localPut("/v1/profiles", string(raw)))
+		if rr.Code != want {
+			t.Fatalf("save status=%d body=%s", rr.Code, rr.Body.String())
+		}
+	}
+	save("Remove", 200)
+	sel, err := service.LoadSelection(dir, p.ID)
+	if err != nil || len(sel.Picked) != 2 {
+		t.Fatal("manual selection lost", err)
+	}
+	config, err := h.supervisor.SnapshotConfig()
+	if err != nil || len(appliedMonitorPools(config)[p.ID]) != 1 {
+		t.Fatal("filter not applied", err)
+	}
+	save("Keep\nRemove", 422)
+	current, err := h.profileStore.Get(p.ID)
+	if err != nil || current.FilterExclude != "Remove" {
+		t.Fatal("empty pool did not roll back", err)
+	}
+	save("", 200)
+	config, err = h.supervisor.SnapshotConfig()
+	if err != nil || len(appliedMonitorPools(config)[p.ID]) != 2 {
+		t.Fatal("removing filter did not restore manual selection", err)
+	}
+}
+
+func TestMixedRoutingEndpointPersistenceAndRollback(t *testing.T) {
+	h := NewWithStateDir(apiSupervisor(t), filepath.Join(t.TempDir(), "state"))
+	if err := h.profileStore.Save(profiles.Profile{ID: "test", SourceID: "test-source", Enabled: true, Port: 16311, Links: []string{"vless://00000000-0000-4000-8000-000000000001@example.com:443#test"}}); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"enabled":true,"listen":"127.0.0.1","port":16312,"default_action":"block","rules":[{"id":"mixed","name":"Mixed","enabled":true,"match_type":"mixed","values":["domain:example.org","192.0.2.0/24"],"action":"direct"}]}`
+	rr := httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localPut("/v1/routing", body))
+	if rr.Code != 200 {
+		t.Fatalf("save: %d %s", rr.Code, rr.Body)
+	}
+	before, err := h.supervisor.SnapshotConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(before, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	rules := cfg["routing"].(map[string]any)["rules"].([]any)
+	if len(rules) != 5 || rules[2].(map[string]any)["ruleTag"] != "mixed:domain" || rules[3].(map[string]any)["ruleTag"] != "mixed:ip" {
+		t.Fatalf("unexpected compiled rules: %#v", rules)
+	}
+	rr = httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localPut("/v1/routing", strings.Replace(body, "192.0.2.0/24", "192.0.2.999", 1)))
+	if rr.Code < 400 {
+		t.Fatal("invalid rule accepted")
+	}
+	after, err := h.supervisor.SnapshotConfig()
+	if err != nil || string(before) != string(after) {
+		t.Fatal("failed rollback")
+	}
+	rr = httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localGet("/v1/routing"))
+	if rr.Code != 200 || !strings.Contains(rr.Body.String(), "\"match_type\":\"mixed\"") || !strings.Contains(rr.Body.String(), "192.0.2.0/24") || strings.Contains(rr.Body.String(), "192.0.2.999") {
+		t.Fatalf("readback: %d %s", rr.Code, rr.Body)
+	}
+}
+
+func TestL7SettingsRejectRemovingRequiredProtocol(t *testing.T) {
+	h := NewWithStateDir(apiSupervisor(t), filepath.Join(t.TempDir(), "state"))
+	rr := httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localPut("/v1/l7/settings", `{"enabled":true,"http":true,"tls":true,"quic":true}`))
+	if rr.Code != http.StatusOK {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	cfg := compiler.RoutingConfig{Enabled: true, Port: 16312, DefaultAction: "block", Rules: []compiler.RoutingRule{{ID: "tls", Name: "TLS", Enabled: true, MatchType: "transport", Protocols: []string{"tls"}, Action: "block"}}}
+	if err := h.routingStore.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{`{"enabled":false,"http":true,"tls":true,"quic":true}`, `{"enabled":true,"http":true,"tls":false,"quic":true}`} {
+		rr = httptest.NewRecorder()
+		h.mux.ServeHTTP(rr, localPut("/v1/l7/settings", body))
+		if rr.Code != http.StatusUnprocessableEntity {
+			t.Fatal(rr.Code, rr.Body.String())
+		}
+	}
+	rr = httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localGet("/v1/l7/settings"))
+	if !strings.Contains(rr.Body.String(), `"enabled":true`) || !strings.Contains(rr.Body.String(), `"tls":true`) {
+		t.Fatal(rr.Body.String())
+	}
+	cfg.Rules[0].SharedDisabled = true
+	if err := h.routingStore.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	rr = httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localPut("/v1/l7/settings", `{"enabled":false,"http":true,"tls":true,"quic":true}`))
+	if rr.Code != http.StatusOK {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+}
+
+func TestSharedDefaultRouteUpdateAndRollback(t *testing.T) {
+	h := NewWithStateDir(apiSupervisor(t), filepath.Join(t.TempDir(), "state"))
+	if err := h.profileStore.Save(profiles.Profile{ID: "foreign", SourceID: "providerA", Enabled: true, Port: 16120, Links: []string{"vless://00000000-0000-4000-8000-000000000001@foreign.example:443#foreign"}}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := compiler.RoutingConfig{Enabled: true, Port: 16121, DefaultAction: "block", Rules: []compiler.RoutingRule{{ID: "first", Name: "First", Enabled: true, MatchType: "domain", Values: []string{"domain:example.test"}, Action: "direct"}}}
+	put := func() *httptest.ResponseRecorder {
+		data, err := json.Marshal(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rr := httptest.NewRecorder()
+		h.mux.ServeHTTP(rr, localPut("/v1/routing", string(data)))
+		return rr
+	}
+	for _, tc := range []struct{ action, profile, key, value string }{{"block", "", "outboundTag", "block"}, {"profile", "foreign", "balancerTag", "hr_bal_foreign"}, {"direct", "", "outboundTag", "direct"}} {
+		cfg.DefaultAction, cfg.DefaultProfileID = tc.action, tc.profile
+		rr := put()
+		if rr.Code != http.StatusOK {
+			t.Fatal(rr.Code, rr.Body.String())
+		}
+		saved, found, err := h.routingStore.Load()
+		if err != nil || !found || saved.DefaultAction != tc.action || saved.DefaultProfileID != tc.profile || len(saved.Rules) != 1 || saved.Rules[0].ID != "first" {
+			t.Fatal(saved, found, err)
+		}
+		data, err := h.supervisor.SnapshotConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if err = json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		rules := doc["routing"].(map[string]any)["rules"].([]any)
+		last := rules[len(rules)-1].(map[string]any)
+		if len(rules) != 4 || last["ruleTag"] != "shared-default" || last[tc.key] != tc.value {
+			t.Fatal(rules)
+		}
+	}
+	before, err := h.supervisor.SnapshotConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DefaultAction, cfg.DefaultProfileID = "profile", "missing"
+	rr := put()
+	if rr.Code != http.StatusUnprocessableEntity {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	saved, found, err := h.routingStore.Load()
+	if err != nil || !found || saved.DefaultAction != "direct" || saved.DefaultProfileID != "" {
+		t.Fatal(saved, found, err)
+	}
+	after, err := h.supervisor.SnapshotConfig()
+	if err != nil || string(after) != string(before) {
+		t.Fatal("prepared config changed after rejection", err)
 	}
 }

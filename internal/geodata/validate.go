@@ -106,3 +106,27 @@ func validateWireMessage(data []byte) error {
 	}
 	return nil
 }
+
+// TagCount reports the number of validated top-level entries in a database.
+func TagCount(name string, data []byte) (int, error) {
+	if err := Validate(name, data); err != nil {
+		return 0, err
+	}
+	count := 0
+	for len(data) > 0 {
+		num, typ, n := protowire.ConsumeTag(data)
+		if n < 0 {
+			return 0, protowire.ParseError(n)
+		}
+		data = data[n:]
+		m := protowire.ConsumeFieldValue(num, typ, data)
+		if m < 0 {
+			return 0, protowire.ParseError(m)
+		}
+		if num == 1 && typ == protowire.BytesType {
+			count++
+		}
+		data = data[m:]
+	}
+	return count, nil
+}

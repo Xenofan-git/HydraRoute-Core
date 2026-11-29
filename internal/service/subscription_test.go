@@ -268,3 +268,14 @@ func TestAllCountryFlagFilters(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterNormalization(t *testing.T) {
+	for _, word := range []string{"Если другие не работают", "⚠ Если другие не работают ⚠", "⚠️  Если другие не работают ⚠️"} {
+		if !serverFiltered("⚠️  Если другие не\u00a0работают ⚠️ ", "", word, false) {
+			t.Errorf("did not match %q", word)
+		}
+	}
+	if serverFiltered("Ordinary server", "", "Если другие не работают", false) {
+		t.Fatal("unrelated server matched")
+	}
+}

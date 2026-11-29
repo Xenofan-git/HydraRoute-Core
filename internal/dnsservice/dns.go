@@ -6,6 +6,7 @@ import (
 	"fmt"
 	mdns "github.com/miekg/dns"
 	"hydraroute.local/core/internal/compiler"
+	"hydraroute.local/core/internal/geodata"
 	"io"
 	"net"
 	"net/http"
@@ -91,6 +92,9 @@ type Manager struct {
 	blocklistAllowed                                map[string]struct{}
 	smartDNSForwardAddr                             string
 	routingRules                                    []compiler.RoutingRule
+	routingGeo                                      map[string]*geodata.DomainIndex
+	routingGeoMissing                               int
+	routingGeoExcluded                              int
 	client                                          *http.Client
 }
 
@@ -248,7 +252,7 @@ func (m *Manager) Save(c Config) error {
 func (m *Manager) Status() map[string]any {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return map[string]any{"running": m.running, "listen": m.cfg.Listen, "port": m.cfg.Port, "provider_name": m.cfg.ProviderName, "provider_servers": m.cfg.ProviderServers}
+	return map[string]any{"running": m.running, "listen": m.cfg.Listen, "port": m.cfg.Port, "provider_name": m.cfg.ProviderName, "provider_servers": m.cfg.ProviderServers, "routing_geo_categories": len(m.routingGeo), "routing_geo_missing": m.routingGeoMissing, "routing_geo_excluded": m.routingGeoExcluded}
 }
 func (m *Manager) Stats() Stats {
 	c := m.Config()
@@ -626,34 +630,96 @@ func (m *Manager) SetSmartDNSForwarder(address string) error {
 
 // SetRoutingRules synchronizes the DNS matcher with the saved routing order.
 func (m *Manager) SetRoutingRules(rules []compiler.RoutingRule) {
+	m.publishRouting(rules, nil, 0, 0)
+}
+func (m *Manager) publishRouting(rules []compiler.RoutingRule, geo map[string]*geodata.DomainIndex, missing, excluded int) {
+	snapshot := make([]compiler.RoutingRule, len(rules))
+	for i, rule := range rules {
+		snapshot[i] = rule
+		snapshot[i].Values = append([]string(nil), rule.Values...)
+		snapshot[i].SourceIPs = append([]string(nil), rule.SourceIPs...)
+		snapshot[i].Protocols = append([]string(nil), rule.Protocols...)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.routingRules = append([]compiler.RoutingRule(nil), rules...)
+	m.routingRules = snapshot
+	m.routingGeo = geo
+	m.routingGeoMissing = missing
+	m.routingGeoExcluded = excluded
+}
+
+// SetRoutingConfig keeps DNS assignments dormant when shared routing is disabled.
+func (m *Manager) SetRoutingConfig(cfg compiler.RoutingConfig) {
+	m.SetRoutingConfigWithGeoData(cfg, nil)
+}
+
+// SetRoutingConfigWithGeoData builds an immutable, bounded index from the
+// current local asset. No DNS request reads an asset or calls Xray RoutingService.
+func (m *Manager) SetRoutingConfigWithGeoData(cfg compiler.RoutingConfig, data []byte) {
+	if !cfg.Enabled {
+		m.SetRoutingRules(nil)
+		return
+	}
+	indexes := map[string]*geodata.DomainIndex{}
+	seen := map[string]bool{}
+	missing, excluded, keys := 0, 0, 0
+	for _, rule := range cfg.Rules {
+		if !rule.AppliesToShared() {
+			continue
+		}
+		for _, value := range compiler.DomainMatchValues(rule) {
+			if !strings.HasPrefix(value, "geosite:") {
+				continue
+			}
+			selector := strings.TrimPrefix(value, "geosite:")
+			if seen[selector] {
+				continue
+			}
+			seen[selector] = true
+			if len(seen) > 16 || keys >= 100000 || len(data) == 0 {
+				missing++
+				continue
+			}
+			idx, err := geodata.BuildDomainIndex(data, selector)
+			if err != nil || idx.Size() > 100000-keys {
+				missing++
+				continue
+			}
+			indexes[selector] = idx
+			keys += idx.Size()
+			excluded += idx.Excluded
+		}
+	}
+	m.publishRouting(cfg.Rules, indexes, missing, excluded)
 }
 func dnsRuleMatches(host string, rule compiler.RoutingRule) bool {
-	if !rule.Enabled || rule.MatchType != "domain" {
+	if !rule.AppliesToShared() {
 		return false
 	}
-	for _, raw := range rule.Values {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for _, raw := range compiler.DomainMatchValues(rule) {
 		raw = strings.ToLower(strings.TrimSpace(raw))
-		if strings.HasPrefix(raw, "domain:") {
-			raw = strings.TrimPrefix(raw, "domain:")
-			if host == raw || strings.HasSuffix(host, "."+raw) {
+		switch {
+		case strings.HasPrefix(raw, "domain:"):
+			key := strings.TrimSuffix(strings.TrimPrefix(raw, "domain:"), ".")
+			if key != "" && (host == key || strings.HasSuffix(host, "."+key)) {
 				return true
 			}
-		}
-		if strings.HasPrefix(raw, "full:") {
-			if host == strings.TrimPrefix(raw, "full:") {
+		case strings.HasPrefix(raw, "full:"):
+			key := strings.TrimSuffix(strings.TrimPrefix(raw, "full:"), ".")
+			if key != "" && host == key {
 				return true
 			}
-		}
-		if strings.HasPrefix(raw, "keyword:") {
-			if strings.Contains(host, strings.TrimPrefix(raw, "keyword:")) {
+		case strings.HasPrefix(raw, "keyword:"):
+			key := strings.TrimPrefix(raw, "keyword:")
+			if key != "" && strings.Contains(host, key) {
 				return true
 			}
-		}
-		if !strings.Contains(raw, ":") && (host == raw || strings.HasSuffix(host, "."+raw)) {
-			return true
+		case !strings.Contains(raw, ":"):
+			key := strings.TrimSuffix(raw, ".")
+			if key != "" && (host == key || strings.HasSuffix(host, "."+key)) {
+				return true
+			}
 		}
 	}
 	return false
@@ -664,10 +730,59 @@ func (m *Manager) ruleUpstreams(req *mdns.Msg, c Config) ([]Server, bool) {
 	}
 	host := strings.TrimSuffix(strings.ToLower(req.Question[0].Name), ".")
 	m.mu.RLock()
-	rules := append([]compiler.RoutingRule(nil), m.routingRules...)
+	rules := m.routingRules
+	geo := m.routingGeo
 	m.mu.RUnlock()
 	for _, rule := range rules {
-		if !dnsRuleMatches(host, rule) {
+		if !rule.AppliesToShared() {
+			continue
+		}
+		matched := dnsRuleMatches(host, rule)
+		uncertain := false
+		for _, value := range compiler.DomainMatchValues(rule) {
+			if !strings.HasPrefix(value, "geosite:") {
+				continue
+			}
+			idx := geo[strings.TrimPrefix(value, "geosite:")]
+			if idx == nil {
+				uncertain = true
+				continue
+			}
+			if idx.Match(host) {
+				matched = true
+				break
+			}
+			if idx.Excluded > 0 {
+				uncertain = true
+			}
+		}
+		// DNS has no resolved destination IP at this stage. An earlier
+		// AND rule that might match must not select a rule-specific upstream,
+		// or allow a lower-priority rule to do so.
+		if rule.MatchOperator == "and" || rule.HasTransportConditions() {
+			for _, value := range compiler.DomainMatchValues(rule) {
+				if strings.HasPrefix(value, "regexp:") || strings.HasPrefix(value, "ext:") {
+					uncertain = true
+				}
+			}
+			// A connection-only or IP alternative could match despite no domain match.
+			if rule.HasTransportConditions() && rule.MatchOperator != "and" {
+				_, ips, err := compiler.RuleMatchValues(rule)
+				if err != nil || rule.MatchType == "transport" || len(ips) > 0 {
+					uncertain = true
+				}
+			}
+			if matched || uncertain {
+				return nil, false
+			}
+			continue
+		}
+		if !matched {
+			// An incomplete earlier GeoSite must not silently select a later
+			// rule-specific upstream. Keep the existing general DNS fallback.
+			if uncertain {
+				return nil, false
+			}
 			continue
 		}
 		names, exists := c.RuleDNS[rule.ID]

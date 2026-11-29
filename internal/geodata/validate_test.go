@@ -26,3 +26,15 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestTagCount(t *testing.T) {
+	entry := append(field(1, []byte("TEST")), field(2, field(1, []byte{1}))...)
+	data := append(field(1, entry), field(1, entry)...)
+	n, err := TagCount("geosite.dat", data)
+	if err != nil || n != 2 {
+		t.Fatal(n, err)
+	}
+	if _, err := TagCount("geoip.dat", []byte{0x0a, 0xff}); err == nil {
+		t.Fatal("invalid database accepted")
+	}
+}

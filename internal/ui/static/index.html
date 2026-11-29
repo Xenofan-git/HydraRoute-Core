@@ -7,6 +7,8 @@
 <title>HydraRoute Core</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/rule-diagnostics.css">
+<script defer src="/rule-diagnostics.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -60,7 +62,15 @@
           <button type="button" class="core-footer-link core-footer-donate" disabled title="Ссылка на поддержку появится позже" aria-label="Donate — скоро"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h14v5a7 7 0 0 1-7 7h0a7 7 0 0 1-7-7V9Z"/><path d="M18 10h2a2 2 0 0 1 0 4h-2M2 22h19M8 3c-2 2 2 3 0 5M13 2c-2 2 2 3 0 5"/></svg> Donate</button>
         </div>
       </footer>
-  <div class="toast" id="toast" role="status"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true">
+    <div class="toast-symbol" aria-hidden="true">
+      <svg class="toast-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>
+      <svg class="toast-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 6v8M12 18h.01"/></svg>
+    </div>
+    <strong class="toast-title" id="toastTitle"></strong>
+    <div class="toast-message" id="toastMessage"></div>
+    <button type="button" class="toast-close" id="toastClose" aria-label="Закрыть уведомление"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </div>
 </div>
 </body>
 </html>

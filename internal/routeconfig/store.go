@@ -85,6 +85,9 @@ func (s *Store) Load() (compiler.RoutingConfig, bool, error) {
 }
 
 func (s *Store) Save(cfg compiler.RoutingConfig) error {
+	if err := compiler.ValidateRoutingDomainStrategy(cfg.DomainStrategy); err != nil {
+		return err
+	}
 	if err := s.checkDir(true); err != nil {
 		return err
 	}

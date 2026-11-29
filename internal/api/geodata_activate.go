@@ -41,6 +41,9 @@ func (s *Server) geoDataActivate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
+	if s.rejectSubscriptionMutation(w) {
+		return
+	}
 	if err := geodata.CheckStartupReady(root); err != nil {
 		writeError(w, http.StatusConflict, "GeoData recovery required")
 		return
@@ -99,6 +102,8 @@ func (s *Server) geoDataActivate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	generation, err := store.Activate(ctx, ip, site, (geodata.XrayCheck{Binary: binary, Config: config}).Check, geodata.SupervisorAdapter{Supervisor: s.supervisor}, probe)
+	// Re-read only the committed (or restored) local generation.
+	s.reloadGeoDataConsumers()
 	if err != nil {
 		s.recordEvent("error", "geodata", "activation_failed", "GeoData activation failed; inspect recovery state")
 		writeError(w, http.StatusConflict, "GeoData activation failed; inspect status and event journal")
@@ -106,4 +111,11 @@ func (s *Server) geoDataActivate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordEvent("info", "geodata", "activated", "Validated GeoData generation activated")
 	writeJSON(w, http.StatusOK, map[string]any{"activated": true, "generation": generation})
+}
+
+// reloadGeoDataConsumers is called under the operation lock after the
+// transaction has committed or restored its previous generation.
+func (s *Server) reloadGeoDataConsumers() {
+	s.reloadDNSRouting()
+	s.syncWatchlist()
 }

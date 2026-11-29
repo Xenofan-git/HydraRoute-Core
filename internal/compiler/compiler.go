@@ -31,6 +31,9 @@ func Compile(req CompileRequest) ([]byte, error) {
 	if req.L7Sniffing.Enabled && !req.L7Sniffing.HTTP && !req.L7Sniffing.TLS && !req.L7Sniffing.QUIC {
 		return nil, fmt.Errorf("L7 sniffing is enabled but no protocol is selected")
 	}
+	if err := ValidateRoutingL7(req.Routing, req.L7Sniffing); err != nil {
+		return nil, err
+	}
 	profiles := append([]Profile(nil), req.Profiles...)
 	sort.Slice(profiles, func(i, j int) bool { return profiles[i].ID < profiles[j].ID })
 
@@ -178,7 +181,11 @@ func Compile(req CompileRequest) ([]byte, error) {
 		})
 	}
 
-	domainStrategy := "AsIs"
+	domainStrategy, err := EffectiveRoutingDomainStrategy(req.Routing)
+	if err != nil {
+		return nil, err
+	}
+
 	if req.Routing != nil {
 		routing := req.Routing
 		if !routing.Enabled {
@@ -216,7 +223,7 @@ func Compile(req CompileRequest) ([]byte, error) {
 			inbounds = append(inbounds, sharedInbound)
 			seenRuleIDs := map[string]bool{}
 			for i, rule := range routing.Rules {
-				if !rule.Enabled {
+				if !rule.AppliesToShared() {
 					continue
 				}
 				if !ruleIDPattern.MatchString(rule.ID) || seenRuleIDs[rule.ID] {
@@ -226,40 +233,16 @@ func Compile(req CompileRequest) ([]byte, error) {
 				if strings.TrimSpace(rule.Name) == "" || len(rule.Name) > 96 {
 					return nil, fmt.Errorf("shared routing rule %s: name must contain 1-96 characters", rule.ID)
 				}
-				if len(rule.Values) == 0 || len(rule.Values) > 512 {
-					return nil, fmt.Errorf("shared routing rule %s: provide 1-512 match values", rule.ID)
-				}
-				field := ""
-				switch rule.MatchType {
-				case "domain":
-					field = "domain"
-				case "ip":
-					field = "ip"
-					domainStrategy = "IPIfNonMatch"
-				default:
-					return nil, fmt.Errorf("shared routing rule %s: match_type must be domain or ip", rule.ID)
-				}
-				values := make([]string, 0, len(rule.Values))
-				seenValues := map[string]bool{}
-				for _, value := range rule.Values {
-					value = strings.TrimSpace(value)
-					if err := validateMatchValue(rule.MatchType, value); err != nil {
-						return nil, fmt.Errorf("shared routing rule %s: %w", rule.ID, err)
-					}
-					if seenValues[value] {
-						return nil, fmt.Errorf("shared routing rule %s: duplicate match value %q", rule.ID, value)
-					}
-					seenValues[value] = true
-					values = append(values, value)
-				}
-				entry := map[string]any{
-					"type": "field", "inboundTag": []string{sharedTag}, field: values,
-					"ruleTag": rule.Name,
-				}
-				if err := applyRouteTarget(entry, rule.Action, rule.ProfileID, enabledProfiles); err != nil {
+				entries, err := NativeRuleEntries(rule, sharedTag)
+				if err != nil {
 					return nil, fmt.Errorf("shared routing rule %s: %w", rule.ID, err)
 				}
-				rules = append(rules, entry)
+				for _, entry := range entries {
+					if err := applyRouteTarget(entry, rule.Action, rule.ProfileID, enabledProfiles); err != nil {
+						return nil, fmt.Errorf("shared routing rule %s: %w", rule.ID, err)
+					}
+					rules = append(rules, entry)
+				}
 			}
 			// Explicit catch-all prevents Xray's implicit first-outbound fallback
 			// from sending unmatched shared traffic through the direct outbound.
@@ -414,6 +397,13 @@ func validateMatchValue(matchType, value string) error {
 		}
 		return nil
 	}
+	if strings.HasPrefix(value, "ext-ip:") {
+		parts := strings.Split(value, ":")
+		if len(parts) != 3 || !geoDataFilePattern.MatchString(parts[1]) || !geoTagPattern.MatchString(parts[2]) || strings.Contains(parts[2], "@") {
+			return fmt.Errorf("invalid external GeoIP reference")
+		}
+		return nil
+	}
 	if strings.HasPrefix(value, "geoip:") {
 		if !geoTagPattern.MatchString(strings.TrimPrefix(value, "geoip:")) {
 			return fmt.Errorf("invalid geoip tag %q", value)
@@ -487,4 +477,45 @@ func applyDPIBypass(outbound map[string]any, options DPIBypass) {
 			fm["udp"] = udp
 		}
 	}
+}
+
+// EffectiveRoutingDomainStrategy resolves automatic mode using active rules.
+// An explicit strategy remains an advanced override. IPOnDemand evaluates
+// IP conditions before the shared catch-all, preserving first-match order.
+func EffectiveRoutingDomainStrategy(cfg *RoutingConfig) (string, error) {
+	if cfg == nil {
+		return "AsIs", nil
+	}
+	if err := ValidateRoutingDomainStrategy(cfg.DomainStrategy); err != nil {
+		return "", err
+	}
+	if !cfg.Enabled {
+		return "AsIs", nil
+	}
+	if cfg.DomainStrategy != "" {
+		return cfg.DomainStrategy, nil
+	}
+	mode := "AsIs"
+	for _, rule := range cfg.Rules {
+		if !rule.AppliesToShared() {
+			continue
+		}
+		_, ips, err := RuleMatchValues(rule)
+		if err != nil {
+			return "", fmt.Errorf("shared routing rule %s: %w", rule.ID, err)
+		}
+		if len(ips) != 0 {
+			mode = "IPOnDemand"
+		}
+	}
+	return mode, nil
+}
+
+// ValidateRoutingDomainStrategy accepts automatic mode (empty) and native supported modes.
+func ValidateRoutingDomainStrategy(mode string) error {
+	switch mode {
+	case "", "AsIs", "IPIfNonMatch", "IPOnDemand":
+		return nil
+	}
+	return fmt.Errorf("invalid routing domain strategy")
 }

@@ -1,0 +1,305 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"hydraroute.local/core/internal/compiler"
+	"hydraroute.local/core/internal/parser"
+	"hydraroute.local/core/internal/profiles"
+	"hydraroute.local/core/internal/service"
+	"hydraroute.local/core/internal/state"
+	"hydraroute.local/core/internal/xrayapi"
+)
+
+func generationFixture(t *testing.T) (*Server, profiles.Profile, subscriptionHandoff) {
+	t.Helper()
+	s := NewWithStateDir(apiSupervisor(t), filepath.Join(t.TempDir(), "state"))
+	bin, _ := s.supervisor.Paths()
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nif [ \"$2\" = -test ]; then exit 0; fi\nexec sleep 20\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	p := txnFixtureProfile("pool", "new")
+	p.Strategy = "random"
+	if err := s.profileStore.Save(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.refreshProfilesCachedLocked(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := s.supervisor.SnapshotConfig()
+	old := bytes.ReplaceAll(next, []byte(appliedMonitorPools(next)[p.ID][0]), []byte(compiler.OutboundTag(p.ID, "old")))
+	oldTag := appliedMonitorPools(old)[p.ID][0]
+	now := time.Now()
+	data, h, err := prepareSubscriptionHandoff(old, next, p.ID, oldTag, []xrayapi.OutboundStatus{{Tag: oldTag, Alive: true, DelayMS: 1, LastTryTime: now.Unix()}}, now, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.CreatedAt = now.Add(-time.Hour)
+	if err = saveHandoffRecords(s.stateDir, []subscriptionHandoff{*h}); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.supervisor.Prepare(context.Background(), data); err != nil {
+		t.Fatal(err)
+	}
+	return s, p, *h
+}
+
+func TestPendingGenerationAcceptsNewEndpointsAndManualSelection(t *testing.T) {
+	s, p, h := generationFixture(t)
+	body := strings.ReplaceAll(p.CachedSubscription, "edge.example", "changed.example")
+	s.subscriptionFetcher = func(context.Context, string) (string, error) { return body, nil }
+	before, _ := s.supervisor.SnapshotConfig()
+	result, err := s.refreshProfilesLocked(context.Background())
+	if err != nil || result["status"] != "prepared" {
+		t.Fatal(result, err)
+	}
+	after, _ := s.supervisor.SnapshotConfig()
+	records, err := s.activeHandoffs()
+	if err != nil || len(records) != 1 || records[0].RetainedTag != h.RetainedTag || records[0].GenerationAt.Equal(h.GenerationAt) || bytes.Equal(before, after) {
+		t.Fatal("same identity endpoint change was missed", records, err)
+	}
+	body += "\n" + strings.ReplaceAll(body, "#new", "#extra")
+	if _, err = s.refreshProfilesLocked(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	req := localPut("/v1/profiles", `{"id":"pool","pick_mode":"manual","picked":[{"source":"source","name":"extra"}],"excluded":[{"source":"source","name":"new"}]}`)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+	if rr.Code != 200 {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	records, err = s.activeHandoffs()
+	if err != nil || len(records) != 1 || records[0].RetainedTag != h.RetainedTag || len(records[0].NewTags) != 1 {
+		t.Fatal(records, err)
+	}
+	got, _ := s.profileStore.Get(p.ID)
+	preview, err := service.PreviewProfileCached(context.Background(), got, s.stateDir)
+	if err != nil || len(preview.Nodes) != 2 {
+		t.Fatal(preview, err)
+	}
+	views := s.handoffViews(false, nil)
+	if views[p.ID] == nil || !views[p.ID].NeedsAttention {
+		t.Fatal("missing prolonged transition advice")
+	}
+}
+
+func TestPendingGenerationFailedCommitAndCancellationPreserveSnapshot(t *testing.T) {
+	s, p, _ := generationFixture(t)
+	before, _ := s.supervisor.SnapshotConfig()
+	original, _ := os.ReadFile(filepath.Join(s.stateDir, "profiles", p.ID+".profile"))
+	for _, mode := range []string{"fetch", "cancel", "compile"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			s.subscriptionFetcher = func(context.Context, string) (string, error) {
+				switch mode {
+				case "fetch":
+					return "", errors.New("fixture unavailable")
+				case "cancel":
+					cancel()
+					return p.CachedSubscription, nil
+				default:
+					return p.CachedSubscription, nil
+				}
+			}
+			if mode == "compile" {
+				if err := service.SaveSelection(s.stateDir, state.Profile{ID: p.ID, SourceID: "different", PickMode: "auto"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.refreshProfilesLocked(ctx); err == nil {
+				t.Fatal("accepted failed operation")
+			}
+			after, _ := s.supervisor.SnapshotConfig()
+			raw, _ := os.ReadFile(filepath.Join(s.stateDir, "profiles", p.ID+".profile"))
+			if !bytes.Equal(before, after) || !bytes.Equal(original, raw) {
+				t.Fatal("failure mutated committed generation")
+			}
+			if mode == "compile" {
+				if err := service.DeleteSelection(s.stateDir, p.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func TestSubscriptionOperationsRespondPromptlyWhenBusy(t *testing.T) {
+	s, _, _ := generationFixture(t)
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	for _, req := range []*http.Request{
+		localPost("/v1/profiles/refresh", `{}`),
+		localPut("/v1/profiles", `{"id":"pool","filter_keep":"new"}`),
+		localPost("/v1/profiles/preview", `{"profile_id":"pool"}`),
+		localPut("/v1/routing", `{}`),
+		localPost("/v1/runtime", `{"action":"stop"}`),
+	} {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { rr := httptest.NewRecorder(); s.mux.ServeHTTP(rr, req); done <- rr }()
+		select {
+		case rr := <-done:
+			if rr.Code != 409 {
+				t.Fatalf("%s: %d %s", req.URL, rr.Code, rr.Body.String())
+			}
+		case <-time.After(time.Second):
+			t.Fatal("API queued behind long operation", req.URL)
+		}
+	}
+}
+
+func TestProviderSelectionsRemainBoundedAcrossRotations(t *testing.T) {
+	s, p, _ := generationFixture(t)
+	oldKey := parser.ServerKey{Source: p.SourceID, Name: "new"}
+	excluded := parser.ServerKey{Source: p.SourceID, Name: "excluded"}
+	if err := service.SaveSelection(s.stateDir, state.Profile{ID: p.ID, SourceID: p.SourceID, PickMode: "manual", Picked: []parser.ServerKey{oldKey}, Excluded: []parser.ServerKey{excluded}}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100; i++ {
+		next := p
+		next.CachedSubscription = strings.ReplaceAll(p.CachedSubscription, "#"+oldKey.Name, fmt.Sprintf("#node-%d", i))
+		change, err := refreshedProviderSelection(s.stateDir, p, next)
+		if err != nil || change == nil || len(change.next.Picked) != 1 || len(change.next.Excluded) != 1 || change.next.Excluded[0] != excluded {
+			t.Fatal(i, change, err)
+		}
+		if err := service.SaveSelection(s.stateDir, change.next); err != nil {
+			t.Fatal(err)
+		}
+		oldKey = change.next.Picked[0]
+		p = next
+	}
+}
+
+func TestSubscriptionStartupPrunesOnlyPrivateTemporaryFiles(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	config := filepath.Join(t.TempDir(), "private", "config.json")
+	for _, folder := range []string{dir, filepath.Join(dir, "profiles"), filepath.Join(dir, "observatory"), filepath.Dir(config)} {
+		if err := os.MkdirAll(folder, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	paths := []string{filepath.Join(dir, ".subscription-txn-orphan"), filepath.Join(dir, ".handoff-orphan"), filepath.Join(dir, ".hydraroute-state-orphan"), filepath.Join(dir, "profiles", ".profile-orphan"), filepath.Join(dir, "observatory", ".status-orphan"), filepath.Join(filepath.Dir(config), ".hrcore-config-orphan.json")}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte("partial write"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	safe := filepath.Join(dir, "unrelated")
+	if err := os.WriteFile(safe, []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(safe, filepath.Join(dir, ".handoff-link")); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if recovered, err := RecoverSubscriptionStartup(dir, config); recovered || err != nil {
+			t.Fatal(recovered, err)
+		}
+	}
+	for _, path := range paths {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("orphan survived", path, err)
+		}
+	}
+	if b, err := os.ReadFile(safe); err != nil || string(b) != "keep" {
+		t.Fatal("unrelated file changed")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".handoff-link")); err != nil {
+		t.Fatal("symlink was followed")
+	}
+}
+
+func TestEquivalentSubscriptionConfigDoesNotHideServerChanges(t *testing.T) {
+	s, _, h := generationFixture(t)
+	before, _ := s.supervisor.SnapshotConfig()
+	base, err := subscriptionBaseConfig(before, []subscriptionHandoff{h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pretty bytes.Buffer
+	if err = json.Indent(&pretty, base, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	if !equivalentSubscriptionConfig(base, pretty.Bytes()) {
+		t.Fatal("formatting changed runtime meaning")
+	}
+	changed := bytes.ReplaceAll(base, []byte("edge.example"), []byte("other.example"))
+	if equivalentSubscriptionConfig(base, changed) {
+		t.Fatal("endpoint change ignored")
+	}
+}
+
+func TestMetadataCommitFailureRestoresBytesWithoutRuntimeRestart(t *testing.T) {
+	s, p, h := generationFixture(t)
+	other := p
+	other.ID = "second"
+	other.Port++
+	if err := s.profileStore.Save(other); err != nil {
+		t.Fatal(err)
+	}
+	originals := map[string][]byte{}
+	for _, id := range []string{p.ID, other.ID} {
+		originals[id], _ = os.ReadFile(filepath.Join(s.stateDir, "profiles", id+".profile"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.supervisor.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer s.supervisor.Stop(context.Background())
+	pid := s.supervisor.Status().PID
+	before, _ := s.supervisor.SnapshotConfig()
+	base, err := subscriptionBaseConfig(before, []subscriptionHandoff{h})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.LastSubscriptionUpdate = 200
+	other.Strategy = "invalid"
+	_, err = s.applySubscriptionGeneration(ctx, service.CompileResult{Config: base}, []profiles.Profile{p, other}, nil, []subscriptionHandoff{h})
+	if err == nil {
+		t.Fatal("invalid second profile committed")
+	}
+	if s.supervisor.Status().PID != pid {
+		t.Fatal("cache-only rollback restarted runtime")
+	}
+	for id, expected := range originals {
+		actual, e := os.ReadFile(filepath.Join(s.stateDir, "profiles", id+".profile"))
+		if e != nil || !bytes.Equal(actual, expected) {
+			t.Fatal("encrypted profile not restored exactly", id, e)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(s.stateDir, subscriptionTxnName)); !os.IsNotExist(err) {
+		t.Fatal("rollback journal not cleared", err)
+	}
+}
+
+// Dashboard reads must not compete for the exclusive configuration operation
+// lock. Only committed settings are published under the short settings lock.
+func TestDashboardSettingsReadsDuringConfigurationOperation(t *testing.T) {
+	s, _, _ := generationFixture(t)
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	for _, path := range []string{"/v1/l7/settings", "/v1/observatory/settings", "/v1/profiles", "/v1/routing", "/v1/runtime", "/v1/refresh/status", "/healthz", "/v1/geodata/status", "/v1/watchlist/status", "/v1/health/monitor", "/v1/health/settings", "/v1/events?limit=50", "/v1/health/diagnostics?limit=50"} {
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func(path string) { rr := httptest.NewRecorder(); s.mux.ServeHTTP(rr, localGet(path)); done <- rr }(path)
+		select {
+		case rr := <-done:
+			if rr.Code != 200 {
+				t.Fatalf("%s: %d %s", path, rr.Code, rr.Body.String())
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("read blocked behind configuration operation: %s", path)
+		}
+	}
+}

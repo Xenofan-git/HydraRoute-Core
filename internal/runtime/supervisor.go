@@ -99,51 +99,79 @@ func (s *Supervisor) Restore(ctx context.Context) error {
 // Prepare validates the generated config with the selected Xray binary before
 // atomically writing it. It never starts the process.
 func (s *Supervisor) Prepare(ctx context.Context, config []byte) error {
-	if err := compiler.ValidateJSON(config); err != nil {
-		return fmt.Errorf("invalid config JSON: %w", err)
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.running {
 		return fmt.Errorf("cannot replace config while Xray is running")
 	}
-	dir := filepath.Dir(s.configPath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("create config directory: %w", err)
-	}
-	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return fmt.Errorf("config directory must be private (0700 or stricter)")
-	}
-	tmp, err := os.CreateTemp(dir, ".hrcore-config-*.json")
+	tmpPath, err := s.stageValidatedConfig(ctx, config)
 	if err != nil {
 		return err
 	}
-	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
-	if err := tmp.Chmod(0600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(config); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if out, err := exec.CommandContext(ctx, s.binary, "run", "-test", "-config", tmpPath).CombinedOutput(); err != nil {
-		return fmt.Errorf("Xray config validation failed: %s", boundedOutput(out))
-	}
 	if err := os.Rename(tmpPath, s.configPath); err != nil {
 		return err
 	}
 	s.configured = true
 	return nil
+}
+
+// ValidateCandidate validates a replacement without touching the current
+// configuration or stopping a healthy running process.
+func (s *Supervisor) ValidateCandidate(ctx context.Context, config []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path, err := s.stageValidatedConfig(ctx, config)
+	if err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+// Caller holds mu. On success the caller owns the temporary file.
+func (s *Supervisor) stageValidatedConfig(ctx context.Context, config []byte) (string, error) {
+	if err := compiler.ValidateJSON(config); err != nil {
+		return "", fmt.Errorf("invalid config JSON: %w", err)
+	}
+	dir := filepath.Dir(s.configPath)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", fmt.Errorf("create config directory: %w", err)
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return "", fmt.Errorf("config directory must be private (0700 or stricter)")
+	}
+	tmp, err := os.CreateTemp(dir, ".hrcore-config-*.json")
+	if err != nil {
+		return "", err
+	}
+	path := tmp.Name()
+	success := false
+	defer func() {
+		if !success {
+			_ = os.Remove(path)
+		}
+	}()
+	if err := tmp.Chmod(0600); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if _, err := tmp.Write(config); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		return "", err
+	}
+	if out, err := exec.CommandContext(ctx, s.binary, "run", "-test", "-config", path).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("Xray config validation failed: %s", boundedOutput(out))
+	}
+	success = true
+	return path, nil
 }
 
 // SnapshotConfig returns the last prepared config for rollback during refresh.

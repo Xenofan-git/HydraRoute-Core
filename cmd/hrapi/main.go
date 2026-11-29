@@ -43,6 +43,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "hrapi: recovered previous GeoData generation before Xray restore")
 		}
 	}
+	recoveredSubscription, recoveryErr := api.RecoverSubscriptionStartup(*stateDir, *config)
+	fatal(recoveryErr)
+	if recoveredSubscription {
+		fmt.Fprintln(os.Stderr, "hrapi: recovered interrupted subscription transaction before Xray restore")
+	}
 	if *restoreConfig {
 		restoreCtx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		err := supervisor.Restore(restoreCtx)

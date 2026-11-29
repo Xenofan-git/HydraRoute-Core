@@ -33,14 +33,17 @@ type Entry struct {
 }
 
 type Snapshot struct {
-	targets          []Target
-	entries          map[string]Entry
-	keys             []Entry
-	ExcludedPatterns int
+	targets            []Target
+	entries            map[string]Entry
+	keys               []Entry
+	ExcludedPatterns   int
+	ExactApproximation bool
+	OrderApproximation bool
+	IPConditions       int
 }
 
 func (s *Snapshot) Partial() bool {
-	return s != nil && s.ExcludedPatterns > 0
+	return s != nil && (s.ExcludedPatterns > 0 || s.ExactApproximation || s.OrderApproximation || s.IPConditions > 0)
 }
 
 func Build(cfg compiler.RoutingConfig, assetDir string) (*Snapshot, error) {
@@ -49,8 +52,25 @@ func Build(cfg compiler.RoutingConfig, assetDir string) (*Snapshot, error) {
 	}
 	s := &Snapshot{entries: make(map[string]Entry)}
 	targetRanks := make(map[string]int)
+	lastTarget := ""
+	conditionalPrefix := false
 	for _, rule := range cfg.Rules {
-		if !rule.Enabled {
+		if !rule.AppliesToShared() {
+			continue
+		}
+		// The legacy domain-only MATCH protocol cannot express domain AND IP.
+		// Preserve only the unambiguous prefix and disclose omitted conditions.
+		if rule.MatchOperator == "and" || rule.HasTransportConditions() || conditionalPrefix {
+			domains, ips, err := compiler.RuleMatchValues(rule)
+			if err != nil {
+				return nil, err
+			}
+			s.ExcludedPatterns += len(domains) + len(ips)
+			if rule.HasTransportConditions() {
+				s.ExcludedPatterns++
+			}
+			s.IPConditions += len(ips)
+			conditionalPrefix = true
 			continue
 		}
 		target, err := routeTarget(rule.Action, rule.ProfileID)
@@ -58,29 +78,51 @@ func Build(cfg compiler.RoutingConfig, assetDir string) (*Snapshot, error) {
 			return nil, err
 		}
 		rank, ok := targetRanks[target]
+		if ok && lastTarget != target {
+			s.OrderApproximation = true
+		}
+		lastTarget = target
 		if !ok {
 			rank = len(s.targets)
 			targetRanks[target] = rank
 			s.targets = append(s.targets, Target{Rank: rank, Name: target})
 		}
-		if rule.MatchType != "domain" {
+		if rule.MatchType != "domain" && rule.MatchType != "mixed" {
+			if rule.MatchType == "ip" {
+				s.IPConditions += len(rule.Values)
+			}
 			continue
 		}
-		for _, value := range rule.Values {
+		values := rule.Values
+		if rule.MatchType == "mixed" {
+			domains, ips, err := compiler.RuleMatchValues(rule)
+			if err != nil {
+				return nil, err
+			}
+			values = domains
+			// Watchlist is a domain suffix index, not an IP matcher.
+			s.ExcludedPatterns += len(ips)
+			s.IPConditions += len(ips)
+		}
+		for _, value := range values {
 			value = strings.TrimSpace(value)
 			switch {
 			case strings.HasPrefix(value, "domain:"), strings.HasPrefix(value, "full:"):
+				if strings.HasPrefix(value, "full:") {
+					s.ExactApproximation = true
+				}
 				key := value[strings.IndexByte(value, ':')+1:]
 				if !s.add(key, rank, target) {
 					s.ExcludedPatterns++
 				}
 			case strings.HasPrefix(value, "geosite:"):
 				tag, attrs := parseTag(value[len("geosite:"):])
-				keys, excluded, err := loadGeoSiteKeys(filepath.Join(assetDir, "geosite.dat"), tag, attrs)
+				keys, excluded, exact, err := loadGeoSiteProjection(filepath.Join(assetDir, "geosite.dat"), tag, attrs)
 				if err != nil {
 					return nil, fmt.Errorf("load geosite %q: %w", tag, err)
 				}
 				s.ExcludedPatterns += excluded
+				s.ExactApproximation = s.ExactApproximation || exact
 				for _, key := range keys {
 					if !s.add(key, rank, target) {
 						s.ExcludedPatterns++
@@ -92,11 +134,12 @@ func Build(cfg compiler.RoutingConfig, assetDir string) (*Snapshot, error) {
 					return nil, fmt.Errorf("invalid external geosite reference %q", value)
 				}
 				tag, attrs := parseTag(parts[2])
-				keys, excluded, err := loadGeoSiteKeys(filepath.Join(assetDir, parts[1]), tag, attrs)
+				keys, excluded, exact, err := loadGeoSiteProjection(filepath.Join(assetDir, parts[1]), tag, attrs)
 				if err != nil {
 					return nil, fmt.Errorf("load external geosite %q: %w", tag, err)
 				}
 				s.ExcludedPatterns += excluded
+				s.ExactApproximation = s.ExactApproximation || exact
 				for _, key := range keys {
 					if !s.add(key, rank, target) {
 						s.ExcludedPatterns++
@@ -200,30 +243,36 @@ func (s *Snapshot) Dump(w io.Writer) error {
 	return err
 }
 
+// loadGeoSiteKeys retains the original suffix-key interface.
 func loadGeoSiteKeys(path, code string, attrs []string) ([]string, int, error) {
+	keys, excluded, _, err := loadGeoSiteProjection(path, code, attrs)
+	return keys, excluded, err
+}
+
+func loadGeoSiteProjection(path, code string, attrs []string) ([]string, int, bool, error) {
 	data, err := readAsset(path)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	var keys []string
 	found := false
 	for len(data) > 0 {
 		num, typ, n := protowire.ConsumeTag(data)
 		if n < 0 {
-			return nil, 0, protowire.ParseError(n)
+			return nil, 0, false, protowire.ParseError(n)
 		}
 		data = data[n:]
 		if typ != protowire.BytesType {
 			m := protowire.ConsumeFieldValue(num, typ, data)
 			if m < 0 {
-				return nil, 0, protowire.ParseError(m)
+				return nil, 0, false, protowire.ParseError(m)
 			}
 			data = data[m:]
 			continue
 		}
 		payload, m := protowire.ConsumeBytes(data)
 		if m < 0 {
-			return nil, 0, protowire.ParseError(m)
+			return nil, 0, false, protowire.ParseError(m)
 		}
 		data = data[m:]
 		if num != 1 {
@@ -231,13 +280,14 @@ func loadGeoSiteKeys(path, code string, attrs []string) ([]string, int, error) {
 		}
 		entryCode, domains, err := parseGeoSite(payload)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, false, err
 		}
 		if entryCode != code {
 			continue
 		}
 		found = true
 		excluded := 0
+		exact := false
 		for _, d := range domains {
 			if d.kind != 2 && d.kind != 3 {
 				excluded++
@@ -252,14 +302,17 @@ func loadGeoSiteKeys(path, code string, attrs []string) ([]string, int, error) {
 			}
 			if ok && d.value != "" {
 				keys = append(keys, d.value)
+				if d.kind == 3 {
+					exact = true
+				}
 			}
 		}
-		return keys, excluded, nil // Xray resolves the first matching tag entry.
+		return keys, excluded, exact, nil // Xray resolves the first matching tag entry.
 	}
 	if !found {
-		return nil, 0, fmt.Errorf("tag %s not found", code)
+		return nil, 0, false, fmt.Errorf("tag %s not found", code)
 	}
-	return keys, 0, nil
+	return keys, 0, false, nil
 }
 
 type geoDomain struct {
