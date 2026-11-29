@@ -1773,3 +1773,38 @@ test('Smart Health Monitor hides legacy SmartDNS component but keeps DNS',async(
   assert.equal(await cards.filter({hasText:'DNS'}).count(),1);
  }finally{await page.close();}
 });
+
+test('rule editor close remains clickable after scrolling and domain prefixes round trip',async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const values=['domain:saby.ru','full:example.test','keyword:sample','regexp:^example[.]test$','192.0.2.0/24','domain:123.45'];
+ try{
+  Object.assign(routing,{enabled:true,default_action:'direct',default_profile_id:'',rules:[{id:'direct',name:'Direct',enabled:true,match_type:'mixed',values,action:'direct'}]});
+  for(const width of [1280,390]){
+   const page=await browser.newPage({viewport:{width,height:600},hasTouch:width===390});page.setDefaultTimeout(7000);
+   try{
+    await page.goto(baseURL);
+    const dest=page.locator('[data-rule="0"] .rules-destination-values');
+    await dest.getByText('saby.ru',{exact:true}).waitFor();
+    assert.doesNotMatch(await dest.getAttribute('title'),/domain:saby[.]ru/);
+    await page.locator('[data-edit-rule="0"]').click();
+    const field=page.locator('#ruleHostValues');
+    assert.equal(await field.inputValue(),['saby.ru',...values.slice(1)].join('\n'));
+    await field.fill('unsaved.test');
+    await page.locator('.rules-modal').evaluate(el=>el.scrollTop=el.scrollHeight);
+    const close=page.locator('#cancelRuleEditor');
+    if(width===390)await close.tap();else await close.click();
+    await page.locator('#ruleEditorForm').waitFor({state:'detached'});
+    await page.locator('[data-edit-rule="0"]').click();
+    assert.equal(await field.inputValue(),['saby.ru',...values.slice(1)].join('\n'));
+    await page.keyboard.press('Escape');
+    await page.locator('#ruleEditorForm').waitFor({state:'detached'});
+    await page.locator('[data-edit-rule="0"]').click();
+    await page.locator('#ruleEditorForm button[type=submit]').click();
+    await page.locator('#ruleEditorForm').waitFor({state:'detached'});
+    await page.locator('#saveRouting').click();
+    await page.waitForFunction(()=>document.querySelector('.toast.show')?.textContent.includes('сохран'));
+    assert.deepEqual(savedRouting.rules[0].values,values);
+   }finally{await page.close();}
+  }
+ }finally{for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
+});
