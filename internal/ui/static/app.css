@@ -1587,3 +1587,9 @@ body{min-height:100vh}
 .smart-help-popup{overflow-wrap:anywhere}
 
 .dns-stat-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dns-stat-head>.smart-help-trigger{margin-left:-5px}.dns-stat-head .network-icon-btn{display:inline-flex;align-items:center;justify-content:center}.dns-stat-head+.dns-stat-content,#dnsStatContent:not(:empty){margin-top:16px}.dns-stat-tops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:16px 0}.dns-stat-top{border:1px solid var(--line);border-radius:8px;padding:12px;overflow-wrap:anywhere}.dns-stat-filters{display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap}.dns-stat-filters input,.dns-stat-filters select{background:var(--surface2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px;min-width:0}.dns-stat-filters input{flex:1}#dnsStatContent .dns-table{min-width:550px}#dnsStatContent .dns-table td{overflow-wrap:anywhere}@media(max-width:760px){.dns-stat-tops{grid-template-columns:1fr}}
+
+/* Statistics switches match the compact green DNS controls. */
+.dns-add-modal .dns-stat-log-setting{display:flex;align-items:center;gap:10px;cursor:pointer;justify-content:flex-start}
+.dns-add-modal .dns-stat-log-setting .dns-enabled-switch{width:32px;height:18px;flex:0 0 32px}
+.dns-add-modal .dns-stat-log-setting input[name="log"]{position:absolute;inset:0;width:100%;height:100%;padding:0;margin:0;border:0;opacity:0;cursor:pointer}
+.dns-stat-head .runtime-toggle.on{background:rgba(43,180,109,.82)}

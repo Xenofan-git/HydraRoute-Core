@@ -1708,10 +1708,25 @@ test('DNS statistics toggles, settings, filtering and clear work without DNS res
   const toggle=page.locator('#dnsStatToggle');await toggle.waitFor();
   assert.equal(await page.locator('#dnsStatContent').innerText(),'');
   await toggle.click();await page.getByText('● Включено',{exact:true}).waitFor();
-  await page.locator('#dnsStatSettings').click();const form=page.locator('.dns-add-modal');
-  await form.locator('[name="log"]').check();await form.locator('[name="limit"]').fill('250');await form.getByRole('button',{name:'Сохранить'}).click();
+  assert.equal(data.log_enabled,true);
   await page.getByText('Журнал DNS-запросов',{exact:true}).waitFor();
-  assert.equal(data.limit,250);
+
+  await page.locator('#dnsStatSettings').click();const form=page.locator('.dns-add-modal');
+  const sw=form.getByRole('switch',{name:'Журнал DNS-запросов'});
+  assert.ok(await sw.isChecked());
+  for(const width of [1280,390]){
+   await page.setViewportSize({width,height:844});
+   const geometry=await sw.evaluate(el=>{const r=el.getBoundingClientRect(),t=el.parentElement.getBoundingClientRect(),label=el.closest('label').getBoundingClientRect();return {width:r.width,height:r.height,track:t.width,label:label.width};});
+   assert.equal(geometry.width,32);assert.equal(geometry.height,18);assert.equal(geometry.track,32);assert.ok(geometry.label>geometry.width);
+  }
+  await page.setViewportSize({width:1280,height:844});
+  await sw.uncheck();await form.locator('[name="limit"]').fill('250');await form.getByRole('button',{name:'Сохранить'}).click();
+  await page.getByText('● Только счётчики',{exact:true}).waitFor();
+  assert.equal(data.log_enabled,false);assert.equal(data.limit,250);
+  await page.locator('#dnsStatEnableLog').click();
+  await page.getByText('● Включено',{exact:true}).waitFor();
+  await page.getByText('Журнал DNS-запросов',{exact:true}).waitFor();
+  assert.equal(data.log_enabled,true);
   await page.locator('#dnsStatSearch').fill('blocked');assert.equal(await page.locator('#dnsStatContent tbody tr').count(),1);
   assert.match(await page.locator('#dnsStatContent tbody').innerText(),/blocked.test/);
   page.once('dialog',d=>d.accept());await page.locator('#dnsStatClear').click();await page.getByText('0 записей · 1 / 1').waitFor();
