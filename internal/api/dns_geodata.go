@@ -55,7 +55,7 @@ func (s *Server) syncDNSRouting(cfg compiler.RoutingConfig) {
 	if s.dns == nil {
 		return
 	}
-	if !cfg.Enabled || len(s.dns.Config().RuleDNS) == 0 {
+	if !cfg.Enabled {
 		s.dns.SetRoutingConfig(cfg)
 		return
 	}

@@ -71,3 +71,18 @@ func TestDomainIndexBudgetAndDeduplication(t *testing.T) {
 		t.Fatalf("duplicate key: %v %v", idx, err)
 	}
 }
+
+func TestDomainIndexBatchReportsLimitsSeparately(t *testing.T) {
+	var data []byte
+	for i := 0; i < 3; i++ {
+		data = append(data, field(1, append(field(1, []byte(fmt.Sprintf("tag%d", i))), field(2, append(intfield(1, 2), field(2, []byte(fmt.Sprintf("host%d.example", i)))...))...))...)
+	}
+	indexes, missing, limited, excluded := BuildDomainIndexes(data, []string{"tag0", "missing", "tag1", "tag2"}, 3, 100)
+	if len(indexes) != 2 || missing != 1 || limited != 1 || excluded != 0 {
+		t.Fatal(len(indexes), missing, limited, excluded)
+	}
+	indexes, missing, limited, _ = BuildDomainIndexes(data, []string{"tag0", "tag1", "tag2"}, 256, 1)
+	if len(indexes) != 1 || missing != 0 || limited != 2 {
+		t.Fatal(len(indexes), missing, limited)
+	}
+}

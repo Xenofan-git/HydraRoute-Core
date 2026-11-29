@@ -95,6 +95,7 @@ type Manager struct {
 	routingRules        []compiler.RoutingRule
 	routingGeo          map[string]*geodata.DomainIndex
 	routingGeoMissing   int
+	routingGeoLimited   int
 	routingGeoExcluded  int
 	client              *http.Client
 }
@@ -259,7 +260,7 @@ func (m *Manager) Save(c Config) error {
 func (m *Manager) Status() map[string]any {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return map[string]any{"running": m.running, "listen": m.cfg.Listen, "port": m.cfg.Port, "provider_name": m.cfg.ProviderName, "provider_servers": m.cfg.ProviderServers, "routing_geo_categories": len(m.routingGeo), "routing_geo_missing": m.routingGeoMissing, "routing_geo_excluded": m.routingGeoExcluded}
+	return map[string]any{"running": m.running, "listen": m.cfg.Listen, "port": m.cfg.Port, "provider_name": m.cfg.ProviderName, "provider_servers": m.cfg.ProviderServers, "routing_geo_categories": len(m.routingGeo), "routing_geo_missing": m.routingGeoMissing, "routing_geo_limited": m.routingGeoLimited, "routing_geo_excluded": m.routingGeoExcluded}
 }
 func (m *Manager) Start() error {
 	m.mu.Lock()
@@ -613,9 +614,9 @@ func (m *Manager) SetSmartDNSForwarder(address string) error {
 
 // SetRoutingRules synchronizes the DNS matcher with the saved routing order.
 func (m *Manager) SetRoutingRules(rules []compiler.RoutingRule) {
-	m.publishRouting(rules, nil, 0, 0)
+	m.publishRouting(rules, nil, 0, 0, 0)
 }
-func (m *Manager) publishRouting(rules []compiler.RoutingRule, geo map[string]*geodata.DomainIndex, missing, excluded int) {
+func (m *Manager) publishRouting(rules []compiler.RoutingRule, geo map[string]*geodata.DomainIndex, missing, limited, excluded int) {
 	snapshot := make([]compiler.RoutingRule, len(rules))
 	for i, rule := range rules {
 		snapshot[i] = rule
@@ -628,6 +629,7 @@ func (m *Manager) publishRouting(rules []compiler.RoutingRule, geo map[string]*g
 	m.routingRules = snapshot
 	m.routingGeo = geo
 	m.routingGeoMissing = missing
+	m.routingGeoLimited = limited
 	m.routingGeoExcluded = excluded
 }
 
@@ -643,9 +645,8 @@ func (m *Manager) SetRoutingConfigWithGeoData(cfg compiler.RoutingConfig, data [
 		m.SetRoutingRules(nil)
 		return
 	}
-	indexes := map[string]*geodata.DomainIndex{}
 	seen := map[string]bool{}
-	missing, excluded, keys := 0, 0, 0
+	var selectors []string
 	for _, rule := range cfg.Rules {
 		if !rule.AppliesToShared() {
 			continue
@@ -659,21 +660,11 @@ func (m *Manager) SetRoutingConfigWithGeoData(cfg compiler.RoutingConfig, data [
 				continue
 			}
 			seen[selector] = true
-			if len(seen) > 16 || keys >= 100000 || len(data) == 0 {
-				missing++
-				continue
-			}
-			idx, err := geodata.BuildDomainIndex(data, selector)
-			if err != nil || idx.Size() > 100000-keys {
-				missing++
-				continue
-			}
-			indexes[selector] = idx
-			keys += idx.Size()
-			excluded += idx.Excluded
+			selectors = append(selectors, selector)
 		}
 	}
-	m.publishRouting(cfg.Rules, indexes, missing, excluded)
+	indexes, missing, limited, excluded := geodata.BuildDomainIndexes(data, selectors, 256, 100000)
+	m.publishRouting(cfg.Rules, indexes, missing, limited, excluded)
 }
 func dnsRuleMatches(host string, rule compiler.RoutingRule) bool {
 	if !rule.AppliesToShared() {

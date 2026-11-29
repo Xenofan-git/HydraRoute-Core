@@ -1903,3 +1903,31 @@ test('panel updater current version never offers install',async()=>{
   assert.equal(await page.locator('#panelUpdateAction').innerText(),'Проверить обновления');
  }finally{await page.close();}
 });
+
+test('DNS general state, unclipped help and single source of shared DNS settings',async()=>{
+ for(const width of [1280,390]){
+  const page=await browser.newPage({viewport:{width,height:844}});page.setDefaultTimeout(7000);
+  let running=false;
+  try{
+   await page.route('**/v1/dns',r=>r.fulfill({json:{config:{enabled:running,servers:[{name:'Fixture DNS',protocol:'DoH',address:'https://example.test/dns-query',enabled:true}],hosts:[]},status:{running,routing_geo_categories:25,routing_geo_missing:0,routing_geo_limited:0,routing_geo_excluded:2},stats:{}}}));
+   await page.goto(baseURL);if(!await page.locator('.nav-item[data-page="dns"]').isVisible())await page.locator('#menuToggle').click();await page.locator('.nav-item[data-page="dns"]').click();
+   await page.locator('.dns-core-runtime-note').waitFor();
+   assert.match(await page.locator('.dns-core-runtime-note').innerText(),/выключена.*не применяются/);
+   await page.locator('.dns-core-section > summary').first().click();
+   const help=page.locator('[aria-label="Пояснение: DNS-серверы"]');
+   await help.scrollIntoViewIfNeeded();await help.hover();
+   const popup=page.locator('#smartHelpPopup');await popup.waitFor();
+   const bounds=await popup.evaluate(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,parent:el.parentElement.tagName};});
+   assert.equal(bounds.parent,'BODY');assert.ok(bounds.left>=0&&bounds.right<=width+1&&bounds.top>=0&&bounds.bottom<=845,JSON.stringify(bounds));
+   await page.keyboard.press('Escape');
+   await page.locator('[data-dns-tab="service"]').click();
+   assert.equal(await page.locator('.dns-service-section>summary').filter({hasText:/^Общий DNS/}).count(),0);
+   await page.locator('.dns-service-section>summary').filter({hasText:'DNS для правил'}).click();
+   assert.match(await page.locator('.dns-service-section').filter({hasText:'DNS для правил'}).innerText(),/категорий в индексе — 25, недоступно — 0, за пределами лимита — 0, неподдерживаемых записей — 2/);
+   assert.ok(await page.locator('[data-dns-rule-id]').count()>0);
+   running=true;
+   await page.reload();if(!await page.locator('.nav-item[data-page="dns"]').isVisible())await page.locator('#menuToggle').click();await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="core"]').click();
+   await page.getByText('Настройки DNS применяются службой Core.',{exact:true}).waitFor();
+  }finally{await page.close();}
+ }
+});
