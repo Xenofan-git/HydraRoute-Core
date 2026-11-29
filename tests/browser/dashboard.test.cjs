@@ -967,11 +967,16 @@ test('rule diagnostics marks draft conflicts and invalidates after reorder', asy
   await page.goto(baseURL);
   await page.locator('[data-rule="1"] .rule-diag-marker').waitFor();
   assert.match(await page.locator('#ruleDiagnosticsButton').textContent(),/\(1\)/);
-  await page.locator('[data-rule="1"] .rule-diag-marker').click();
+  const marker=page.locator('[data-rule="1"] .rule-diag-marker');
+  assert.equal(await marker.getAttribute('title'),null);
+  await marker.hover();
+  await page.locator('#smartHelpPopup').getByText('Перекрытие условий: 1. Нажмите для подробностей.',{exact:true}).waitFor();
+  await marker.click();
   const dialog=page.locator('#ruleDiagnosticsDialog');
   await dialog.getByText('Полное перекрытие').waitFor();
   assert.match(await dialog.textContent(),/Broad.*DIRECT.*Narrow.*BLOCKED/s);
-  await dialog.getByRole('button',{name:'Закрыть'}).click();
+  assert.equal(await dialog.evaluate(el=>getComputedStyle(el).scrollbarWidth),'thin');
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
   await dialog.waitFor({state:'detached'});
   await page.evaluate(()=>{
    const src=document.querySelector('[data-drag-rule="0"]'),dst=document.querySelector('[data-rule="1"]'),dt=new DataTransfer();

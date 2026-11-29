@@ -9,3 +9,10 @@
 .rule-diag-finding{border:1px solid var(--line);background:var(--surface2);border-radius:8px;padding:10px;display:grid;gap:5px;overflow-wrap:anywhere}
 .rule-diag-pair{font-size:12px}
 .rule-diag-dialog .form-actions{margin-top:12px;justify-content:flex-end}
+
+.rule-diag-dialog{scrollbar-width:thin;scrollbar-color:var(--soft) var(--surface2)}
+.rule-diag-dialog::-webkit-scrollbar{width:9px}
+.rule-diag-dialog::-webkit-scrollbar-track{background:var(--surface2);border-radius:9px}
+.rule-diag-dialog::-webkit-scrollbar-thumb{background:var(--soft);border:2px solid var(--surface2);border-radius:9px}
+.rule-diag-dialog::-webkit-scrollbar-button{display:none}
+.rule-diag-dialog .form-actions{gap:10px;flex-wrap:wrap}

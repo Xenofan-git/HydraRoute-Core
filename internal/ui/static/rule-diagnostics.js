@@ -70,9 +70,9 @@ function openDialog(pos){
  dialog.id='ruleDiagnosticsDialog';dialog.setAttribute('aria-labelledby','ruleDiagnosticsTitle');
  const header=node('div','section-title'),title=node('h2','','Диагностика правил');
  title.id='ruleDiagnosticsTitle';header.append(title);
- const close=node('button','copy-btn','×');close.type='button';close.setAttribute('aria-label','Закрыть');close.onclick=()=>dialog?.close();header.append(close);
+ const close=node('button','copy-btn','×');close.type='button';close.setAttribute('aria-label','Закрыть окно диагностики');close.onclick=()=>dialog?.close();header.append(close);
  const body=node('div','rule-diag-body');body.setAttribute('aria-live','polite');
- const actions=node('div','form-actions'),refresh=node('button','button secondary','Проверить снова');refresh.type='button';refresh.onclick=()=>start(true);actions.append(refresh);
+ const actions=node('div','form-actions'),refresh=node('button','button secondary','Проверить снова');refresh.type='button';refresh.onclick=()=>start(true);const dismiss=node('button','button secondary','Закрыть');dismiss.type='button';dismiss.onclick=()=>dialog?.close();actions.append(refresh,dismiss);
  dialog.append(header,body,actions);document.body.append(dialog);
  const opened=dialog;opened.addEventListener('close',()=>{opened.remove();if(dialog===opened)dialog=null;},{once:true});
  renderDialog();dialog.showModal();
@@ -89,7 +89,7 @@ function paint(){
  }
  const list=currentFindings();
  button.textContent='Диагностика'+(list.length?' ('+list.length+')':'');
- button.title=summary();button.classList.toggle('rule-diag-warning',list.some(f=>f.different_target)||!!error);
+ button.dataset.smartHelp=summary();button.dataset.smartHelpPassive='true';button.classList.toggle('rule-diag-warning',list.some(f=>f.different_target)||!!error);
  for(const row of document.querySelectorAll('.rule-card[data-rule]')){
   row.querySelector('.rule-diag-marker')?.remove();
   const pos=Number(row.dataset.rule)+1;
@@ -97,7 +97,7 @@ function paint(){
   if(!matches.length)continue;
   const cell=row.querySelector('.rules-comment');if(!cell)continue;
   const marker=node('button','rule-diag-marker'+(matches.some(f=>f.different_target)?' rule-diag-warning':''));
-  marker.type='button';marker.textContent='⚠ '+matches.length;marker.title='Перекрытие условий: '+matches.length;
+  marker.type='button';marker.textContent='⚠ '+matches.length;marker.dataset.smartHelp='Перекрытие условий: '+matches.length+'. Нажмите для подробностей.';marker.dataset.smartHelpPassive='true';
   marker.setAttribute('aria-label','Диагностика правила '+pos);marker.onclick=()=>openDialog(pos);
   cell.append(marker);
  }
