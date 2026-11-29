@@ -3482,7 +3482,7 @@ func (s *Server) applyCoreDNSRuntime(enabled bool) error {
 	if err != nil || len(previous) == 0 {
 		return err
 	}
-	var cfg map[string]any
+	var cfg map[string]json.RawMessage
 	if err := json.Unmarshal(previous, &cfg); err != nil {
 		return fmt.Errorf("cannot read prepared Xray config: %w", err)
 	}
@@ -3491,13 +3491,40 @@ func (s *Server) applyCoreDNSRuntime(enabled bool) error {
 		if d == nil {
 			return fmt.Errorf("Core DNS settings are not enabled")
 		}
-		cfg["dns"] = map[string]any{"servers": []any{map[string]any{"address": d.Listen, "port": d.Port}}}
+		cfg["dns"], err = json.Marshal(map[string]any{"servers": []any{map[string]any{"address": d.Listen, "port": d.Port}}})
+		if err != nil {
+			return err
+		}
 	} else {
 		delete(cfg, "dns")
 	}
 	next, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err
+	}
+	// Verify the exact retained generation before stopping a working process.
+	if s.stateDir != "" {
+		records, e := loadHandoffRecords(s.stateDir)
+		if e != nil {
+			return e
+		}
+		before, e := reconcileHandoffRecords(previous, records)
+		if e != nil {
+			return e
+		}
+		after, e := reconcileHandoffRecords(next, records)
+		if e != nil {
+			return e
+		}
+		if len(before) != len(after) {
+			return fmt.Errorf("DNS update changed subscription reserve")
+		}
+	}
+	validateCtx, validateCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	err = s.supervisor.ValidateCandidate(validateCtx, next)
+	validateCancel()
+	if err != nil {
+		return fmt.Errorf("Core DNS candidate rejected: %w", err)
 	}
 	wasRunning := s.supervisor.Status().Running
 	if wasRunning {
@@ -3514,11 +3541,13 @@ func (s *Server) applyCoreDNSRuntime(enabled bool) error {
 		err = s.supervisor.Start(ctx)
 	}
 	if err != nil {
-		rollbackErr := s.supervisor.Prepare(ctx, previous)
-		if rollbackErr == nil && wasRunning {
-			rollbackErr = s.supervisor.Start(ctx)
-		}
 		cancel()
+		rollbackCtx, rollbackCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		rollbackErr := s.supervisor.Prepare(rollbackCtx, previous)
+		if rollbackErr == nil && wasRunning {
+			rollbackErr = s.supervisor.Start(rollbackCtx)
+		}
+		rollbackCancel()
 		if rollbackErr != nil {
 			return fmt.Errorf("apply Core DNS failed: %v; rollback failed: %w", err, rollbackErr)
 		}
@@ -3586,7 +3615,7 @@ func (s *Server) dnsConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.opMu.Unlock()
-		if s.rejectSubscriptionMutation(w) {
+		if s.rejectDNSMutation(w) {
 			return
 		}
 		previous := s.dns.Config()
@@ -3665,7 +3694,7 @@ func (s *Server) dnsService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.opMu.Unlock()
-	if s.rejectSubscriptionMutation(w) {
+	if s.rejectDNSMutation(w) {
 		return
 	}
 	previous := s.dns.Config()

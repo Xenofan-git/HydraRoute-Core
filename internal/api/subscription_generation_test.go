@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -405,5 +406,107 @@ func TestRoutingSaveDuringPendingHandoff(t *testing.T) {
 	}
 	if rr := save(enabled); rr.Code != 409 {
 		t.Fatal("orphaned reserve accepted", rr.Code)
+	}
+}
+
+// DNS-only changes must keep every non-DNS field of the prepared generation,
+// including the exact retained fallback, and still reject inconsistent state.
+func TestDNSChangesDuringPendingHandoff(t *testing.T) {
+	s, _, h := generationFixture(t)
+	defer s.closeWatchlist()
+	if err := s.supervisor.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.supervisor.Stop(context.Background())
+	before, err := s.supervisor.SnapshotConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var original map[string]json.RawMessage
+	if err = json.Unmarshal(before, &original); err != nil {
+		t.Fatal(err)
+	}
+	delete(original, "dns")
+	baseline, _ := json.Marshal(original)
+	call := func(action string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		s.mux.ServeHTTP(rr, localPost("/v1/dns/service", fmt.Sprintf(`{"action":%q}`, action)))
+		return rr
+	}
+	// Use an available local UDP/TCP port.
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.dns.Config()
+	c.Port = pc.LocalAddr().(*net.UDPAddr).Port
+	pc.Close()
+	if err = s.dns.Save(c); err != nil {
+		t.Fatal(err)
+	}
+	defer s.dns.Stop()
+	assertState := func(enabled bool) {
+		t.Helper()
+		if !s.supervisor.Status().Running {
+			t.Fatal("Xray no longer running")
+		}
+		raw, e := s.supervisor.SnapshotConfig()
+		if e != nil {
+			t.Fatal(e)
+		}
+		var cfg map[string]json.RawMessage
+		if e = json.Unmarshal(raw, &cfg); e != nil {
+			t.Fatal(e)
+		}
+		if (len(cfg["dns"]) > 0) != enabled {
+			t.Fatal("DNS section mismatch")
+		}
+		delete(cfg, "dns")
+		got, _ := json.Marshal(cfg)
+		if !bytes.Equal(got, baseline) {
+			t.Fatal("non-DNS generation changed")
+		}
+		records, e := s.activeHandoffs()
+		if e != nil || len(records) != 1 || records[0].RetainedTag != h.RetainedTag {
+			t.Fatal("reserve lost", e)
+		}
+		if s.dns.Config().Enabled != enabled || s.dns.Status()["running"].(bool) != enabled {
+			t.Fatal("DNS status mismatch")
+		}
+	}
+	if rr := call("start"); rr.Code != 200 {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	assertState(true)
+	c = s.dns.Config()
+	c.StatisticsEnabled = true
+	body, _ := json.Marshal(c)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, localPut("/v1/dns", string(body)))
+	if rr.Code != 200 {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	assertState(true)
+	if rr := call("stop"); rr.Code != 200 {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	assertState(false)
+	if err = os.WriteFile(filepath.Join(s.stateDir, subscriptionTxnName), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if rr := call("start"); rr.Code != 409 {
+		t.Fatal("incomplete transaction accepted", rr.Code)
+	}
+	if err = os.Remove(filepath.Join(s.stateDir, subscriptionTxnName)); err != nil {
+		t.Fatal(err)
+	}
+	if err = saveHandoffRecords(s.stateDir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rr := call("start"); rr.Code != 409 {
+		t.Fatal("orphaned reserve accepted", rr.Code)
+	}
+	if s.dns.Config().Enabled || s.dns.Status()["running"].(bool) {
+		t.Fatal("rejected action changed listener")
 	}
 }
