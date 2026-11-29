@@ -2462,3 +2462,60 @@ func TestDNSStatisticsAPIIndependentSettings(t *testing.T) {
 		t.Fatal("invalid config applied")
 	}
 }
+
+func TestDNSBlocklistControlRecommendedSourceAndPolicyCheck(t *testing.T) {
+	h := NewWithStateDir(apiSupervisor(t), t.TempDir())
+	defer h.closeWatchlist()
+	call := func(req *http.Request) *httptest.ResponseRecorder {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		h.mux.ServeHTTP(rr, req)
+		if rr.Code != 200 {
+			t.Fatalf("%s: %d %s", req.URL.Path, rr.Code, rr.Body.String())
+		}
+		return rr
+	}
+	call(localPut("/v1/dns/blocklists/control", `{"enabled":true}`))
+	sources := h.blocklists.List()
+	if len(sources) != 1 || sources[0].Name != "HaGeZi Pro" || !sources[0].Enabled {
+		t.Fatal(sources)
+	}
+	if settings := h.blocklists.Settings(); !settings.AutoUpdate || settings.UpdateTime != "04:30" {
+		t.Fatal(settings)
+	}
+	if !h.dns.Config().BlockingEnabled || h.dns.Status()["running"].(bool) {
+		t.Fatal("filter unexpectedly changed listener state")
+	}
+	call(localPut("/v1/dns/blocklists/custom", `{"block":"ads.example.test","allow":"safe.ads.example.test"}`))
+	check := func(name string, enabled, blocked bool) {
+		t.Helper()
+		rr := call(localPost("/v1/dns/blocklists/check", `{"domain":"`+name+`"}`))
+		var got struct{ Enabled, Blocked bool }
+		if err := json.Unmarshal(rr.Body.Bytes(), &got); err != nil || got.Enabled != enabled || got.Blocked != blocked {
+			t.Fatal(rr.Body.String())
+		}
+	}
+	check("ads.example.test", true, true)
+	check("safe.ads.example.test", true, false)
+	call(localPut("/v1/dns/blocklists/control", `{"enabled":false}`))
+	check("ads.example.test", false, false)
+	if len(h.blocklists.List()) != 1 || len(h.blocklists.Snapshot().CustomBlock) != 1 {
+		t.Fatal("disable lost lists")
+	}
+	if err := h.blocklists.Delete(sources[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	call(localPut("/v1/dns/blocklists/control", `{"enabled":true}`))
+	if len(h.blocklists.List()) != 0 {
+		t.Fatal("deleted source was recreated")
+	}
+	check("ads.example.test", true, true)
+	rr := call(localGet("/v1/dns/blocklists?summary=1"))
+	var summary map[string]any
+	if err := json.Unmarshal(rr.Body.Bytes(), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary["blocked_count"] != float64(1) || summary["blocked"] != nil || summary["next_update"] == nil {
+		t.Fatal(summary)
+	}
+}

@@ -1734,3 +1734,27 @@ test('DNS statistics toggles, settings, filtering and clear work without DNS res
   assert.equal(await page.locator('#dnsStatContent').innerText(),'');
  }finally{await page.close();}
 });
+
+test('DNS blocking original layout controls, dialogs and domain policy check',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(7000);
+ const snap={sources:[],blocked_count:0,allowed_count:0,custom_block:[],custom_allow:[],settings:{autoUpdate:false,updateTime:'04:30',iface:''},next_update:null};
+ let enabled=false;const updates=[];const source={id:'1',name:'HaGeZi Pro',url:'https://example.test/pro.txt',enabled:true,count:230523};
+ try{
+  await page.route('**/v1/dns',async r=>{if(r.request().method()!=='GET')return r.continue();await r.fulfill({json:{config:{enabled:true,blocking_enabled:enabled,listen:'127.0.0.1',port:5353,servers:[],hosts:[],rules:[],blocklists:[]},status:{running:true},stats:{}}});});
+  await page.route('**/v1/dns/blocklists?summary=1',r=>r.fulfill({json:snap}));
+  await page.route('**/v1/dns/blocklists/control',r=>{enabled=r.request().postDataJSON().enabled;if(enabled&&!snap.sources.length){snap.sources=[source];snap.blocked_count=source.count;snap.settings.autoUpdate=true;}return r.fulfill({json:{enabled,created_source:enabled?'1':''}});});
+  await page.route('**/v1/dns/blocklists/1/refresh',r=>r.fulfill({json:{source}}));
+  await page.route('**/v1/dns/blocklists/1',r=>{updates.push(r.request().postDataJSON());Object.assign(source,r.request().postDataJSON());return r.fulfill({json:{source}});});
+  await page.route('**/v1/dns/blocklists/custom',r=>{const f=r.request().postDataJSON();snap.custom_block=[f.block];snap.custom_allow=[f.allow];return r.fulfill({json:snap});});
+  await page.route('**/v1/dns/blocklists/settings',r=>{snap.settings=r.request().postDataJSON();return r.fulfill({json:{settings:snap.settings}});});
+  await page.route('**/v1/dns/blocklists/check',r=>r.fulfill({json:{domain:r.request().postDataJSON().domain,enabled,blocked:true,matched:true,source:'blocklist'}}));
+  await page.goto(baseURL);await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="blocking"]').click();
+  await page.locator('#dnsBlockEnabled').check();await page.getByText('HaGeZi Pro',{exact:true}).waitFor();
+  await page.locator('#dnsCheckDomain').fill('ads.example.test');await page.locator('#dnsCheck').click();await page.getByText('Заблокирован',{exact:true}).waitFor();
+  await page.locator('#dnsCheckClear').click();assert.equal(await page.locator('#dnsCheckDomain').inputValue(),'');
+  await page.getByRole('button',{name:'Изменить список'}).click();let form=page.getByRole('form',{name:'Изменить список'});await form.locator('[name=name]').fill('HaGeZi Pro updated');await form.getByRole('button',{name:'Сохранить'}).click();await page.getByText('HaGeZi Pro updated',{exact:true}).waitFor();assert.equal(updates[0].name,'HaGeZi Pro updated');
+  await page.locator('#dnsBlockCustomEdit').click();form=page.getByRole('form',{name:'Свои правила'});await form.locator('[name=block]').fill('ads.example.test');await form.locator('[name=allow]').fill('safe.example.test');await form.getByRole('button',{name:'Сохранить'}).click();await page.getByText(/1 записей · ads.example.test/).waitFor();
+  await page.locator('#dnsBlockSettings').click();form=page.getByRole('form',{name:'Обновление списков'});await form.locator('[name=time]').fill('05:15');await form.getByRole('button',{name:'Сохранить'}).click();await form.waitFor({state:'detached'});assert.equal(snap.settings.updateTime,'05:15');
+  await page.locator('#dnsBlockEnabled').uncheck();await page.getByText('● Выключено',{exact:true}).waitFor();await page.getByText('HaGeZi Pro updated',{exact:true}).waitFor();
+ }finally{await page.close();}
+});

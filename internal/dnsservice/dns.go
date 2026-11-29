@@ -68,6 +68,7 @@ type Config struct {
 	Blocklists           []Blocklist         `json:"blocklists"`
 	Rules                []Rule              `json:"rules"`
 	BlockingEnabled      bool                `json:"blocking_enabled"`
+	BlocklistInitialized bool                `json:"blocklist_initialized"`
 }
 type Stats struct {
 	MemoryMB     float64 `json:"memory_mb"`

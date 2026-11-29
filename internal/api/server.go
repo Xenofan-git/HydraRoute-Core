@@ -280,6 +280,8 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 	s.mux.HandleFunc("/v1/dns/blocklists/catalog", s.dnsBlocklistCatalog)
 	s.mux.HandleFunc("/v1/dns/blocklists/custom", s.dnsBlocklistCustom)
 	s.mux.HandleFunc("/v1/dns/blocklists/settings", s.dnsBlocklistSettings)
+	s.mux.HandleFunc("/v1/dns/blocklists/control", s.dnsBlocklistControl)
+	s.mux.HandleFunc("/v1/dns/blocklists/check", s.dnsBlocklistCheck)
 	s.mux.HandleFunc("/v1/dns/blocklists/", s.dnsBlocklistItem)
 	s.mux.Handle("/", ui.Handler())
 	if s.supervisor != nil && s.supervisor.Status().Configured {
@@ -4598,6 +4600,10 @@ func (s *Server) dnsBlocklists(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		if !validLocalReadRequest(r) {
 			writeError(w, http.StatusForbidden, "local request required")
+			return
+		}
+		if r.URL.Query().Get("summary") == "1" {
+			s.dnsBlocklistSummary(w)
 			return
 		}
 		writeJSON(w, http.StatusOK, s.blocklists.Snapshot())
