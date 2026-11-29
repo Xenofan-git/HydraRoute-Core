@@ -131,6 +131,9 @@ func browseItem(name string, b []byte) (string, error) {
 	var typ, prefix uint64
 	err := walkFields(b, func(n protowire.Number, t protowire.Type, v []byte) error {
 		if name == "geosite.dat" {
+			if (n == 1 && t != protowire.VarintType) || (n == 2 && t != protowire.BytesType) {
+				return errors.New("invalid domain item field type")
+			}
 			if n == 1 && t == protowire.VarintType {
 				typ, _ = protowire.ConsumeVarint(v)
 			}
@@ -138,6 +141,9 @@ func browseItem(name string, b []byte) (string, error) {
 				raw = v
 			}
 		} else {
+			if (n == 1 && t != protowire.BytesType) || (n == 2 && t != protowire.VarintType) {
+				return errors.New("invalid CIDR item field type")
+			}
 			if n == 1 && t == protowire.BytesType {
 				raw = v
 			}
