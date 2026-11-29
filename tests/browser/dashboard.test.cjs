@@ -1849,6 +1849,8 @@ test('selected GeoSite list uses themed scrolling and default target uses medium
     const target=page.locator('#routingDefaultTrigger');await target.waitFor();
     assert.equal(await target.evaluate(e=>getComputedStyle(e).fontWeight),'600');
     assert.equal(await target.evaluate(e=>getComputedStyle(e).borderRadius),'999px');
+    assert.equal(await target.evaluate(e=>getComputedStyle(e).paddingLeft),'20px');
+    assert.equal(await target.evaluate(e=>getComputedStyle(e).paddingRight),'28px');
     await target.click();
     assert.equal(await page.locator('.rules-default-option').first().evaluate(e=>getComputedStyle(e).fontWeight),'600');
     await page.keyboard.press('Escape');
