@@ -1981,18 +1981,18 @@ test('DNS catch-all card preserves exclusions independently of selected outbound
  const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
  let cfg={enabled:true,servers:[{name:'One',protocol:'DoH',address:'https://one.test/dns-query',enabled:true},{name:'Two',protocol:'DoH',address:'https://two.test/dns-query',enabled:true}],hosts:[]};
  try{
-  Object.assign(routing,{enabled:true,default_action:'profile',default_profile_id:'foreign'});
+  Object.assign(routing,{enabled:true,default_action:'profile',default_profile_id:'foreign',rules:[{id:'disabled',name:'Hidden',enabled:false,match_type:'domain',values:['domain:hidden.test'],action:'direct'},{id:'named',name:'Моё правило',enabled:true,match_type:'domain',values:['domain:named.test'],action:'profile',profile_id:'foreign'},{id:'rule-unnamed',name:'rule-unnamed',enabled:true,match_type:'domain',values:['domain:unnamed.test'],action:'direct'}]});
   await page.route('**/v1/dns',r=>{if(r.request().method()==='PUT')cfg=r.request().postDataJSON();return r.fulfill({json:{config:cfg,status:{running:true},stats:{}}});});
   await page.goto(baseURL);await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="service"]').click();
   const open=async()=>{const s=page.locator('.dns-service-section>summary').filter({hasText:'DNS для правил'});if(!await s.evaluate(e=>e.parentElement.open))await s.click();};
   await open();const card=page.locator('#dnsDefaultRuleCard'),boxes=card.locator('input');
-  assert.match(await card.innerText(),/foreign/i);assert.equal(await boxes.count(),2);assert.ok(await boxes.nth(0).isChecked());
+  assert.deepEqual(await page.locator('.dns-service-rule-heading b').allTextContents(),['Моё правило','Правило 3','По умолчанию']);assert.doesNotMatch(await page.locator('.dns-service-rule-heading').allTextContents().then(x=>x.join(' ')),/foreign/i);assert.equal(await boxes.count(),2);assert.ok(await boxes.nth(0).isChecked());
   await boxes.nth(0).uncheck();await page.locator('#dnsRuleSave').click();
   await page.waitForFunction(()=>document.querySelector('#toastClose'));
   assert.deepEqual(cfg.default_rule_dns_excluded,['One']);assert.equal(Object.keys(cfg.rule_dns_excluded||{}).length,0);
   routing.default_profile_id='torrent';
   await page.reload();await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="service"]').click();await open();
-  assert.match(await card.innerText(),/torrent/i);assert.equal(await boxes.nth(0).isChecked(),false);assert.equal(await boxes.nth(1).isChecked(),true);
+  assert.equal(await card.locator('.dns-service-rule-heading b').innerText(),'По умолчанию');assert.doesNotMatch(await card.innerText(),/torrent/i);assert.equal(await boxes.nth(0).isChecked(),false);assert.equal(await boxes.nth(1).isChecked(),true);
   cfg.servers.push({name:'New',protocol:'DoH',address:'https://new.test/dns-query',enabled:true});
   await page.locator('#dnsRefresh').click();await open();
   assert.equal(await card.locator('input[value="New"]').isChecked(),true);
