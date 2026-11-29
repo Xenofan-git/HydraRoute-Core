@@ -17,7 +17,7 @@ import (
 	"hydraroute.local/core/internal/geodata"
 )
 
-const extraGeoMaxBytes = 32 << 20
+const extraGeoMaxBytes = geodata.PresetMaxBytes
 const extraGeoMaxFiles = 16
 const extraGeoTotalBytes = 128 << 20
 

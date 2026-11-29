@@ -1374,3 +1374,58 @@ test('GeoData saved sources distinguish matching hashes, other local versions an
   await card('Missing').getByText('GeoSite — статус недоступен',{exact:true}).waitFor();
  }finally{await page.close();}
 });
+
+test('ready GeoData preset starts one operation without exposing manual fields',async()=>{
+ const page=await browser.newPage();page.setDefaultTimeout(7000);
+ try{
+  let starts=0,polls=0,allowFinish=false;
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,extra_install_ready:true,base_source:'Geo-Aggregator',assets:[{name:'geoip.dat',available:true,sha256:'a'.repeat(64)},{name:'geosite.dat',available:true,sha256:'b'.repeat(64)}],extra_assets:[]}}));
+  await page.route('**/v1/geodata/preset-update*',r=>{
+   if(r.request().method()==='POST'){
+    starts++;assert.deepEqual(r.request().postDataJSON(),{name:'Geo-Aggregator'});
+    return r.fulfill({status:202,json:{id:'test-1',phase:'download',done:false}});
+   }
+   polls++;
+   return r.fulfill({json:allowFinish?{id:'test-1',phase:'finished',done:true,result:'activated'}:{id:'test-1',phase:'activate',done:false}});
+  });
+  await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();
+  await page.locator('.nav-item[data-page="hydra"]').click();
+  const summary=page.locator('[data-hydra-section="geo"] > summary');
+  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  await page.getByText('Активные файлы',{exact:true}).waitFor();
+  await page.locator('#geoAdd').click();
+  const button=page.locator('[data-preset-open="0"]'),status=page.locator('[data-preset-operation="0"] [data-load-status]');
+  assert.equal(await button.innerText(),'Обновить');
+  await button.click();
+  await status.getByText('Проверка Xray и применение баз…',{exact:true}).waitFor();
+  assert.equal(await button.isDisabled(),true);
+  assert.equal(await page.locator('#geoPresetRows input').count(),0);
+  assert.equal(await page.locator('#geoListForm').isVisible(),false);
+  assert.equal(await page.locator('[data-preset-operation="0"] progress').getAttribute('value'),null);
+  allowFinish=true;
+  await status.getByText('Базы обновлены и применены',{exact:true}).waitFor();
+  await page.waitForFunction(()=>!document.querySelector('[data-preset-open="0"]').disabled);
+  assert.equal(starts,1);assert.ok(polls>=2);
+  assert.equal(await page.locator('[data-preset-operation="0"] progress').getAttribute('value'),'100');
+  await page.locator('#geoCustomTab').click();assert.equal(await page.locator('#geoListForm [name=geoip_sha256]').isVisible(),true);
+ }finally{await page.close();}
+});
+
+test('ready GeoData preset reports server failure without showing successful progress',async()=>{
+ const page=await browser.newPage();page.setDefaultTimeout(7000);
+ try{
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,extra_install_ready:true,assets:[],extra_assets:[]}}));
+  await page.route('**/v1/geodata/preset-update*',r=>r.fulfill({status:200,json:{id:'test-2',done:true,phase:'finished',error:'fixture rejected'}}));
+  await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();
+  await page.locator('.nav-item[data-page="hydra"]').click();
+  const summary=page.locator('[data-hydra-section="geo"] > summary');
+  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  await page.getByText('Активные файлы',{exact:true}).waitFor();
+  await page.locator('#geoAdd').click();
+  const button=page.locator('[data-preset-open="0"]'),status=page.locator('[data-preset-operation="0"] [data-load-status]');
+  await button.click();await status.getByText('Ошибка обновления: fixture rejected',{exact:true}).waitFor();
+  await page.waitForFunction(()=>!document.querySelector('[data-preset-open="0"]').disabled);
+  assert.equal(await page.locator('[data-preset-operation="0"] progress').isVisible(),false);
+  assert.equal(await page.locator('#geoPresetRows input').count(),0);
+ }finally{await page.close();}
+});

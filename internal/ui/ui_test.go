@@ -396,7 +396,7 @@ func TestHydraDedicatedLocalPortSettings(t *testing.T) {
 	if strings.Contains(page, "stats-grid") {
 		t.Fatal("duplicate monitor statistics")
 	}
-	for _, needle := range []string{"function saveHydraPort", "hydraPortError(port,id)", "hydraSaving=true", "default_action:current.default_action||'block'", "{id,port}"} {
+	for _, needle := range []string{"function saveHydraPort", "hydraPortError(port,id)", "hydraSaving=true", "default_action:current.default_action||'direct'", "{id,port}"} {
 		if !strings.Contains(script, needle) {
 			t.Errorf("missing %q", needle)
 		}

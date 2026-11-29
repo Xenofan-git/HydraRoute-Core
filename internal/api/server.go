@@ -62,6 +62,7 @@ type geoDataStatusResponse struct {
 	Ready             bool                 `json:"ready"`
 	ExtraAssets       []extraGeoAsset      `json:"extra_assets,omitempty"`
 	ExtraInstallReady bool                 `json:"extra_install_ready"`
+	BaseSource        string               `json:"base_source,omitempty"`
 	Assets            []geoDataAssetStatus `json:"assets"`
 	Error             string               `json:"error,omitempty"`
 }
@@ -103,6 +104,9 @@ type Server struct {
 	operatorStopped             bool // guarded by opMu; current service lifetime
 	settingsReadMu              sync.RWMutex
 	geoCatalogMu                sync.Mutex
+	presetGeoMu                 sync.Mutex
+	presetGeoJob                presetGeoJob
+	presetGeoSeq                uint64
 	refreshMu                   sync.Mutex
 	refreshOpts                 Options
 	refreshState                RefreshStatus
@@ -255,6 +259,7 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 	s.mux.HandleFunc("/v1/geodata/status", s.geoDataStatus)
 	s.mux.HandleFunc("/v1/geodata/browse", s.geoDataBrowse)
 	s.mux.HandleFunc("/v1/geodata/install-extra", s.geoDataInstallExtra)
+	s.mux.HandleFunc("/v1/geodata/preset-update", s.geoPresetUpdate)
 	s.mux.HandleFunc("/v1/geodata/catalog", s.geoDataCatalog)
 	s.mux.HandleFunc("/v1/geodata/preflight", s.geoDataPreflight)
 	s.mux.HandleFunc("/v1/geodata/activate", s.geoDataActivate)
@@ -1307,6 +1312,9 @@ func (s *Server) geoDataStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		modified := openedInfo.ModTime().UTC()
 		asset.ModifiedAt = &modified
+	}
+	if result.Ready && len(result.Assets) == 2 {
+		result.BaseSource = geodata.BaseSourceForDigests(assetDir, result.Assets[0].SHA256, result.Assets[1].SHA256)
 	}
 	if !result.Ready && result.Error == "" {
 		result.Error = "One or more required Xray geodata assets are missing or invalid"

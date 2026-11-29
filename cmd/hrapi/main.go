@@ -37,6 +37,11 @@ func main() {
 	// Recover an interrupted asset switch before validating the saved Xray
 	// config or starting any listener. Never recover unrelated asset paths.
 	if *autoStart || *restoreConfig {
+		recoveredLegacy, legacyErr := geodata.RecoverLegacyStartup(*stateDir, os.Getenv("XRAY_LOCATION_ASSET"), *xray, *config)
+		fatal(legacyErr)
+		if recoveredLegacy {
+			fmt.Fprintln(os.Stderr, "hrapi: recovered previous GeoData asset directory")
+		}
 		recovered, recoveryErr := geodata.RecoverStartup(filepath.Join(*stateDir, "geodata"), *xray, *config, os.Getenv("XRAY_LOCATION_ASSET"))
 		fatal(recoveryErr)
 		if recovered {

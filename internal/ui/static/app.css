@@ -1516,3 +1516,5 @@ body{min-height:100vh}
 .geo-version-details{margin:6px 0;font-size:12px}
 .geo-version-details summary{cursor:pointer;color:var(--text);opacity:.85}
 .geo-version-hash{display:block;overflow-wrap:anywhere;white-space:normal;font-size:11px;user-select:all}
+
+.geo-preset-operation{margin-top:8px}.geo-preset-operation[hidden]{display:none}.geo-preset-operation [data-load-status]{line-height:1.4;overflow-wrap:anywhere}

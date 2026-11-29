@@ -73,34 +73,7 @@ func (s *Server) geoDataActivate(w http.ResponseWriter, r *http.Request) {
 	binary, config := s.supervisor.Paths()
 	// Require sustained process liveness rather than a transient Running
 	// flag immediately after exec; a failed child often exits shortly after.
-	probe := func(ctx context.Context) error {
-		ticker := time.NewTicker(200 * time.Millisecond)
-		defer ticker.Stop()
-		stableSince := time.Time{}
-		for {
-			if s.supervisor.Status().Running {
-				if stableSince.IsZero() {
-					stableSince = time.Now()
-				}
-				if time.Since(stableSince) >= 2*time.Second {
-					// Check the same control API used by Health Monitor.
-					probeCtx, cancel := context.WithTimeout(ctx, time.Second)
-					_, err := xrayapi.GetOutboundStatus(probeCtx, s.observatoryAPIAddress())
-					cancel()
-					if err == nil {
-						return nil
-					}
-				}
-			} else {
-				stableSince = time.Time{}
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-ticker.C:
-			}
-		}
-	}
+	probe := s.geoRuntimeProbe
 	generation, err := store.Activate(ctx, ip, site, (geodata.XrayCheck{Binary: binary, Config: config}).Check, geodata.SupervisorAdapter{Supervisor: s.supervisor}, probe)
 	// Re-read only the committed (or restored) local generation.
 	s.reloadGeoDataConsumers()
@@ -118,4 +91,33 @@ func (s *Server) geoDataActivate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) reloadGeoDataConsumers() {
 	s.reloadDNSRouting()
 	s.syncWatchlist()
+}
+
+func (s *Server) geoRuntimeProbe(ctx context.Context) error {
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	stableSince := time.Time{}
+	for {
+		if s.supervisor.Status().Running {
+			if stableSince.IsZero() {
+				stableSince = time.Now()
+			}
+			if time.Since(stableSince) >= 2*time.Second {
+				// Check the same control API used by Health Monitor.
+				probeCtx, cancel := context.WithTimeout(ctx, time.Second)
+				_, err := xrayapi.GetOutboundStatus(probeCtx, s.observatoryAPIAddress())
+				cancel()
+				if err == nil {
+					return nil
+				}
+			}
+		} else {
+			stableSince = time.Time{}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
