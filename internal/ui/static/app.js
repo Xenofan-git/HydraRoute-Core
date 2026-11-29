@@ -782,7 +782,7 @@ function dnsProbeErrorLabel(r){
  const detail=String(r.error||'').trim();
  const http=detail.match(/\bHTTP\s+([1-5][0-9]{2})\b/i);
  if(http)return 'HTTP '+http[1];
- if(/no such host|name resolution|server misbehaving|temporary failure in name resolution/i.test(detail))return 'Ошибка DNS';
+ if(/no such host|name resolution|server misbehaving|temporary failure in name resolution/i.test(detail))return 'Имя не разрешено';
  if(/timeout|deadline exceeded|timed out/i.test(detail))return 'Нет ответа';
  if(/x509|certificate|tls|handshake/i.test(detail))return 'Ошибка TLS';
  if(/socks|Подключение недоступно|Xray не запущен|Конфигурация Xray/i.test(detail))return 'Ошибка подключения';

@@ -1672,7 +1672,7 @@ test('DNS test errors stay compact and reveal complete diagnostics on hover',asy
   await page.goto(baseURL);await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="dnstest"]').click();
   await page.locator('#dnsProbeSearch').fill('Fixture Error DNS');await page.getByText('Fixture Error DNS',{exact:true}).waitFor();
   await page.locator('#dnsProbeStart').click();await page.getByText('Выполнено 3 из 3 запросов').waitFor();
-  assert.deepEqual(await page.locator('#dnsProbeRows .dns-probe-error').allTextContents(),['Нет ответа','Ошибка DNS','HTTP 505']);
+  assert.deepEqual(await page.locator('#dnsProbeRows .dns-probe-error').allTextContents(),['Нет ответа','Имя не разрешено','HTTP 505']);
   for(const p of Object.keys(details)){
    const el=page.locator('.dns-probe-error[data-protocol="'+p+'"]');await el.hover();
    assert.ok((await page.locator('#smartHelpPopup').innerText()).includes(details[p]));
