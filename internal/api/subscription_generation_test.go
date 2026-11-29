@@ -510,3 +510,93 @@ func TestDNSChangesDuringPendingHandoff(t *testing.T) {
 		t.Fatal("rejected action changed listener")
 	}
 }
+
+func TestIndependentOperationsDuringPendingHandoff(t *testing.T) {
+	s, p, h := generationFixture(t)
+	defer s.closeWatchlist()
+	if err := s.supervisor.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.supervisor.Stop(context.Background())
+	before, _ := s.supervisor.SnapshotConfig()
+	retained := func(data []byte) []byte {
+		c, e := decodeHandoffConfig(data)
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, o := range c.outbounds {
+			if handoffString(o["tag"]) == h.RetainedTag {
+				return handoffJSON(o)
+			}
+		}
+		return nil
+	}
+	reserve := retained(before)
+	call := func(req *http.Request, code int) {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		s.mux.ServeHTTP(rr, req)
+		if rr.Code != code {
+			t.Fatalf("%s %s: %d %s", req.Method, req.URL.Path, rr.Code, rr.Body.String())
+		}
+	}
+	verify := func() {
+		t.Helper()
+		data, _ := s.supervisor.SnapshotConfig()
+		if !bytes.Equal(reserve, retained(data)) {
+			t.Fatal("reserve changed")
+		}
+		records, e := s.activeHandoffs()
+		if e != nil || len(records) != 1 || records[0].RetainedTag != h.RetainedTag {
+			t.Fatal("handoff lost", e)
+		}
+	}
+	newProfile := `{"id":"second","source_id":"second-source","enabled":true,"port":16239,"strategy":"leastPing","subscription_url":"https://example.org/second"}`
+	call(localPost("/v1/profiles", newProfile), 200)
+	verify()
+	call(localPost("/v1/profiles", newProfile), 409)
+	verify()
+	s.subscriptionFetcher = func(_ context.Context, url string) (string, error) {
+		if url != "https://example.org/second" {
+			return "", fmt.Errorf("unexpected existing source fetch")
+		}
+		return "vless://00000000-0000-4000-8000-000000000001@new.example:443#second", nil
+	}
+	call(localPost("/v1/profiles/refresh", `{"profile_id":"second"}`), 200)
+	verify()
+	data, _ := s.supervisor.SnapshotConfig()
+	if len(appliedMonitorPools(data)["second"]) != 1 || !sameSubscriptionPool(before, data, p.ID) {
+		t.Fatal("new pool not applied or old pool changed")
+	}
+	call(localPut("/v1/selections", `{"id":"second","source_id":"second-source","pick_mode":"auto"}`), 200)
+	verify()
+	call(localPut("/v1/l7/settings", `{"enabled":true,"http":true,"tls":true,"quic":true}`), 200)
+	verify()
+	call(localPut("/v1/observatory/settings", `{"probe_interval_seconds":60}`), 200)
+	verify()
+	if !s.supervisor.Status().Running {
+		t.Fatal("runtime stopped unexpectedly")
+	}
+	if err := s.supervisor.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// Delete a profile unrelated to the reserve while runtime is stopped.
+	req := localPost("/v1/profiles", `{"id":"second"}`)
+	req.Method = http.MethodDelete
+	call(req, 200)
+	verify()
+	// Explicitly disable owner; only its own reserve should be retired.
+	call(localPut("/v1/profiles", `{"id":"pool","enabled":false}`), 200)
+	records, e := s.activeHandoffs()
+	if e != nil || len(records) != 0 {
+		t.Fatal(records, e)
+	}
+	data, _ = s.supervisor.SnapshotConfig()
+	if retained(data) != nil {
+		t.Fatal("disabled profile retained active reserve")
+	}
+	stored, e := s.profileStore.Get(p.ID)
+	if e != nil || stored.Enabled {
+		t.Fatal("disable not saved", e)
+	}
+}

@@ -41,7 +41,7 @@ func (s *Server) geoDataActivate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
-	if s.rejectSubscriptionMutation(w) {
+	if s.rejectInvalidSubscriptionState(w) {
 		return
 	}
 	if err := geodata.CheckStartupReady(root); err != nil {

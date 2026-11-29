@@ -290,7 +290,7 @@ func (s *Server) geoDataInstallExtra(w http.ResponseWriter, r *http.Request) {
 	}
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
-	if s.rejectSubscriptionMutation(w) {
+	if s.rejectInvalidSubscriptionState(w) {
 		return
 	}
 	if s.extraGeoDir() != dir {

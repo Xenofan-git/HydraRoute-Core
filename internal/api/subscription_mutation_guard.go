@@ -58,10 +58,10 @@ func (s *Server) trySubscriptionOperation(w http.ResponseWriter, r *http.Request
 	return true
 }
 
-// DNS updates patch only the DNS section of the prepared generation. A
-// validated retained fallback must survive, but incomplete transactions and
-// inconsistent handoff metadata still prohibit the operation. Call with opMu.
-func (s *Server) rejectDNSMutation(w http.ResponseWriter) bool {
+// Safe independent changes and reserve-preserving transactions may proceed
+// during a valid handoff. Incomplete transactions and inconsistent metadata
+// still prohibit mutations. Call with opMu.
+func (s *Server) rejectInvalidSubscriptionState(w http.ResponseWriter) bool {
 	if s.rejectSubscriptionRecovery(w) {
 		return true
 	}

@@ -41,13 +41,26 @@ func (s *Server) stageSubscriptionHandoffs(ctx context.Context, previous, next [
 		return nil, nil, err
 	}
 	carried := map[string]bool{}
-	for i, h := range pending {
-		next, pending[i], err = carrySubscriptionHandoff(previous, next, h)
+	disabled := map[string]bool{}
+	for _, p := range staged {
+		if !p.Enabled {
+			disabled[p.ID] = true
+		}
+	}
+	kept := make([]subscriptionHandoff, 0, len(pending))
+	for _, h := range pending {
+		if disabled[h.ProfileID] && len(appliedMonitorPools(next)[h.ProfileID]) == 0 {
+			continue
+		}
+		var updated subscriptionHandoff
+		next, updated, err = carrySubscriptionHandoff(previous, next, h)
 		if err != nil {
 			return nil, nil, err
 		}
+		kept = append(kept, updated)
 		carried[h.ProfileID] = true
 	}
+	pending = kept
 	if !s.supervisor.Status().Running || len(staged) == 0 {
 		return next, pending, nil
 	}

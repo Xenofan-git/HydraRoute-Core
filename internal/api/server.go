@@ -1583,7 +1583,7 @@ func (s *Server) selections(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.opMu.Unlock()
-		if s.rejectSubscriptionMutation(w) {
+		if s.rejectInvalidSubscriptionState(w) {
 			return
 		}
 		var req selectionRequest
@@ -1782,7 +1782,7 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.opMu.Unlock()
-		if s.rejectSubscriptionMutation(w) {
+		if s.rejectInvalidSubscriptionState(w) {
 			return
 		}
 		var p profiles.Profile
@@ -1792,6 +1792,16 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := validateOutboundInterface(p.OutboundInterface); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return
+		}
+		if err := profiles.Validate(p); err != nil {
+			writeError(w, 422, err.Error())
+			return
+		}
+		// Creation must never overwrite a stored profile outside the staged
+		// update path. This also protects against stale UI identifiers.
+		if _, err := s.profileStore.Get(p.ID); !os.IsNotExist(err) {
+			writeError(w, 409, "Подключение уже существует или его состояние не удалось проверить")
 			return
 		}
 		if err := s.profileStore.Save(p); err != nil {
@@ -1992,7 +2002,7 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.opMu.Unlock()
-		if s.rejectSubscriptionMutation(w) {
+		if s.rejectInvalidSubscriptionState(w) {
 			return
 		}
 		var req struct {
@@ -2001,6 +2011,17 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 		if err := decodeStrictJSON(w, r, &req, 4096); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid profile delete request")
 			return
+		}
+		pending, pendingErr := s.activeHandoffs()
+		if pendingErr != nil {
+			writeError(w, 409, "Не удалось проверить состояние перехода подписок")
+			return
+		}
+		for _, h := range pending {
+			if h.ProfileID == req.ID {
+				writeError(w, 409, "Сначала отключите удаляемое подключение, чтобы завершить его резервирование")
+				return
+			}
 		}
 		if s.supervisor.Status().Running {
 			writeError(w, http.StatusConflict, "stop runtime before deleting a profile")
@@ -3615,7 +3636,7 @@ func (s *Server) dnsConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.opMu.Unlock()
-		if s.rejectDNSMutation(w) {
+		if s.rejectInvalidSubscriptionState(w) {
 			return
 		}
 		previous := s.dns.Config()
@@ -3694,7 +3715,7 @@ func (s *Server) dnsService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.opMu.Unlock()
-	if s.rejectDNSMutation(w) {
+	if s.rejectInvalidSubscriptionState(w) {
 		return
 	}
 	previous := s.dns.Config()
@@ -3843,7 +3864,7 @@ func (s *Server) l7SettingsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.opMu.Unlock()
-		if s.rejectSubscriptionMutation(w) {
+		if s.rejectInvalidSubscriptionState(w) {
 			return
 		}
 		if s.stateDir == "" {
@@ -3934,17 +3955,44 @@ func (s *Server) applyObservatoryInterval(seconds int) (bool, error) {
 	if err != nil || len(previous) == 0 {
 		return false, err
 	}
-	var cfg map[string]any
+	var cfg map[string]json.RawMessage
 	if err := json.Unmarshal(previous, &cfg); err != nil {
 		return false, fmt.Errorf("cannot read prepared Xray config: %w", err)
 	}
-	observatory, ok := cfg["observatory"].(map[string]any)
-	if !ok {
+	var observatory map[string]json.RawMessage
+	if json.Unmarshal(cfg["observatory"], &observatory) != nil || observatory == nil {
 		return false, nil
 	}
-	observatory["enableConcurrency"] = true
-	observatory["probeInterval"] = fmt.Sprintf("%dms", compiler.ObservatoryProbeIntervalMS(seconds))
+	observatory["enableConcurrency"] = json.RawMessage("true")
+	observatory["probeInterval"], _ = json.Marshal(fmt.Sprintf("%dms", compiler.ObservatoryProbeIntervalMS(seconds)))
+	cfg["observatory"], err = json.Marshal(observatory)
+	if err != nil {
+		return false, err
+	}
 	next, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return false, err
+	}
+	if s.stateDir != "" {
+		records, e := loadHandoffRecords(s.stateDir)
+		if e != nil {
+			return false, e
+		}
+		before, e := reconcileHandoffRecords(previous, records)
+		if e != nil {
+			return false, e
+		}
+		after, e := reconcileHandoffRecords(next, records)
+		if e != nil {
+			return false, e
+		}
+		if len(before) != len(after) {
+			return false, fmt.Errorf("Observatory update changed subscription reserve")
+		}
+	}
+	checkCtx, checkCancel := context.WithTimeout(context.Background(), 20*time.Second)
+	err = s.supervisor.ValidateCandidate(checkCtx, next)
+	checkCancel()
 	if err != nil {
 		return false, err
 	}
@@ -4021,7 +4069,7 @@ func (s *Server) observatorySettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.opMu.Unlock()
-		if s.rejectSubscriptionMutation(w) {
+		if s.rejectInvalidSubscriptionState(w) {
 			return
 		}
 		if s.stateDir == "" {
