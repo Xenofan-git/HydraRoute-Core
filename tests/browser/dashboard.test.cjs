@@ -190,7 +190,10 @@ test('Hydra displays GeoIP and GeoSite asset readiness', async () => {
     await page.locator('.nav-item[data-page="hydra"]').click();
     await page.locator('[data-hydra-section="geo"] > summary').click();
     await page.getByRole('heading', { name: 'GeoIP / GeoSite' }).waitFor();
-    await page.getByText('1 активная пара', { exact: true }).waitFor();
+    await page.getByText('Активные файлы', { exact: true }).waitFor();
+    const installed=page.locator('#geoSources .geo-source-card').first();
+    await installed.getByText('GeoIP.dat',{exact:true}).waitFor();
+    await installed.getByText('GeoSite.dat',{exact:true}).waitFor();
     assert.match(await page.locator('.geo-summary').textContent(), /GeoIP .*GeoSite/);
   } finally {
     await page.close();
