@@ -1137,3 +1137,49 @@ test('GeoData picker reuses successful catalogs only within the open dialog', as
   assert.equal(await page.locator('#ruleGeoTags input[data-tag="geoip:ip-only"]').isChecked(),false);
  }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
+
+test('GeoData picker retries failed catalog and preview without discarding selections', async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();page.setDefaultTimeout(5000);
+ let catalogs=0,previews=0;
+ try{
+  Object.assign(routing,{enabled:true,domain_strategy:'',rules:[{id:'retry-test',name:'Retry test',enabled:true,match_type:'domain',values:['domain:example.test'],action:'direct'}]});
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,assets:[{name:'geoip.dat',available:true},{name:'geosite.dat',available:true}],extra_assets:[]}}));
+  await page.route('**/v1/geodata/browse?*',r=>{
+   const params=new URL(r.request().url()).searchParams;
+   if(params.get('tag')){
+    previews++;
+    if(previews===1)return r.fulfill({status:503,json:{error:'preview temporarily unavailable'}});
+    return r.fulfill({json:{items:['192.0.2.0/24'],total:1}});
+   }
+   if(params.get('file')==='geoip.dat')return r.fulfill({json:{categories:[{tag:'test-ip',count:1}],total:1}});
+   catalogs++;
+   if(catalogs===1)return r.fulfill({status:503,json:{error:'catalog temporarily unavailable'}});
+   return r.fulfill({json:{categories:[{tag:'test-site',count:1}],total:1}});
+  });
+  await page.goto(baseURL);
+  await page.locator('[data-edit-rule="0"]').click();
+  await page.locator('#chooseRuleGeo').click();
+  await page.locator('#ruleGeoTags input[data-tag="geoip:test-ip"]').check();
+  await page.locator('#ruleGeoTags button[data-view-tag="test-ip"]').click();
+  await page.locator('#ruleGeoRetryPreview').waitFor();
+  assert.equal(await page.locator('#ruleGeoContent').getAttribute('aria-busy'),'false');
+  await page.locator('#ruleGeoRetryPreview').click();
+  await page.locator('#ruleGeoContent pre').waitFor();
+  assert.equal(previews,2);
+  assert.equal(await page.locator('#ruleGeoTags input[data-tag="geoip:test-ip"]').isChecked(),true);
+  await page.locator('#ruleGeoFile').selectOption('geosite.dat');
+  await page.locator('#ruleGeoRetryCatalog').waitFor();
+  assert.equal(await page.locator('#markRuleGeo').isDisabled(),true);
+  assert.match(await page.locator('#ruleGeoTags').innerText(),/Список категорий недоступен/);
+  await page.locator('#ruleGeoRetryCatalog').click();
+  await page.locator('#ruleGeoTags input[data-tag="geosite:test-site"]').check();
+  assert.equal(catalogs,2);
+  assert.equal(await page.locator('#ruleGeoSelected .rule-geo-chip').count(),2);
+  assert.equal(await page.locator('#ruleGeoTags').getAttribute('aria-busy'),'false');
+  await page.locator('#applyRuleGeo').click();
+  const values=await page.locator('#ruleGeoValues').inputValue();
+  assert.ok(values.includes('geoip:test-ip'));
+  assert.ok(values.includes('geosite:test-site'));
+ }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
+});
