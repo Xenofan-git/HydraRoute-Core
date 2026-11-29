@@ -1289,8 +1289,13 @@ test('GeoData local file upload shows actual transmission progress separately fr
   assert.deepEqual(request,{method:'POST',kind:'geoip',size:100,contentType:'application/octet-stream'});
   await page.evaluate(()=>window.__geoUploadFixture.upload.dispatchEvent(new ProgressEvent('progress',{lengthComputable:true,loaded:25,total:100})));
   assert.match(await status.innerText(),/передача файла: 25%/);
+  const progress=form.locator('.geo-load-progress');
+  assert.equal(await progress.getAttribute('value'),'25');
+  assert.equal(await progress.isVisible(),true);
   await page.evaluate(()=>window.__geoUploadFixture.upload.dispatchEvent(new ProgressEvent('load',{lengthComputable:true,loaded:100,total:100})));
   assert.match(await status.innerText(),/передано 100%, проверка на сервере/);
+  assert.equal(await progress.getAttribute('value'),null);
+  assert.match(await progress.getAttribute('aria-label'),/проверка на сервере/);
   assert.equal(await submit.isDisabled(),true);
   assert.doesNotMatch(await status.innerText(),/установлен/);
   await page.evaluate(()=>{
@@ -1298,6 +1303,7 @@ test('GeoData local file upload shows actual transmission progress separately fr
   });
   await status.getByText('Готово',{exact:false}).waitFor();
   assert.match(await status.innerText(),/GeoIP — установлен/);
+  assert.equal(await progress.getAttribute('value'),'100');
   await page.waitForFunction(()=>!document.querySelector('#geoListForm [type=submit]').disabled);
   await page.evaluate(()=>{window.__geoUploadFixture=null;});
   await submit.click();
@@ -1308,5 +1314,6 @@ test('GeoData local file upload shows actual transmission progress separately fr
   await status.getByText('Ошибка: invalid test file',{exact:false}).waitFor();
   assert.doesNotMatch(await status.innerText(),/установлен/);
   assert.equal(await submit.isDisabled(),false);
+  assert.equal(await progress.isVisible(),false);
  }finally{await page.close();}
 });
