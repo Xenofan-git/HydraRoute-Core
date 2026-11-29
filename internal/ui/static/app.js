@@ -848,7 +848,7 @@ function geoStatusFailure(err){
 }
 async function dashboardGeoStatus(){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
- try{return await api('/v1/geodata/status',undefined,undefined,controller.signal);}
+ try{const status=await api('/v1/geodata/status',undefined,undefined,controller.signal);if(controller.signal.aborted)throw new DOMException('Aborted','AbortError');if(typeof status.ready!=='boolean'||!Array.isArray(status.assets))throw Error('Некорректный ответ GeoData');return status;}
  catch(err){return geoStatusFailure(err);}
  finally{clearTimeout(timer);}
 }
