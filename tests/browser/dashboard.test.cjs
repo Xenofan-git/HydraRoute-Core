@@ -1698,3 +1698,24 @@ test('DNS test errors stay compact and reveal complete diagnostics on hover',asy
 
  }finally{await page.close();}
 });
+
+test('DNS statistics toggles, settings, filtering and clear work without DNS restart',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(7000);
+ const data={enabled:false,log_enabled:false,limit:1000,since:'2026-11-29T17:00:00Z',stats:{total:2,success:1,blocked:1,errors:0,avg_latency_ms:5},queries:[{time:'2026-11-29T17:00:01Z',domain:'local.test',type:'A',result:'success',rcode:'NOERROR',latency_ms:1},{time:'2026-11-29T17:00:02Z',domain:'blocked.test',type:'A',result:'blocked',rcode:'NOERROR',latency_ms:9}],top_domains:[],top_blocked:[]};
+ try{
+  await page.route('**/v1/dns/statistics',async r=>{const method=r.request().method();if(method==='PUT')Object.assign(data,r.request().postDataJSON());if(method==='POST'){data.stats={total:0};data.queries=[];}await r.fulfill({json:data});});
+  await page.goto(baseURL);await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="stats"]').click();
+  const toggle=page.locator('#dnsStatToggle');await toggle.waitFor();
+  assert.equal(await page.locator('#dnsStatContent').innerText(),'');
+  await toggle.click();await page.getByText('● Включено',{exact:true}).waitFor();
+  await page.locator('#dnsStatSettings').click();const form=page.locator('.dns-add-modal');
+  await form.locator('[name="log"]').check();await form.locator('[name="limit"]').fill('250');await form.getByRole('button',{name:'Сохранить'}).click();
+  await page.getByText('Журнал DNS-запросов',{exact:true}).waitFor();
+  assert.equal(data.limit,250);
+  await page.locator('#dnsStatSearch').fill('blocked');assert.equal(await page.locator('#dnsStatContent tbody tr').count(),1);
+  assert.match(await page.locator('#dnsStatContent tbody').innerText(),/blocked.test/);
+  page.once('dialog',d=>d.accept());await page.locator('#dnsStatClear').click();await page.getByText('0 записей · 1 / 1').waitFor();
+  await toggle.click();await page.getByText('● Выключено',{exact:true}).waitFor();
+  assert.equal(await page.locator('#dnsStatContent').innerText(),'');
+ }finally{await page.close();}
+});

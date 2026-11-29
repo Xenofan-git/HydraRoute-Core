@@ -2434,3 +2434,31 @@ func TestSharedDefaultRouteUpdateAndRollback(t *testing.T) {
 		t.Fatal("prepared config changed after rejection", err)
 	}
 }
+
+func TestDNSStatisticsAPIIndependentSettings(t *testing.T) {
+	h := NewWithStateDir(apiSupervisor(t), t.TempDir())
+	defer h.closeWatchlist()
+	path := "/v1/dns/statistics"
+	rr := httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localPut(path, `{"enabled":true,"log_enabled":true,"limit":100}`))
+	if rr.Code != 200 {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	cfg := h.dns.Config()
+	if !cfg.StatisticsEnabled || !cfg.StatisticsLogEnabled || cfg.StatisticsLimit != 100 || cfg.Enabled || h.dns.Status()["running"].(bool) {
+		t.Fatal("statistics changed DNS lifecycle")
+	}
+	rr = httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localPost(path, `{"action":"reset"}`))
+	if rr.Code != 200 {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	rr = httptest.NewRecorder()
+	h.mux.ServeHTTP(rr, localPut(path, `{"enabled":false,"log_enabled":false,"limit":5001}`))
+	if rr.Code != 400 {
+		t.Fatal(rr.Code)
+	}
+	if !h.dns.Config().StatisticsEnabled {
+		t.Fatal("invalid config applied")
+	}
+}

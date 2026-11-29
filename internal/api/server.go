@@ -273,6 +273,7 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 	s.mux.HandleFunc("/v1/dns/service", s.dnsService)
 	s.mux.HandleFunc("/v1/dns/check", s.dnsCheck)
 	s.mux.HandleFunc("/v1/dns/probe", s.dnsProbe)
+	s.mux.HandleFunc("/v1/dns/statistics", s.dnsStatistics)
 	s.mux.HandleFunc("/v1/dns/smartdns", s.smartDNSHandler)
 	s.mux.HandleFunc("/v1/dns/smartdns/", s.smartDNSAction)
 	s.mux.HandleFunc("/v1/dns/blocklists", s.dnsBlocklists)

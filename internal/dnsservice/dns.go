@@ -14,11 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	goruntime "runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -52,22 +50,24 @@ type DomainGroup struct {
 	Servers []string `json:"servers,omitempty"`
 }
 type Config struct {
-	DomainGroups      []DomainGroup       `json:"domain_groups,omitempty"`
-	RuleDNS           map[string][]string `json:"rule_dns,omitempty"`
-	StatisticsEnabled bool                `json:"statistics_enabled"`
-	Enabled           bool                `json:"enabled"`
-	Listen            string              `json:"listen"`
-	Port              int                 `json:"port"`
-	AutoProvider      bool                `json:"auto_provider"`
-	ProviderID        string              `json:"provider_id"`
-	ProviderName      string              `json:"provider_name"`
-	ProviderServers   []string            `json:"provider_servers"`
-	DefaultProvider   string              `json:"default_provider"`
-	Servers           []Server            `json:"servers"`
-	Hosts             []Host              `json:"hosts"`
-	Blocklists        []Blocklist         `json:"blocklists"`
-	Rules             []Rule              `json:"rules"`
-	BlockingEnabled   bool                `json:"blocking_enabled"`
+	DomainGroups         []DomainGroup       `json:"domain_groups,omitempty"`
+	RuleDNS              map[string][]string `json:"rule_dns,omitempty"`
+	StatisticsEnabled    bool                `json:"statistics_enabled"`
+	StatisticsLogEnabled bool                `json:"statistics_log_enabled"`
+	StatisticsLimit      int                 `json:"statistics_limit"`
+	Enabled              bool                `json:"enabled"`
+	Listen               string              `json:"listen"`
+	Port                 int                 `json:"port"`
+	AutoProvider         bool                `json:"auto_provider"`
+	ProviderID           string              `json:"provider_id"`
+	ProviderName         string              `json:"provider_name"`
+	ProviderServers      []string            `json:"provider_servers"`
+	DefaultProvider      string              `json:"default_provider"`
+	Servers              []Server            `json:"servers"`
+	Hosts                []Host              `json:"hosts"`
+	Blocklists           []Blocklist         `json:"blocklists"`
+	Rules                []Rule              `json:"rules"`
+	BlockingEnabled      bool                `json:"blocking_enabled"`
 }
 type Stats struct {
 	MemoryMB     float64 `json:"memory_mb"`
@@ -79,23 +79,23 @@ type Stats struct {
 	Provider     string  `json:"provider"`
 }
 type Manager struct {
-	mu                                              sync.RWMutex
-	path                                            string
-	cfg                                             Config
-	udp, tcp                                        *mdns.Server
-	serveDone                                       chan struct{}
-	generation                                      uint64
-	running                                         bool
-	total, blocked, success, errors, latency, count atomic.Uint64
-	hosts                                           map[string]net.IP
-	blocklistBlocked                                map[string]struct{}
-	blocklistAllowed                                map[string]struct{}
-	smartDNSForwardAddr                             string
-	routingRules                                    []compiler.RoutingRule
-	routingGeo                                      map[string]*geodata.DomainIndex
-	routingGeoMissing                               int
-	routingGeoExcluded                              int
-	client                                          *http.Client
+	mu                  sync.RWMutex
+	path                string
+	cfg                 Config
+	udp, tcp            *mdns.Server
+	serveDone           chan struct{}
+	generation          uint64
+	running             bool
+	statistics          statisticsState
+	hosts               map[string]net.IP
+	blocklistBlocked    map[string]struct{}
+	blocklistAllowed    map[string]struct{}
+	smartDNSForwardAddr string
+	routingRules        []compiler.RoutingRule
+	routingGeo          map[string]*geodata.DomainIndex
+	routingGeoMissing   int
+	routingGeoExcluded  int
+	client              *http.Client
 }
 
 func DefaultConfig() Config {
@@ -112,6 +112,7 @@ func New(path string) *Manager {
 		return nil
 	}}, hosts: map[string]net.IP{}, blocklistBlocked: map[string]struct{}{}, blocklistAllowed: map[string]struct{}{}}
 	m.cfg = DefaultConfig()
+	m.statistics.configure(m.cfg)
 	_ = m.Load()
 	return m
 }
@@ -135,6 +136,7 @@ func (m *Manager) Load() error {
 	}
 	m.mu.Lock()
 	m.cfg = c
+	m.statistics.configure(c)
 	m.hosts = map[string]net.IP{}
 	for _, h := range c.Hosts {
 		if ip := net.ParseIP(h.Address); ip != nil {
@@ -146,6 +148,9 @@ func (m *Manager) Load() error {
 }
 func (m *Manager) Config() Config { m.mu.RLock(); defer m.mu.RUnlock(); return m.cfg }
 func (m *Manager) Save(c Config) error {
+	if c.StatisticsLimit < 0 || c.StatisticsLimit > 5000 {
+		return fmt.Errorf("DNS statistics limit must be 0-5000")
+	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1"
 	}
@@ -240,6 +245,7 @@ func (m *Manager) Save(c Config) error {
 	}
 	m.mu.Lock()
 	m.cfg = c
+	m.statistics.configure(c)
 	m.hosts = map[string]net.IP{}
 	for _, h := range c.Hosts {
 		if ip := net.ParseIP(h.Address); ip != nil {
@@ -253,17 +259,6 @@ func (m *Manager) Status() map[string]any {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return map[string]any{"running": m.running, "listen": m.cfg.Listen, "port": m.cfg.Port, "provider_name": m.cfg.ProviderName, "provider_servers": m.cfg.ProviderServers, "routing_geo_categories": len(m.routingGeo), "routing_geo_missing": m.routingGeoMissing, "routing_geo_excluded": m.routingGeoExcluded}
-}
-func (m *Manager) Stats() Stats {
-	c := m.Config()
-	n := m.count.Load()
-	var avg uint64
-	if n > 0 {
-		avg = m.latency.Load() / n
-	}
-	var mem goruntime.MemStats
-	goruntime.ReadMemStats(&mem)
-	return Stats{MemoryMB: float64(mem.Alloc) / (1024 * 1024), Total: m.total.Load(), Blocked: m.blocked.Load(), Success: m.success.Load(), Errors: m.errors.Load(), AvgLatencyMS: int64(avg), Provider: c.ProviderName}
 }
 func (m *Manager) Start() error {
 	m.mu.Lock()
@@ -384,10 +379,7 @@ func (m *Manager) Stop() error {
 }
 func (m *Manager) handle(w mdns.ResponseWriter, r *mdns.Msg) {
 	start := time.Now()
-	trackStats := m.Config().StatisticsEnabled
-	if trackStats {
-		m.total.Add(1)
-	}
+	epoch, trackStats := m.statistics.begin()
 	reply := new(mdns.Msg)
 	reply.SetReply(r)
 	blocked := false
@@ -413,9 +405,6 @@ func (m *Manager) handle(w mdns.ResponseWriter, r *mdns.Msg) {
 		}
 		if isBlocked, source := m.blockDecision(host, q.Qtype); isBlocked {
 			blocked = true
-			if trackStats {
-				m.blocked.Add(1)
-			}
 			if source == blockSourceManagedList {
 				reply.Ns = append(reply.Ns, blocklistSOA(q.Name))
 			} else if q.Qtype == mdns.TypeA {
@@ -427,20 +416,13 @@ func (m *Manager) handle(w mdns.ResponseWriter, r *mdns.Msg) {
 	if !blocked && len(reply.Answer) == 0 {
 		if e := m.forward(r, reply); e != nil {
 			reply.Rcode = mdns.RcodeServerFailure
-			if trackStats {
-				m.errors.Add(1)
-			}
-		} else {
-			if trackStats {
-				m.success.Add(1)
-			}
 		}
 	}
+	writeErr := w.WriteMsg(reply)
 	if trackStats {
-		m.latency.Add(uint64(time.Since(start).Milliseconds()))
-		m.count.Add(1)
+		m.statistics.record(epoch, r, reply, blocked, writeErr, time.Since(start))
 	}
-	_ = w.WriteMsg(reply)
+
 }
 func (m *Manager) SetBlocklistDomains(blocked, allowed []string) {
 	blockedSet := make(map[string]struct{}, len(blocked))
