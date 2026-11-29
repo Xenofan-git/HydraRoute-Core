@@ -782,7 +782,7 @@ function dnsProbeCell(row,p){
  const r=dnsProbeResult(row,p);
  if(!r)return '<span class="muted" title="'+esc(row.types[p])+'">Не проверен</span>';
  const label=r.ok?Math.max(1,r.latency_ms)+' мс':r.error||'Нет ответа';
- return '<span class="dns-probe-result '+(r.ok?'dns-probe-ok':'dns-probe-error')+'" title="'+esc(row.types[p]+' · '+(r.transport||'')+' · '+(r.rcode||label))+'">'+esc(label)+'</span>'+(p==='DO53'&&r.transport?'<small class="muted"> '+esc(r.transport)+'</small>':'');
+ return '<span class="dns-probe-result '+(r.ok?'dns-probe-ok':'dns-probe-error')+'" data-protocol="'+esc(p)+'" title="'+esc(row.types[p]+' · '+(r.transport||'')+' · '+(r.rcode||label))+'">'+esc(label)+'</span>'+(p==='DO53'&&r.transport?'<small class="muted"> '+esc(r.transport)+'</small>':'');
 }
 function dnsProbePanel(){
  const t=dnsProbeState;

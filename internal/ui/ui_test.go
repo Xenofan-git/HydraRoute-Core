@@ -165,7 +165,7 @@ func TestHealthControlProtocolAlignment(t *testing.T) {
 			t.Errorf("missing %s", needle)
 		}
 	}
-	for _, needle := range []string{"grid-template-columns:16px minmax(0,1fr) 56px 25px 25px;align-items:center", ".health-control-row .dns-protocol-badge{justify-content:flex-end", ".health-control-row .dns-protocol-do53{color:var(--warn)}"} {
+	for _, needle := range []string{"grid-template-columns:16px minmax(0,1fr) 56px 25px 25px;align-items:center", ".health-control-row .dns-protocol-badge{justify-content:flex-end", ".health-control-row .dns-protocol-do53{color:var(--dns-do53)}"} {
 		if !strings.Contains(css, needle) {
 			t.Errorf("missing %s", needle)
 		}

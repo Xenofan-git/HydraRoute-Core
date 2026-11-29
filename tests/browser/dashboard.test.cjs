@@ -1600,6 +1600,25 @@ test('DNS test tab filters catalog and probes selected profile without changing 
   await page.getByText('Выполнено 3 из 3 запросов').waitFor();
   assert.equal(requests.length,3);assert.ok(requests.every(r=>r.profile_id==='foreign'));
   assert.equal(await page.locator('#dnsProbeRows .dns-probe-ok').count(),3);
+  for(const theme of ['dark','light']){
+   await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+   const colors=[];
+   for(const protocol of ['DO53','DOT','DOH']){
+    const header=await page.locator('[data-dns-probe-sort="'+protocol+'"]').evaluate(el=>getComputedStyle(el).color);
+    const cell=await page.locator('.dns-probe-ok[data-protocol="'+protocol+'"]').evaluate(el=>getComputedStyle(el).color);
+    assert.equal(header,cell);colors.push(cell);
+   }
+   assert.equal(new Set(colors).size,3);
+  }
+  await page.locator('[data-dns-tab="servers"]').click();await page.locator('#dnsAddServer').click();
+  for(const protocol of ['DO53','DOT','DOH']){
+   const button=page.locator('.dns-modal-protocol [data-protocol="'+protocol+'"]');
+   await button.click();
+   const match=await button.evaluate((el,protocol)=>{const sample=document.createElement('span');sample.style.color='var(--dns-'+protocol.toLowerCase()+')';el.append(sample);const equal=getComputedStyle(el).color===getComputedStyle(sample).color;sample.remove();return equal;},protocol);
+   assert.ok(match,protocol);
+  }
+  await page.locator('.dns-add-modal [data-close]').click();await page.locator('[data-dns-tab="dnstest"]').click();
+
   await page.locator('#dnsProbeAdd').click();const form=page.getByRole('form',{name:'Свой DNS для теста'});
   await form.locator('[name="name"]').fill('Fixture Custom');await form.locator('[name="DO53"]').fill('192.0.2.54:53');await form.locator('button[type=submit]').click();
   await page.locator('#dnsProbeSearch').fill('Fixture Custom');await page.getByText('Fixture Custom',{exact:true}).waitFor();

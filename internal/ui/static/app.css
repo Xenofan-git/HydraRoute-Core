@@ -532,14 +532,15 @@ body{min-height:100vh}
 
 .dns-preset-menu>input[type=search]{margin:5px 0 9px;width:100%}
 .dns-preset-option[hidden]{display:none}
-/* DNS protocol labels: DoH violet, DoT green, Do53 white. */
-.dns-protocol-doh{color:#bc9aff}
-.dns-protocol-dot{color:#78d7a2}
-.dns-protocol-do53{color:#f5f5fa}
-/* Protocol selection uses the same semantic colors as DNS protocol labels. */
-.dns-add-modal .dns-modal-protocol button[data-protocol="DOH"].selected{color:#bc9aff;border-color:rgba(188,154,255,.42);background:rgba(139,92,246,.10);box-shadow:none}
-.dns-add-modal .dns-modal-protocol button[data-protocol="DOT"].selected{color:#78d7a2;border-color:rgba(120,215,162,.42);background:rgba(55,150,100,.10);box-shadow:none}
-.dns-add-modal .dns-modal-protocol button[data-protocol="DO53"].selected{color:#f5f5fa;border-color:rgba(245,245,250,.35);background:rgba(245,245,250,.07);box-shadow:none}
+/* Consistent DNS transport colors in every theme. */
+:root{--dns-doh:#bc9aff;--dns-dot:#78d7a2;--dns-do53:#d4a72c}
+:root[data-theme=light]{--dns-doh:#7540bd;--dns-dot:#18794a;--dns-do53:#916500}
+.dns-protocol-doh{color:var(--dns-doh)}
+.dns-protocol-dot{color:var(--dns-dot)}
+.dns-protocol-do53{color:var(--dns-do53)}
+.dns-add-modal .dns-modal-protocol button[data-protocol="DOH"].selected{color:var(--dns-doh);border-color:var(--dns-doh);background:rgba(139,92,246,.10);box-shadow:none}
+.dns-add-modal .dns-modal-protocol button[data-protocol="DOT"].selected{color:var(--dns-dot);border-color:var(--dns-dot);background:rgba(55,150,100,.10);box-shadow:none}
+.dns-add-modal .dns-modal-protocol button[data-protocol="DO53"].selected{color:var(--dns-do53);border-color:var(--dns-do53);background:rgba(183,139,23,.12);box-shadow:none}
 /* Equalize space above the + Server button and below it in DNS General. */
 .dns-core-section #dnsAddServer{margin-top:14px}
 
@@ -644,9 +645,9 @@ body{min-height:100vh}
 .health-control-row input[type=checkbox]{width:16px;height:16px;margin:0;padding:0;accent-color:var(--accent)}
 .health-control-name{min-width:0;overflow-wrap:anywhere}
 .health-control-row .dns-protocol-badge{justify-content:flex-end;justify-self:stretch;text-align:right}
-.health-control-row .dns-protocol-do53{color:var(--warn)}
-:root[data-theme=light] .health-control-row .dns-protocol-doh{color:var(--accent)}
-:root[data-theme=light] .health-control-row .dns-protocol-dot{color:var(--good)}
+.health-control-row .dns-protocol-do53{color:var(--dns-do53)}
+:root[data-theme=light] .health-control-row .dns-protocol-doh{color:var(--dns-doh)}
+:root[data-theme=light] .health-control-row .dns-protocol-dot{color:var(--dns-dot)}
 @media(max-width:760px){.health-control-grid{grid-template-columns:minmax(0,1fr)}}
 
 /* Always-visible, theme-aware numeric steppers; preserve native number inputs. */
@@ -1548,3 +1549,9 @@ body{min-height:100vh}
 .smart-help-popup.multiline{white-space:pre-line}
 
 .dns-probe-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.dns-probe-toolbar input{flex:1 1 180px;min-width:0}.dns-probe-toolbar select{flex:1 1 190px;min-width:0}.dns-probe-table-wrap{overflow:auto;margin-top:12px}.dns-probe-table{width:100%;min-width:670px}.dns-probe-table th,.dns-probe-table td{padding:8px;vertical-align:middle;text-align:left}.dns-probe-table td{overflow-wrap:anywhere}.dns-probe-ok{color:var(--green,#38b87b)}.dns-probe-error{color:var(--red,#f87171)}#dnsProbeProgress progress{width:100%;height:9px;accent-color:var(--accent);margin-top:8px} .dns-probe-table th button{white-space:nowrap}
+
+/* DNS probe headers and successful measurements use transport colors; failures remain red. */
+.dns-probe-table [data-dns-probe-sort="DOH"],.dns-probe-ok[data-protocol="DOH"]{color:var(--dns-doh)}
+.dns-probe-table [data-dns-probe-sort="DOT"],.dns-probe-ok[data-protocol="DOT"]{color:var(--dns-dot)}
+.dns-probe-table [data-dns-probe-sort="DO53"],.dns-probe-ok[data-protocol="DO53"]{color:var(--dns-do53)}
+.dns-probe-error{color:var(--bad)}
