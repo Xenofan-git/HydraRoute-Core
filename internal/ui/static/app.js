@@ -96,7 +96,28 @@ let geoInstallBusy=false;
 function geoKinds(e){return ['geoip','geosite'].filter(k=>e[k+'_url']);}
 function geoType(k){return k==='geoip'?'GeoIP':'GeoSite';}
 function geoLoadLabel(e){const kinds=geoKinds(e);return kinds.length&&kinds.every(k=>geoInstalled(e.name,k))?'Обновить':'Загрузить';}
-function geoStatusText(e){return geoKinds(e).map(k=>geoType(k)+' — '+(geoInstalled(e.name,k)?'установлен':'не загружен')).join(' · ');}
+// Source status describes locally observed versions, not the remote latest release.
+function geoSourceStatus(e,k){
+ const g=state.geodata;
+ if(!g||geoStatusPending)return 'проверка состояния…';
+ if(g.status_unavailable)return 'статус недоступен';
+ const key=geoSourceKey(e.name);
+ if(!key)return 'не загружен';
+ const digest=String(e[k+'_sha256']||'').toLowerCase();
+ const pinned=/^[a-f0-9]{64}$/.test(digest);
+ const sameSource=a=>a.kind===k&&String(a.source).toLowerCase()===key.toLowerCase();
+ const extra=(g.extra_assets||[]).filter(sameSource);
+ const installed=extra.filter(a=>a.available);
+ const legacy=geoLegacySourceDigests[key]?.[k];
+ const base=(g.assets||[]).find(a=>a.available&&a.name===k+'.dat'&&/^[a-f0-9]{64}$/i.test(a.sha256||'')&&[legacy,pinned?digest:''].some(hash=>hash&&hash.toLowerCase()===a.sha256.toLowerCase()));
+ if(base)installed.push(base);
+ if(!installed.length)return extra.length?'файл недоступен':'не загружен';
+ if(!pinned)return 'установлен · SHA-256 источника не задана';
+ if(installed.some(a=>String(a.sha256||'').toLowerCase()===digest))return 'установлен · SHA-256 совпадает';
+ if(installed.some(a=>/^[a-f0-9]{64}$/i.test(a.sha256||'')))return 'установлен · другая SHA-256';
+ return 'установлен · SHA-256 файла неизвестна';
+}
+function geoStatusText(e){return geoKinds(e).map(k=>geoType(k)+' — '+geoSourceStatus(e,k)).join(' · ');}
 function geoVersionDetails(a){
  const hash=String(a.sha256||'');
  const valid=/^[a-f0-9]{64}$/i.test(hash);
