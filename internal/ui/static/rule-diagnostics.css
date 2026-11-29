@@ -5,7 +5,7 @@
 .rule-diag-body p{margin:0;text-align:left;line-height:1.35}
 .rule-diag-body .muted-note{font-size:13px;line-height:1.35}
 .rule-diag-body > .muted-note{padding:7px 9px}
-.rule-diag-body > p.muted-note{font-size:16px}
+.rule-diag-body > p.muted-note{font-size:16px;line-height:1.5}
 .rule-diag-stats{display:grid;gap:0}
 .rule-diag-stats p{padding:0;line-height:1.4}
 .rule-diag-status{font-weight:600}

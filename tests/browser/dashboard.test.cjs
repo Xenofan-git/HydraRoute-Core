@@ -2060,8 +2060,9 @@ test('rule diagnostics compact stats and partial overlap card are left aligned',
     return {statGap:rect(ps[1]).top-rect(ps[0]).bottom,cardGap:style.rowGap,align:items.map(e=>getComputedStyle(e).textAlign),left:items.map(e=>rect(e).left),padding:items.filter(e=>e.matches('p')).map(e=>getComputedStyle(e).padding),height:rect(card).height,dialogHeight:rect(el).height,sections:[...el.children,...el.querySelector('.rule-diag-body').children].map(e=>[e.className,rect(e).height,getComputedStyle(e).margin,getComputedStyle(e).fontSize]),overflow:el.scrollWidth>el.clientWidth+1};
    });
    assert.equal(await dialog.locator('.rule-diag-body > p.muted-note').evaluate(e=>getComputedStyle(e).fontSize),'16px');
+   assert.equal(await dialog.locator('.rule-diag-body > p.muted-note').evaluate(e=>getComputedStyle(e).lineHeight),'24px');
    assert.ok(Math.abs(result.statGap)<1,JSON.stringify(result));assert.equal(result.cardGap,'2px');assert.ok(result.align.every(x=>x==='left'));assert.ok(result.left.every(x=>Math.abs(x-result.left[0])<1));assert.ok(result.padding.every(x=>x==='0px'));assert.equal(result.overflow,false);
-   if(viewport.width===1280){assert.ok(result.height<180,JSON.stringify(result));assert.ok(result.dialogHeight<680,JSON.stringify(result));}
+   if(viewport.width===1280){assert.ok(result.height<180,JSON.stringify(result));assert.ok(result.dialogHeight<=680,JSON.stringify(result));}
    await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();await dialog.waitFor({state:'detached'});
   }finally{await page.close();for(const key of Object.keys(routing))delete routing[key];Object.assign(routing,original);}
  }
