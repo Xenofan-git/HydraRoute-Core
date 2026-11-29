@@ -1929,6 +1929,18 @@ test('DNS general state, unclipped help and single source of shared DNS settings
    assert.match(await page.locator('.dns-service-section').filter({hasText:'DNS для правил'}).innerText(),/категорий в индексе — 25, недоступно — 0, за пределами лимита — 0, неподдерживаемых записей — 2/);
    assert.ok(await page.locator('[data-dns-rule-id]').count()>0);
    assert.equal(await page.locator('[data-dns-rule-id]:not(:checked)').count(),0);
+   const ruleHelp=page.locator('[aria-label="Пояснение: DNS для правил"]');
+   await ruleHelp.scrollIntoViewIfNeeded();await ruleHelp.hover();
+   await popup.waitFor();
+   assert.match(await popup.innerText(),/последовательно.*NXDOMAIN/s);
+   assert.match(await popup.innerText(),/включая новые/);
+   assert.match(await popup.innerText(),/исключены все/);
+   const ruleBounds=await popup.boundingBox();
+   assert.ok(ruleBounds.x>=0&&ruleBounds.x+ruleBounds.width<=width+1&&ruleBounds.y>=0&&ruleBounds.y+ruleBounds.height<=845);
+   await ruleHelp.click();
+   assert.equal(await ruleHelp.evaluate(e=>e.closest('details').open),true);
+   await page.keyboard.press('Escape');
+
    running=true;
    await page.reload();if(!await page.locator('.nav-item[data-page="dns"]').isVisible())await page.locator('#menuToggle').click();await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="core"]').click();
    await page.getByText('Настройки DNS применяются службой Core.',{exact:true}).waitFor();
@@ -1975,5 +1987,10 @@ test('DNS catch-all card preserves exclusions independently of selected outbound
   routing.default_profile_id='torrent';
   await page.reload();await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="service"]').click();await open();
   assert.match(await card.innerText(),/torrent/i);assert.equal(await boxes.nth(0).isChecked(),false);assert.equal(await boxes.nth(1).isChecked(),true);
+  cfg.servers.push({name:'New',protocol:'DoH',address:'https://new.test/dns-query',enabled:true});
+  await page.locator('#dnsRefresh').click();await open();
+  assert.equal(await card.locator('input[value="New"]').isChecked(),true);
+  assert.equal(await card.locator('input[value="One"]').isChecked(),false);
+
  }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
