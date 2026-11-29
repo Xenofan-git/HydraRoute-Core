@@ -1563,7 +1563,8 @@ test('rule editor destination labels expose exact help text on hover and touch',
    await page.goto(baseURL);await page.locator('#addRuleButton').click();
    const tips=[
     ['Домены и IP','Добавлять домены без http и https, поддомены подтягиваются автоматически'],
-    ['GeoSite / GeoIP','Выберите категории из списка, предварительно загрузив нужные GeoDat файлы в разделе Hydra']
+    ['GeoSite / GeoIP','Выберите категории из списка, предварительно загрузив нужные GeoDat файлы в разделе Hydra'],
+    ['Связь доменов и IP','ИЛИ — любая группа: правило срабатывает, если совпадает домен или IP-адрес. Достаточно одного совпадения.\n\nИ — обе группы: правило срабатывает, только если одновременно совпадают домен и IP-адрес.\n\nГруппы формируются по типу условий, а не по полям ввода или источникам геобаз. GeoSite и обычные домены относятся к доменной группе, GeoIP и IP-адреса — к IP-группе. Внутри каждой группы достаточно одного совпадения.']
    ];
    for(const [label,expected] of tips){
     const trigger=page.getByRole('button',{name:'Пояснение: '+label,exact:true});

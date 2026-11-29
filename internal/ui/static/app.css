@@ -1544,3 +1544,5 @@ body{min-height:100vh}
 
 .rules-modal .rule-field-heading{display:flex;align-items:center;gap:0;min-width:0}
 .rules-modal .rule-field-heading label{margin:0}
+
+.smart-help-popup.multiline{white-space:pre-line}
