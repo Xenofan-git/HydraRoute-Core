@@ -1913,7 +1913,9 @@ test('DNS general state, unclipped help and single source of shared DNS settings
    await page.goto(baseURL);if(!await page.locator('.nav-item[data-page="dns"]').isVisible())await page.locator('#menuToggle').click();await page.locator('.nav-item[data-page="dns"]').click();
    await page.locator('.dns-core-runtime-note').waitFor();
    assert.match(await page.locator('.dns-core-runtime-note').innerText(),/выключена.*не применяются/);
-   await page.locator('.dns-core-section > summary').first().click();
+   assert.equal(await page.locator('#dnsCoreServers').count(),0);
+   await page.locator('[data-dns-tab="service"]').click();
+   await page.locator('.dns-service-section>summary').filter({hasText:/^Общий DNS/}).click();
    const help=page.locator('[aria-label="Пояснение: DNS-серверы"]');
    await help.scrollIntoViewIfNeeded();await help.hover();
    const popup=page.locator('#smartHelpPopup');await popup.waitFor();
@@ -1921,13 +1923,36 @@ test('DNS general state, unclipped help and single source of shared DNS settings
    assert.equal(bounds.parent,'BODY');assert.ok(bounds.left>=0&&bounds.right<=width+1&&bounds.top>=0&&bounds.bottom<=845,JSON.stringify(bounds));
    await page.keyboard.press('Escape');
    await page.locator('[data-dns-tab="service"]').click();
-   assert.equal(await page.locator('.dns-service-section>summary').filter({hasText:/^Общий DNS/}).count(),0);
+   assert.equal(await page.locator('.dns-service-section>summary').filter({hasText:/^Общий DNS/}).count(),1);
    await page.locator('.dns-service-section>summary').filter({hasText:'DNS для правил'}).click();
    assert.match(await page.locator('.dns-service-section').filter({hasText:'DNS для правил'}).innerText(),/категорий в индексе — 25, недоступно — 0, за пределами лимита — 0, неподдерживаемых записей — 2/);
    assert.ok(await page.locator('[data-dns-rule-id]').count()>0);
+   assert.equal(await page.locator('[data-dns-rule-id]:not(:checked)').count(),0);
    running=true;
    await page.reload();if(!await page.locator('.nav-item[data-page="dns"]').isVisible())await page.locator('#menuToggle').click();await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="core"]').click();
    await page.getByText('Настройки DNS применяются службой Core.',{exact:true}).waitFor();
   }finally{await page.close();}
  }
+});
+
+test('DNS rule checkboxes persist exclusions and default new servers to allowed',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
+ let cfg={enabled:true,listen:'127.0.0.1',port:5353,servers:[{name:'One',protocol:'DoH',address:'https://one.test/dns-query',enabled:true},{name:'Two',protocol:'DoH',address:'https://two.test/dns-query',enabled:true},{name:'Hidden',protocol:'DoH',address:'https://hidden.test/dns-query',enabled:false}],hosts:[],rule_dns_excluded:{}},saved=0;
+ try{
+  await page.route('**/v1/dns',r=>{if(r.request().method()==='PUT'){cfg=r.request().postDataJSON();saved++;}return r.fulfill({json:{config:cfg,status:{running:true},stats:{}}});});
+  await page.goto(baseURL);await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="service"]').click();
+  const open=async()=>{const s=page.locator('.dns-service-section>summary').filter({hasText:'DNS для правил'});if(!await s.evaluate(e=>e.parentElement.open))await s.click();};
+  await open();
+  const first=page.locator('[data-dns-rule-id]').first();const id=await first.getAttribute('data-dns-rule-id');
+  const boxes=page.locator('[data-dns-rule-id="'+id+'"]');
+  assert.equal(await boxes.count(),2);assert.equal(await boxes.locator('xpath=self::input[not(@checked)]').count(),0);
+  await boxes.nth(0).uncheck();await boxes.nth(1).uncheck();await page.locator('#dnsRuleSave').click();
+  await page.waitForFunction(()=>document.querySelector('#toastClose'));
+  assert.equal(saved,1);assert.deepEqual(cfg.rule_dns_excluded[id],['One','Two']);
+  await page.locator('#toastClose').click();await open();assert.equal(await boxes.nth(0).isChecked(),false);assert.equal(await boxes.nth(1).isChecked(),false);
+  cfg.servers.push({name:'New',protocol:'DoH',address:'https://new.test/dns-query',enabled:true});
+  await page.locator('#dnsRefresh').click();await open();
+  assert.equal(await page.locator('[data-dns-rule-id="'+id+'"][value="New"]').isChecked(),true);
+  assert.equal(await boxes.nth(0).isChecked(),false);
+ }finally{await page.close();}
 });

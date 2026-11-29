@@ -3,7 +3,11 @@ package dnsservice
 import (
 	mdns "github.com/miekg/dns"
 	"hydraroute.local/core/internal/compiler"
+	"net"
+	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestRuleDNSRespectsRoutingPriorityAndFallback(t *testing.T) {
@@ -194,5 +198,83 @@ func TestL7RuleDNSRemainsConservative(t *testing.T) {
 				t.Fatal(got, ok)
 			}
 		}
+	}
+}
+
+func TestRuleDNSExclusionsPersistAndNeverFallBack(t *testing.T) {
+	var oneHits, twoHits atomic.Int32
+	one := startFakeDNSUpstream(t, "192.0.2.10", &oneHits)
+	two := startFakeDNSUpstream(t, "192.0.2.20", &twoHits)
+	path := t.TempDir() + "/dns.json"
+	m := New(path)
+	c := m.Config()
+	c.Enabled = true
+	c.AutoProvider = false
+	c.Port = freeDNSPort(t)
+	c.Servers = []Server{{Name: "one", Protocol: "Do53", Address: one, Enabled: true}, {Name: "two", Protocol: "Do53", Address: two, Enabled: true}}
+	c.DefaultProvider = "one"
+	c.RuleDNSExcluded = map[string][]string{"r": {"one"}}
+	if e := m.Save(c); e != nil {
+		t.Fatal(e)
+	}
+	m = New(path)
+	m.SetRoutingRules([]compiler.RoutingRule{{ID: "r", Enabled: true, MatchType: "domain", Values: []string{"domain:example.test"}}})
+	if e := m.Start(); e != nil {
+		t.Fatal(e)
+	}
+	defer m.Stop()
+	ask := func(host string, rcode int, ip string) {
+		t.Helper()
+		q := new(mdns.Msg)
+		q.SetQuestion(mdns.Fqdn(host), mdns.TypeA)
+		resp, _, e := (&mdns.Client{Timeout: 3 * time.Second}).Exchange(q, net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)))
+		if e != nil || resp.Rcode != rcode {
+			t.Fatal(resp, e)
+		}
+		if ip != "" {
+			if len(resp.Answer) != 1 || resp.Answer[0].(*mdns.A).A.String() != ip {
+				t.Fatal(resp)
+			}
+		}
+	}
+	ask("example.test", mdns.RcodeSuccess, "192.0.2.20")
+	ask("other.test", mdns.RcodeSuccess, "192.0.2.10")
+	c = m.Config()
+	c.Servers[1].Enabled = false
+	if e := m.Save(c); e != nil {
+		t.Fatal(e)
+	}
+	ask("example.test", mdns.RcodeServerFailure, "")
+	c = m.Config()
+	c.Servers[1].Enabled = true
+	c.RuleDNSExcluded = map[string][]string{"r": {"one", "two"}}
+	if e := m.Save(c); e != nil {
+		t.Fatal(e)
+	}
+	ask("example.test", mdns.RcodeServerFailure, "")
+	if oneHits.Load() != 1 || twoHits.Load() != 1 {
+		t.Fatal(oneHits.Load(), twoHits.Load())
+	}
+	c = m.Config()
+	c.Servers = append(c.Servers, Server{Name: "new", Protocol: "Do53", Address: two, Enabled: true})
+	if e := m.Save(c); e != nil {
+		t.Fatal(e)
+	}
+	ask("example.test", mdns.RcodeSuccess, "192.0.2.20")
+	if oneHits.Load() != 1 || twoHits.Load() != 2 {
+		t.Fatal("new upstream or exclusion failed")
+	}
+}
+func TestRuleDNSLegacyMigration(t *testing.T) {
+	m := New(t.TempDir() + "/dns.json")
+	c := m.Config()
+	c.Servers = []Server{{Name: "one", Protocol: "Do53", Address: "127.0.0.1:53", Enabled: true}, {Name: "two", Protocol: "Do53", Address: "127.0.0.1:54", Enabled: false}}
+	c.RuleDNS = map[string][]string{"r": {"one"}, "inherit": {}}
+	if e := m.Save(c); e != nil {
+		t.Fatal(e)
+	}
+	c = m.Config()
+	if len(c.RuleDNS) != 0 || len(c.RuleDNSExcluded["r"]) != 1 || c.RuleDNSExcluded["r"][0] != "two" || len(c.RuleDNSExcluded["inherit"]) != 0 {
+		t.Fatal(c.RuleDNS, c.RuleDNSExcluded)
 	}
 }

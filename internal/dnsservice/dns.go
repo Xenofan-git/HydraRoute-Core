@@ -52,6 +52,7 @@ type DomainGroup struct {
 type Config struct {
 	DomainGroups         []DomainGroup       `json:"domain_groups,omitempty"`
 	RuleDNS              map[string][]string `json:"rule_dns,omitempty"`
+	RuleDNSExcluded      map[string][]string `json:"rule_dns_excluded,omitempty"`
 	StatisticsEnabled    bool                `json:"statistics_enabled"`
 	StatisticsLogEnabled bool                `json:"statistics_log_enabled"`
 	StatisticsLimit      int                 `json:"statistics_limit"`
@@ -136,6 +137,7 @@ func (m *Manager) Load() error {
 	if c.Port == 0 {
 		c.Port = 5353
 	}
+	migrateRuleDNS(&c)
 	m.mu.Lock()
 	m.cfg = c
 	m.statistics.configure(c)
@@ -147,6 +149,56 @@ func (m *Manager) Load() error {
 	}
 	m.mu.Unlock()
 	return nil
+}
+
+// Old nonempty allowlists are converted to exclusions against the saved
+// server catalog. New servers inherit the default allowed state.
+func migrateRuleDNS(c *Config) {
+	if len(c.RuleDNS) == 0 {
+		return
+	}
+	if c.RuleDNSExcluded == nil {
+		c.RuleDNSExcluded = map[string][]string{}
+	}
+	for id, names := range c.RuleDNS {
+		if _, exists := c.RuleDNSExcluded[id]; exists || len(names) == 0 {
+			continue
+		}
+		allowed := map[string]bool{}
+		for _, n := range names {
+			allowed[n] = true
+		}
+		for _, server := range c.Servers {
+			if !allowed[server.Name] {
+				c.RuleDNSExcluded[id] = append(c.RuleDNSExcluded[id], server.Name)
+			}
+		}
+	}
+	c.RuleDNS = nil
+}
+func excludedRuleCandidates(c Config, id string) ([]Server, bool) {
+	names := c.RuleDNSExcluded[id]
+	if len(names) == 0 {
+		return nil, false
+	}
+	excluded := map[string]bool{}
+	for _, n := range names {
+		excluded[n] = true
+	}
+	var result []Server
+	for _, server := range c.Servers {
+		if server.Enabled && !excluded[server.Name] {
+			result = append(result, server)
+		}
+	}
+	for i, s := range result {
+		if s.Name == c.DefaultProvider && i > 0 {
+			copy(result[1:i+1], result[:i])
+			result[0] = s
+			break
+		}
+	}
+	return result, true
 }
 func (m *Manager) Config() Config { m.mu.RLock(); defer m.mu.RUnlock(); return m.cfg }
 func (m *Manager) Save(c Config) error {
@@ -214,6 +266,21 @@ func (m *Manager) Save(c Config) error {
 			}
 		}
 	}
+	for _, names := range c.RuleDNSExcluded {
+		for _, name := range names {
+			found := false
+			for _, server := range c.Servers {
+				if server.Name == name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("unknown excluded rule DNS server %q", name)
+			}
+		}
+	}
+	migrateRuleDNS(&c)
 	b, e := json.MarshalIndent(c, "", "  ")
 	if e != nil {
 		return e
@@ -758,6 +825,9 @@ func (m *Manager) ruleUpstreams(req *mdns.Msg, c Config) ([]Server, bool) {
 				return nil, false
 			}
 			continue
+		}
+		if candidates, restricted := excludedRuleCandidates(c, rule.ID); restricted {
+			return candidates, true
 		}
 		names, exists := c.RuleDNS[rule.ID]
 		if !exists || len(names) == 0 {
