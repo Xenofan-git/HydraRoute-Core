@@ -869,6 +869,7 @@ test('fixed catch-all row edits only the shared default and survives reordering'
   assert.equal(await fallback.locator('button:not(#routingDefaultTrigger):not(.rules-default-option), [draggable=true], [role=switch]').count(),0);
   assert.equal(await page.locator('.rules-table tr').last().getAttribute('id'),'routingDefaultRow');
   assert.equal(await page.locator('.rule-card[data-rule]').count(),2);
+  assert.equal(await page.locator('.rules-table-count').innerText(),'3');
   const trigger=page.locator('#routingDefaultTrigger'),menu=page.locator('#routingDefaultMenu');
   await trigger.click();
   await menu.waitFor();
