@@ -1317,3 +1317,27 @@ test('GeoData local file upload shows actual transmission progress separately fr
   assert.equal(await progress.isVisible(),false);
  }finally{await page.close();}
 });
+
+test('GeoData version details expose exact verified hashes without implying a release version', async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}});page.setDefaultTimeout(5000);
+ try{
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,extra_install_ready:true,assets:[{name:'geoip.dat',available:true,size:1024,tags:1,sha256:'a'.repeat(64),modified_at:'2026-11-29T10:00:00Z'}],extra_assets:[{name:'example.dat',source:'Example',kind:'geosite',available:true,sha256:'b'.repeat(64),modified_at:'2026-11-28T10:00:00Z'},{name:'bad.dat',source:'Invalid',kind:'geoip',available:false,sha256:'invalid'}]}}));
+  await page.goto(baseURL);
+  await page.getByText('API подключён',{exact:true}).waitFor();
+  await page.locator('#menuToggle').click();
+  await page.locator('.nav-item[data-page="hydra"]').click();
+  const summary=page.locator('[data-hydra-section="geo"] > summary');
+  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  await page.getByText('Активные файлы',{exact:true}).waitFor();
+  const details=page.locator('#geoSources .geo-version-details');
+  assert.equal(await details.count(),3);
+  assert.equal(await details.first().locator('code').isVisible(),false);
+  for(let i=0;i<3;i++)await details.nth(i).locator('summary').click();
+  assert.equal(await details.nth(0).locator('code').innerText(),'a'.repeat(64));
+  assert.equal(await details.nth(1).locator('code').innerText(),'b'.repeat(64));
+  assert.match(await details.nth(0).innerText(),/Изменён:/);
+  assert.match(await details.nth(2).innerText(),/SHA-256: не указан/);
+  assert.equal(await details.nth(2).locator('code').count(),0);
+  assert.equal(await details.nth(0).locator('code').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+ }finally{await page.close();}
+});
