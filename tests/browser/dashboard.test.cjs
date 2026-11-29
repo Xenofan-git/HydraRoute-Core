@@ -1758,3 +1758,18 @@ test('DNS blocking original layout controls, dialogs and domain policy check',as
   await page.locator('#dnsBlockEnabled').uncheck();await page.getByText('● Выключено',{exact:true}).waitFor();await page.getByText('HaGeZi Pro updated',{exact:true}).waitFor();
  }finally{await page.close();}
 });
+
+test('Smart Health Monitor hides legacy SmartDNS component but keeps DNS',async()=>{
+ const page=await browser.newPage();
+ try{
+  await page.route('**/v1/health/smart',r=>r.fulfill({json:{local:{checks:[{name:'dns',state:'healthy'},{name:'smartdns',state:'disabled'},{name:'geodata',state:'healthy'}]}}}));
+  await page.goto(baseURL);
+  await page.locator('.nav-item[data-page="network"]').click();
+  await page.locator('[data-network-tab="smart-health"]').click();
+  const cards=page.locator('.smart-health-component');
+  await cards.filter({hasText:'GeoData'}).waitFor();
+  assert.equal(await cards.count(),2);
+  assert.equal(await cards.filter({hasText:'SmartDNS'}).count(),0);
+  assert.equal(await cards.filter({hasText:'DNS'}).count(),1);
+ }finally{await page.close();}
+});
