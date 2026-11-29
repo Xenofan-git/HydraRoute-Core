@@ -1548,10 +1548,24 @@ body{min-height:100vh}
 
 .smart-help-popup.multiline{white-space:pre-line}
 
-.dns-probe-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}.dns-probe-toolbar input{flex:1 1 180px;min-width:0}.dns-probe-toolbar select{flex:1 1 190px;min-width:0}.dns-probe-table-wrap{overflow:auto;margin-top:12px}.dns-probe-table{width:100%;min-width:670px}.dns-probe-table th,.dns-probe-table td{padding:8px;vertical-align:middle;text-align:left}.dns-probe-table td{overflow-wrap:anywhere}.dns-probe-ok{color:var(--green,#38b87b)}.dns-probe-error{color:var(--red,#f87171)}#dnsProbeProgress progress{width:100%;height:9px;accent-color:var(--accent);margin-top:8px} .dns-probe-table th button{white-space:nowrap}
+/* DNS test controls share one height and the panel theme. */
+.dns-probe-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.1fr) auto;align-items:center;gap:8px;margin:12px 0}
+.dns-probe-toolbar>input,.dns-probe-route>select,.dns-probe-toolbar>button{box-sizing:border-box;width:100%;min-width:0;height:38px;min-height:38px;margin:0;padding:0 12px;border-radius:8px;font:inherit;font-size:12px;line-height:1.4}
+.dns-probe-toolbar>input,.dns-probe-route>select{appearance:none;-webkit-appearance:none;-moz-appearance:none;background:var(--surface2);color:var(--text);border:1px solid var(--line);box-shadow:none}
+.dns-probe-toolbar>input::placeholder{color:var(--muted);opacity:1}
+.dns-probe-route{display:flex;align-items:center;min-width:0;gap:5px}
+.dns-probe-route>select{flex:1;cursor:pointer;padding-right:30px;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239b76dc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
+.dns-probe-route>select option{background:var(--surface2);color:var(--text)}
+.dns-probe-toolbar>input:focus,.dns-probe-route>select:focus{outline:none;border-color:var(--accent)}
+.dns-probe-toolbar>button{white-space:nowrap}
+@media(max-width:760px){.dns-probe-toolbar{grid-template-columns:minmax(0,1fr) auto}}
+.dns-probe-table-wrap{overflow:auto;margin-top:12px}.dns-probe-table{width:100%;min-width:670px}.dns-probe-table th,.dns-probe-table td{padding:8px;vertical-align:middle;text-align:left}.dns-probe-table td{overflow-wrap:anywhere}.dns-probe-ok{color:var(--green,#38b87b)}.dns-probe-error{color:var(--red,#f87171)}#dnsProbeProgress progress{width:100%;height:9px;accent-color:var(--accent);margin-top:8px} .dns-probe-table th button{white-space:nowrap}
 
 /* DNS probe headers and successful measurements use transport colors; failures remain red. */
 .dns-probe-table [data-dns-probe-sort="DOH"],.dns-probe-ok[data-protocol="DOH"]{color:var(--dns-doh)}
 .dns-probe-table [data-dns-probe-sort="DOT"],.dns-probe-ok[data-protocol="DOT"]{color:var(--dns-dot)}
 .dns-probe-table [data-dns-probe-sort="DO53"],.dns-probe-ok[data-protocol="DO53"]{color:var(--dns-do53)}
 .dns-probe-error{color:var(--bad)}
+
+.dns-workspace .dns-probe-toolbar>.network-add{margin:0}
+.dns-probe-toolbar>.button.primary:hover{transform:none}

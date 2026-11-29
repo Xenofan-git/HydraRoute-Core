@@ -1624,3 +1624,31 @@ test('DNS test tab filters catalog and probes selected profile without changing 
   await page.locator('#dnsProbeSearch').fill('Fixture Custom');await page.getByText('Fixture Custom',{exact:true}).waitFor();
  }finally{await page.close();}
 });
+
+test('DNS test toolbar uses panel theme, aligned controls and hardware-neutral route help',async()=>{
+ for(const width of [1280,390]){
+  const page=await browser.newPage({viewport:{width,height:844}});page.setDefaultTimeout(7000);
+  try{
+   await page.route('**/dns-catalog.json',r=>r.fulfill({json:{providers:[]}}));
+   await page.goto(baseURL);
+   if(width<600)await page.locator('#menuToggle').click();
+   await page.locator('.nav-item[data-page="dns"]').click();
+   await page.locator('[data-dns-tab="dnstest"]').click();
+   for(const theme of ['dark','light']){
+    await page.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+    const sizes=await page.locator('#dnsProbeSearch,#dnsProbeAdd,#dnsProbeRoute,#dnsProbeStart').evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return {h:r.height,y:r.top,right:r.right,left:r.left};}));
+    assert.ok(sizes.every(x=>x.h===38),JSON.stringify(sizes));
+    assert.equal(sizes[0].y,sizes[1].y);assert.equal(sizes[2].y,sizes[3].y);
+    if(width>760)assert.equal(sizes[0].y,sizes[2].y);
+    for(const id of ['dnsProbeSearch','dnsProbeRoute']){
+     const themed=await page.locator('#'+id).evaluate(el=>{const sample=document.createElement('span');sample.style.backgroundColor='var(--surface2)';el.parentElement.append(sample);const equal=getComputedStyle(sample).backgroundColor===getComputedStyle(el).backgroundColor;sample.remove();return equal;});
+     assert.ok(themed,id);
+    }
+   }
+   await page.locator('.dns-probe-route .smart-help-trigger').hover();
+   const popup=page.locator('#smartHelpPopup');await popup.waitFor();
+   assert.match(await popup.innerText(),/устройства, на котором установлен HydraRoute Core/);
+   assert.doesNotMatch(await popup.innerText(),/nanopi/i);
+  }finally{await page.close();}
+ }
+});
