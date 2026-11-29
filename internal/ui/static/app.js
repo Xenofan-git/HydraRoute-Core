@@ -795,13 +795,44 @@ function dnsProbeErrorLabel(r){
  if(/invalid DNS|unsupported DNS|requires HTTPS/i.test(detail))return 'Ошибка адреса';
  return detail?'Ошибка запроса':'Нет ответа';
 }
+function dnsProbeErrorHelp(label){
+ const explanations={
+  'Имя не разрешено':'Не удалось определить IP-адрес DNS-сервера по его имени.',
+  'Нет ответа':'Истекло время ожидания DNS-проверки (до 3 секунд). Возможны недоступность сервера, проблемы соединения или слишком медленный ответ.',
+  'Ошибка TLS':'Не удалось установить или проверить защищённое соединение с DNS-сервером.',
+  'Ошибка подключения':'Не удалось выполнить запрос через выбранное подключение.',
+  'Отказ соединения':'Удалённая сторона отклонила попытку соединения.',
+  'Нет маршрута':'До сервера нет доступного сетевого маршрута.',
+  'Обрыв соединения':'Соединение прервалось во время запроса.',
+  'Ошибка ответа':'Получен некорректный DNS-ответ.',
+  'Ошибка адреса':'Указан некорректный адрес или неподдерживаемый протокол DNS.',
+  'Тест занят':'Достигнут предел одновременно выполняемых проверок. Повторите тест позже.',
+  'Ошибка запроса':'Не удалось завершить DNS-проверку.',
+  'HTTP 400':'HTTP-сервер не принял формат запроса.',
+  'HTTP 401':'HTTP-сервер требует авторизацию.',
+  'HTTP 403':'HTTP-сервер отказал в доступе.',
+  'HTTP 404':'Указанный DoH-адрес не найден на HTTP-сервере.',
+  'HTTP 405':'HTTP-сервер не поддерживает использованный метод запроса.',
+  'HTTP 429':'HTTP-сервер ограничил частоту запросов.',
+  'HTTP 500':'Внутренняя ошибка HTTP-сервера.',
+  'HTTP 502':'Промежуточный шлюз получил некорректный ответ.',
+  'HTTP 503':'HTTP-служба временно недоступна.',
+  'HTTP 504':'Шлюз не дождался ответа вышестоящего сервера.',
+  'HTTP 505':'Сервер или промежуточный узел не поддерживает использованную версию HTTP.',
+  'DNS SERVFAIL':'DNS-сервер не смог обработать запрос.',
+  'DNS REFUSED':'DNS-сервер отказался обработать запрос.',
+  'DNS FORMERR':'DNS-сервер сообщил об ошибке формата запроса.',
+  'DNS NOTIMP':'DNS-сервер не поддерживает запрошенную операцию.'
+ };
+ return explanations[label]||(label.startsWith('HTTP ')?'Получен HTTP-статус, не подтверждающий успешный DNS-ответ.':label.startsWith('DNS ')?'DNS-сервер ответил кодом ошибки.':'Не удалось завершить проверку.');
+}
 function dnsProbeCell(row,p){
  if(!row.types[p])return '—';
  const r=dnsProbeResult(row,p);
  if(!r)return '<span class="muted" title="'+esc(row.types[p])+'">Не проверен</span>';
  const label=r.ok?Math.max(1,r.latency_ms)+' мс':dnsProbeErrorLabel(r);
  const detail=[row.types[p],r.transport,r.http_version,r.rcode,r.error].filter(Boolean).join(' · ');
- if(!r.ok)return '<button type="button" class="dns-probe-result dns-probe-error" data-protocol="'+esc(p)+'" data-smart-help="'+esc(detail||label)+'" aria-label="'+esc(label+' — подробности')+'">'+esc(label)+'</button>';
+ if(!r.ok)return '<button type="button" class="dns-probe-result dns-probe-error" data-protocol="'+esc(p)+'" data-smart-help="'+esc(dnsProbeErrorHelp(label)+(detail?'\n\nТехническая информация: '+detail:''))+'" aria-label="'+esc(label+' — подробности')+'">'+esc(label)+'</button>';
  return '<span class="dns-probe-result dns-probe-ok" data-protocol="'+esc(p)+'" title="'+esc(detail||label)+'">'+esc(label)+'</span>'+(p==='DO53'&&r.transport?'<small class="muted"> '+esc(r.transport)+'</small>':'');
 }
 function dnsProbePanel(){

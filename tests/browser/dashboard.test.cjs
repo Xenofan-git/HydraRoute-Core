@@ -1664,7 +1664,7 @@ test('DNS test toolbar uses panel theme, aligned controls and hardware-neutral r
 });
 
 test('DNS test errors stay compact and reveal complete diagnostics on hover',async()=>{
- const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(7000);
+ const page=await browser.newPage({viewport:{width:1280,height:844},hasTouch:true});page.setDefaultTimeout(7000);
  const details={DO53:'read udp 192.0.2.1:45555->192.0.2.53:53: i/o timeout',DOT:'dial tcp: lookup dns.example.test on 192.0.2.1:53: no such host',DOH:'HTTP 505'};
  try{
   await page.route('**/dns-catalog.json',r=>r.fulfill({json:{providers:[{name:'Fixture Error DNS',types:{DO53:'192.0.2.53:53',DOT:'tls://dns.example.test:853',DOH:'https://dns.example.test/dns-query'}}]}}));
@@ -1675,10 +1675,26 @@ test('DNS test errors stay compact and reveal complete diagnostics on hover',asy
   assert.deepEqual(await page.locator('#dnsProbeRows .dns-probe-error').allTextContents(),['Нет ответа','Имя не разрешено','HTTP 505']);
   for(const p of Object.keys(details)){
    const el=page.locator('.dns-probe-error[data-protocol="'+p+'"]');await el.hover();
-   assert.ok((await page.locator('#smartHelpPopup').innerText()).includes(details[p]));
+   const popup=page.locator('#smartHelpPopup');
+   const help=await popup.innerText();
+   const expected={DO53:'Истекло время ожидания DNS-проверки',DOT:'Не удалось определить IP-адрес DNS-сервера',DOH:'не поддерживает использованную версию HTTP'};
+   assert.ok(help.includes(expected[p]),help);
+   assert.ok(help.includes('Техническая информация:'),help);
+   assert.ok(help.includes(details[p]),help);
+   assert.equal(await el.locator('svg,.smart-help-trigger').count(),0);
+   await el.click();
+   assert.ok(await popup.isVisible());
    await page.keyboard.press('Escape');
   }
   const widths=await page.locator('.dns-probe-table-wrap').evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}));
   assert.ok(widths.scroll<=widths.client+1,JSON.stringify(widths));
+  await page.setViewportSize({width:390,height:844});
+  const error=page.locator('.dns-probe-error[data-protocol="DO53"]');
+  await error.scrollIntoViewIfNeeded();await error.tap();
+  const mobilePopup=page.locator('#smartHelpPopup');
+  assert.ok(await mobilePopup.isVisible());
+  assert.match(await mobilePopup.innerText(),/Истекло время ожидания DNS-проверки/);
+  assert.ok(await mobilePopup.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;}));
+
  }finally{await page.close();}
 });
