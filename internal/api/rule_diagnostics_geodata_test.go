@@ -95,3 +95,30 @@ func TestDiagnosticExternalGeoExpansions(t *testing.T) {
 		t.Fatal("invalid file read")
 	}
 }
+
+func TestDiagnosticGeoTwentyFiveCategories(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XRAY_LOCATION_ASSET", dir)
+	field := func(n protowire.Number, b []byte) []byte {
+		return protowire.AppendBytes(protowire.AppendTag(nil, n, protowire.BytesType), b)
+	}
+	var data []byte
+	var vals []string
+	for i := 0; i < 25; i++ {
+		tag := fmt.Sprintf("tag%d", i)
+		item := append(protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 2), field(2, []byte(fmt.Sprintf("host%d.example", i)))...)
+		data = append(data, field(1, append(field(1, []byte(tag)), field(2, item)...))...)
+		vals = append(vals, "geosite:"+tag)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "geosite.dat"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := NewWithStateDir(apiSupervisor(t), filepath.Join(t.TempDir(), "state"))
+	defer h.closeWatchlist()
+	cfg := compiler.RoutingConfig{Enabled: true, Rules: []compiler.RoutingRule{{ID: "a", Enabled: true, MatchType: "domain", Values: append(vals, "geosite:missing"), Action: "direct"}}}
+	expanded, reasons := h.diagnosticGeoExpansionsDetailed(cfg)
+	report := compiler.AnalyzeRoutingRulesWithGeo(cfg, expanded)
+	if report.GeoExpanded != 25 || len(report.GeoUnresolved) != 1 || reasons["geosite:missing"] != "missing_or_empty" {
+		t.Fatal(report, reasons)
+	}
+}

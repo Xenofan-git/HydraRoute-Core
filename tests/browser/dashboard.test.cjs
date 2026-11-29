@@ -130,7 +130,7 @@ before(async () => {
             findings.push({earlier_id:a.id,later_id:b.id,earlier_position:i+1,later_position:j+1,kind:'shadowed',different_target:a.action!==b.action,covered_branches:1,total_branches:1});
         }
         const hasGeo=rows.some(r=>r.id==='diag-geo');
-        return json(res,200,{state:draft.enabled?'checked':'disabled',checked_rules:rows.length,findings,geo_expanded:hasGeo?1:0,geo_unresolved:hasGeo?['geoip:missing']:[]});
+        return json(res,200,{state:draft.enabled?'checked':'disabled',checked_rules:rows.length,findings,geo_expanded:hasGeo?1:0,geo_unresolved:hasGeo?['geoip:missing']:[],geo_reasons:hasGeo?{'geoip:missing':'missing_or_empty'}:{}});
       }
       if (url.pathname === '/v1/routing' && req.method === 'PUT') {
         savedRouting = await readBody(req);
@@ -1004,8 +1004,9 @@ test('rule diagnostics discloses expanded and unresolved geodata', async () => {
   await page.locator('#ruleDiagnosticsButton').click();
   const dialog=page.locator('#ruleDiagnosticsDialog');
   await dialog.getByText('Проверка неполная',{exact:true}).waitFor();
-  await dialog.getByText('Раскрыто геокатегорий: 1').waitFor();
-  await dialog.getByText('Не проверены по содержимому: geoip:missing').waitFor();
+  await dialog.getByText('Раскрыто геокатегорий: 1 из 2',{exact:true}).waitFor();
+  await dialog.getByText('Не проверены по содержимому: 1',{exact:true}).click();
+  await dialog.getByText('geoip:missing — Категория отсутствует или пуста',{exact:true}).waitFor();
   assert.equal(await page.locator('.rule-diag-marker').count(),0);
   assert.equal(savedRouting,previousSave);
  } finally {

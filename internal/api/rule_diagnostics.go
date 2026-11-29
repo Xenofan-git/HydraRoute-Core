@@ -21,5 +21,13 @@ func (s *Server) routingDiagnostics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid routing draft")
 		return
 	}
-	writeJSON(w, http.StatusOK, compiler.AnalyzeRoutingRulesWithGeo(cfg, s.diagnosticGeoExpansions(cfg)))
+	expansions, reasons := s.diagnosticGeoExpansionsDetailed(cfg)
+	report := compiler.AnalyzeRoutingRulesWithGeo(cfg, expansions)
+	for _, v := range report.GeoUnresolved {
+		if _, ok := reasons[v]; !ok {
+			reasons[v] = "analysis_rejected"
+		}
+	}
+	report.GeoReasons = reasons
+	writeJSON(w, http.StatusOK, report)
 }

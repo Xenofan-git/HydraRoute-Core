@@ -11,23 +11,27 @@ import (
 // RuleDiagnostic describes a structural relation between ordered logical rules.
 // It does not claim that a particular live connection will match.
 type RuleDiagnostic struct {
-	EarlierID       string `json:"earlier_id"`
-	LaterID         string `json:"later_id"`
-	EarlierPosition int    `json:"earlier_position"`
-	LaterPosition   int    `json:"later_position"`
-	Kind            string `json:"kind"`
-	DifferentTarget bool   `json:"different_target"`
-	CoveredBranches int    `json:"covered_branches"`
-	TotalBranches   int    `json:"total_branches"`
+	EarlierID       string   `json:"earlier_id"`
+	LaterID         string   `json:"later_id"`
+	EarlierPosition int      `json:"earlier_position"`
+	LaterPosition   int      `json:"later_position"`
+	Kind            string   `json:"kind"`
+	DifferentTarget bool     `json:"different_target"`
+	CoveredBranches int      `json:"covered_branches"`
+	TotalBranches   int      `json:"total_branches"`
+	CoveredDomains  int      `json:"covered_domains,omitempty"`
+	TotalDomains    int      `json:"total_domains,omitempty"`
+	Examples        []string `json:"examples,omitempty"`
 }
 type RuleDiagnostics struct {
-	State         string           `json:"state"`
-	CheckedRules  int              `json:"checked_rules"`
-	InvalidRules  []string         `json:"invalid_rules,omitempty"`
-	Findings      []RuleDiagnostic `json:"findings"`
-	Truncated     bool             `json:"truncated"`
-	GeoExpanded   int              `json:"geo_expanded"`
-	GeoUnresolved []string         `json:"geo_unresolved,omitempty"`
+	State         string            `json:"state"`
+	CheckedRules  int               `json:"checked_rules"`
+	InvalidRules  []string          `json:"invalid_rules,omitempty"`
+	Findings      []RuleDiagnostic  `json:"findings"`
+	Truncated     bool              `json:"truncated"`
+	GeoExpanded   int               `json:"geo_expanded"`
+	GeoUnresolved []string          `json:"geo_unresolved,omitempty"`
+	GeoReasons    map[string]string `json:"geo_reasons,omitempty"`
 }
 type diagnosticBranch struct {
 	lists    map[string]map[string]bool
@@ -191,6 +195,35 @@ func branchCovers(a, b diagnosticBranch, budget *int) bool {
 	return true
 }
 
+func partialDomainCoverage(a, b diagnosticBranch, budget *int) (int, int, []string) {
+	if a.network != "" || b.network != "" || len(a.ports) != 0 || len(b.ports) != 0 || len(a.lists) != 1 || len(b.lists) != 1 {
+		return 0, 0, nil
+	}
+	early, late := a.lists["domain"], b.lists["domain"]
+	if len(early) == 0 || len(late) < 2 {
+		return 0, 0, nil
+	}
+	count := 0
+	examples := []string{}
+	for v := range late {
+		*budget--
+		if *budget < 0 {
+			return 0, 0, nil
+		}
+		if !strings.HasPrefix(v, "domain:") && !strings.HasPrefix(v, "full:") {
+			continue
+		}
+		if domainCoverage(early, v) {
+			count++
+			if len(examples) < 8 {
+				examples = append(examples, v)
+			}
+		}
+	}
+	sort.Strings(examples)
+	return count, len(late), examples
+}
+
 // AnalyzeRoutingRules checks only the common SOCKS5 table. It reports exact
 // or provable condition containment, not arbitrary regex/GeoData intersection.
 // A bounded work budget prevents expensive configurations from blocking the UI.
@@ -292,6 +325,16 @@ func AnalyzeRoutingRulesWithGeo(cfg RoutingConfig, expansions map[string][]strin
 				}
 			}
 			if covered == 0 {
+				if len(a.branches) == 1 && len(b.branches) == 1 {
+					n, total, examples := partialDomainCoverage(a.branches[0], b.branches[0], &budget)
+					if budget < 0 || len(report.Findings) >= 256 {
+						report.Truncated = true
+						return report
+					}
+					if n > 0 {
+						report.Findings = append(report.Findings, RuleDiagnostic{EarlierID: a.rule.ID, LaterID: b.rule.ID, EarlierPosition: a.pos, LaterPosition: b.pos, Kind: "partial_domains", DifferentTarget: a.rule.Action != b.rule.Action || a.rule.ProfileID != b.rule.ProfileID, CoveredDomains: n, TotalDomains: total, Examples: examples})
+					}
+				}
 				continue
 			}
 			kind := "partial_branch"

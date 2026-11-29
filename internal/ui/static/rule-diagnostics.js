@@ -31,7 +31,7 @@ function summary(){
  if(report?.state==='invalid')return 'Есть некорректные условия';
  const n=currentFindings().length;
  if(!report)return 'Не проверено';
- return n?'Перекрытия: '+n:(report.truncated||report.geo_unresolved?.length)?'Проверка неполная':'Перекрытий не выявлено';
+ const incomplete=report.truncated||report.geo_unresolved?.length;return n?'Перекрытия: '+n+(incomplete?' · Проверка неполная':''):incomplete?'Проверка неполная':'Перекрытий не выявлено';
 }
 function renderDialog(){
  if(!dialog?.isConnected)return;
@@ -40,23 +40,29 @@ function renderDialog(){
  body.append(node('p','rule-diag-status',summary()));
  if(error)body.append(node('p','rule-diag-warning',error));
  if(report){
-  body.append(node('p','muted-note','Проверено активных правил: '+Number(report.checked_rules||0)));
+  body.append(node('p','muted-note','Проверено активных условных правил: '+Number(report.checked_rules||0)));
   if(report.truncated)body.append(node('p','rule-diag-warning','Достигнут лимит анализа. Результат неполный.'));
-  if(report.geo_expanded)body.append(node('p','muted-note','Раскрыто геокатегорий: '+Number(report.geo_expanded)));
-  if(report.geo_unresolved?.length)body.append(node('p','rule-diag-warning','Не проверены по содержимому: '+report.geo_unresolved.join(', ')));
+  body.append(node('p','muted-note','Раскрыто геокатегорий: '+Number(report.geo_expanded||0)+' из '+(Number(report.geo_expanded||0)+(report.geo_unresolved||[]).length)));
+  if(report.geo_unresolved?.length){
+   const labels={busy:'Диагностика занята — повторите проверку',budget:'Лимит анализа',asset_unavailable:'Файл недоступен или не прошёл проверку',missing_or_empty:'Категория отсутствует или пуста',unsupported:'Неподдерживаемое условие',category_invalid:'Ошибка чтения категории',analysis_rejected:'Условие или лимит компилятора',not_processed:'Не обработано'};
+   const details=node('details','rule-diag-finding'),head=node('summary','rule-diag-warning','Не проверены по содержимому: '+report.geo_unresolved.length);details.append(head);
+   for(const v of report.geo_unresolved)details.append(node('div','rule-diag-pair',v+' — '+(labels[report.geo_reasons?.[v]]||'Причина не определена')));
+   body.append(details);
+  }
   for(const v of report.invalid_rules||[])body.append(node('p','rule-diag-warning','Некорректное правило: '+v));
   for(const f of currentFindings()){
    const card=node('article','rule-diag-finding');
    card.dataset.later=String(f.later_position);
-   card.append(node('strong',f.different_target?'rule-diag-warning':'',f.kind==='shadowed'?'Полное перекрытие':'Перекрытие ветви ИЛИ'));
+   card.append(node('strong',f.different_target?'rule-diag-warning':'',f.kind==='shadowed'?'Полное перекрытие':f.kind==='partial_domains'?'Частичное перекрытие доменов':'Перекрытие ветви ИЛИ'));
    card.append(node('div','rule-diag-pair',ruleName(f.earlier_position)+' → '+targetName(f.earlier_position)));
    card.append(node('div','rule-diag-pair',ruleName(f.later_position)+' → '+targetName(f.later_position)));
-   card.append(node('p','muted-note',f.kind==='shadowed'?'Условия позднего правила целиком охвачены более ранним.':'Более раннее правило охватывает '+f.covered_branches+' из '+f.total_branches+' ветвей.'));
+   card.append(node('p','muted-note',f.kind==='shadowed'?'Условия позднего правила целиком охвачены более ранним.':f.kind==='partial_domains'?'Более раннее правило охватывает '+f.covered_domains+' из '+f.total_domains+' доменных условий позднего правила.':'Более раннее правило охватывает '+f.covered_branches+' из '+f.total_branches+' ветвей.'));
+   if(f.examples?.length)card.append(node('p','muted-note','Примеры: '+f.examples.join(', ')));
    card.append(node('p',f.different_target?'rule-diag-warning':'muted-note',f.different_target?'Разные исходящие: проверьте порядок правил.':'Одинаковое исходящее: возможное избыточное правило.'));
    body.append(card);
   }
  }
- body.append(node('p','muted-note','Статическая проверка текущего черновика. Использует доступные локальные GeoSite/GeoIP и пользовательские доменные списки ext:; неподдерживаемые или слишком большие категории проверяются только на точное совпадение названия. Не вычисляет произвольные пересечения регулярных выражений или объединение нескольких ранних правил. Не подтверждает реальную передачу трафика и не изменяет настройки.'));
+ body.append(node('p','muted-note','Статическая проверка текущего черновика. Последнее правило по умолчанию не проверяется на перекрытия: оно намеренно обрабатывает всё остальное. Использует доступные локальные GeoSite/GeoIP и пользовательские доменные списки ext:; неподдерживаемые или слишком большие категории проверяются только на точное совпадение названия. Не вычисляет произвольные пересечения регулярных выражений или объединение нескольких ранних правил. Не подтверждает реальную передачу трафика и не изменяет настройки.'));
 }
 function openDialog(pos){
  if(dialog?.isConnected)dialog.remove();

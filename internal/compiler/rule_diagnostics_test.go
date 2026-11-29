@@ -143,3 +143,19 @@ func TestRuleDiagnosticsGeoIPAndMixed(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestRuleDiagnosticsPartialDomainCoverage(t *testing.T) {
+	a := diagnosticDomain("a", "domain:example.test", "direct")
+	b := diagnosticDomain("b", "geosite:list", "block")
+	cfg := diagnosticConfig(a, b)
+	exp := map[string][]string{"geosite:list": {"full:a.example.test", "domain:b.example.test", "domain:other.test"}}
+	r := AnalyzeRoutingRulesWithGeo(cfg, exp)
+	if len(r.Findings) != 1 || r.Findings[0].Kind != "partial_domains" || r.Findings[0].CoveredDomains != 2 || r.Findings[0].TotalDomains != 3 || len(r.Findings[0].Examples) != 2 {
+		t.Fatal(r)
+	}
+	cfg.Rules[0].Network = "tcp"
+	cfg.Rules[1].Network = "udp"
+	if r := AnalyzeRoutingRulesWithGeo(cfg, exp); len(r.Findings) != 0 {
+		t.Fatal(r)
+	}
+}
