@@ -303,3 +303,107 @@ func TestDashboardSettingsReadsDuringConfigurationOperation(t *testing.T) {
 		}
 	}
 }
+
+// Saving shared routing during a valid transition must preserve the exact
+// retained outbound and never retire it before fresh Observatory confirmation.
+func TestRoutingSaveDuringPendingHandoff(t *testing.T) {
+	s, p, h := generationFixture(t)
+	defer s.closeWatchlist()
+	before, err := s.supervisor.SnapshotConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := decodeHandoffConfig(before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retained := func(c handoffConfig) []byte {
+		for _, o := range c.outbounds {
+			if handoffString(o["tag"]) == h.RetainedTag {
+				return handoffJSON(o)
+			}
+		}
+		return nil
+	}
+	oldReserve := retained(old)
+	if len(oldReserve) == 0 {
+		t.Fatal("fixture reserve missing")
+	}
+	s.subscriptionFetcher = func(context.Context, string) (string, error) { return "", errors.New("unexpected provider fetch") }
+	save := func(body string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		s.mux.ServeHTTP(rr, localPut("/v1/routing", body))
+		return rr
+	}
+	enabled := `{"enabled":true,"listen":"127.0.0.1","port":16232,"default_action":"direct","rules":[{"id":"geo","name":"Geo","enabled":true,"match_type":"domain","values":["geosite:google"],"action":"profile","profile_id":"pool"}]}`
+	for _, body := range []string{enabled, strings.Replace(enabled, "\"enabled\":true", "\"enabled\":false", 1), enabled} {
+		rr := save(body)
+		if rr.Code != 200 {
+			t.Fatalf("routing save %d %s", rr.Code, rr.Body.String())
+		}
+		cfg, found, err := s.routingStore.Load()
+		if err != nil || !found || cfg.Enabled != strings.HasPrefix(body, `{"enabled":true`) {
+			t.Fatal("routing not persisted", err)
+		}
+		data, err := s.supervisor.SnapshotConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := decodeHandoffConfig(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(oldReserve, retained(next)) {
+			t.Fatal("reserve changed")
+		}
+		if !sameSubscriptionPool(before, data, p.ID) {
+			t.Fatal("pool changed")
+		}
+		records, err := s.activeHandoffs()
+		if err != nil || len(records) != 1 || records[0].RetainedTag != h.RetainedTag {
+			t.Fatal("handoff lost", err)
+		}
+		var root map[string]any
+		if err := json.Unmarshal(data, &root); err != nil {
+			t.Fatal(err)
+		}
+		hasShared := false
+		for _, v := range root["inbounds"].([]any) {
+			in := v.(map[string]any)
+			if in["port"] == float64(16232) {
+				hasShared = true
+			}
+		}
+		if hasShared != cfg.Enabled {
+			t.Fatal("shared listener mismatch")
+		}
+	}
+	committed, _ := s.supervisor.SnapshotConfig()
+	saved, _, _ := s.routingStore.Load()
+	invalid := strings.Replace(enabled, "\"profile_id\":\"pool\"", "\"profile_id\":\"missing\"", 1)
+	if rr := save(invalid); rr.Code != 422 {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+	after, _ := s.supervisor.SnapshotConfig()
+	afterCfg, _, _ := s.routingStore.Load()
+	a, _ := json.Marshal(saved)
+	b, _ := json.Marshal(afterCfg)
+	if !bytes.Equal(committed, after) || !bytes.Equal(a, b) {
+		t.Fatal("invalid edit changed committed routing")
+	}
+	if err := os.WriteFile(filepath.Join(s.stateDir, subscriptionTxnName), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if rr := save(enabled); rr.Code != 409 {
+		t.Fatal("pending transaction accepted", rr.Code)
+	}
+	if err := os.Remove(filepath.Join(s.stateDir, subscriptionTxnName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveHandoffRecords(s.stateDir, nil); err != nil {
+		t.Fatal(err)
+	}
+	if rr := save(enabled); rr.Code != 409 {
+		t.Fatal("orphaned reserve accepted", rr.Code)
+	}
+}

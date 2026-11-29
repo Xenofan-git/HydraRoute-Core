@@ -1351,7 +1351,14 @@ func (s *Server) routingConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer s.opMu.Unlock()
-		if s.rejectSubscriptionMutation(w) {
+		// Routing saves use the subscription generation transaction below,
+		// which carries every validated retained fallback into the candidate.
+		// Do not reject a healthy handoff just because it is still pending.
+		if s.rejectSubscriptionRecovery(w) {
+			return
+		}
+		if _, err := s.activeHandoffs(); err != nil {
+			writeError(w, http.StatusConflict, "Не удалось проверить состояние перехода подписок")
 			return
 		}
 		var cfg compiler.RoutingConfig
