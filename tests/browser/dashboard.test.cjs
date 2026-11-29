@@ -1645,6 +1645,16 @@ test('DNS test toolbar uses panel theme, aligned controls and hardware-neutral r
      assert.ok(themed,id);
     }
    }
+   const route=page.locator('#dnsProbeRoute'),label=page.locator('#dnsProbeRouteLabel');
+   assert.equal(await label.innerText(),'Авто — системная маршрутизация');
+   assert.ok(await page.locator('#dnsProbeStart').evaluate(el=>el.getBoundingClientRect().width>=100));
+   if(width>760)assert.ok(await page.locator('#dnsProbeStart').evaluate(el=>el.getBoundingClientRect().width>=132));
+   for(const value of ['foreign','']){
+    await route.selectOption(value);
+    assert.equal(await label.innerText(),value||'Авто — системная маршрутизация');
+    const gap=await page.locator('.dns-probe-route').evaluate(el=>{const a=el.querySelector('.dns-probe-route-label').getBoundingClientRect(),b=el.querySelector('.smart-help-trigger').getBoundingClientRect(),r=el.getBoundingClientRect();return {gap:b.left-a.right,inside:b.right<r.right};});
+    assert.ok(gap.gap>=0&&gap.gap<=7&&gap.inside,JSON.stringify(gap));
+   }
    await page.locator('.dns-probe-route .smart-help-trigger').hover();
    const popup=page.locator('#smartHelpPopup');await popup.waitFor();
    assert.match(await popup.innerText(),/устройства, на котором установлен HydraRoute Core/);

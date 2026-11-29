@@ -1569,3 +1569,14 @@ body{min-height:100vh}
 
 .dns-workspace .dns-probe-toolbar>.network-add{margin:0}
 .dns-probe-toolbar>.button.primary:hover{transform:none}
+
+/* Keep the native select accessible; draw its selected label and inline help
+   separately so the help follows the text, not the far edge of the field. */
+.dns-probe-route{position:relative;height:38px;padding:0 10px 0 12px;gap:6px;border:1px solid var(--line);border-radius:8px;background:var(--surface2);color:var(--text)}
+.dns-probe-route:focus-within{border-color:var(--accent)}
+.dns-probe-route>select{position:absolute;inset:-1px;width:calc(100% + 2px);opacity:0;z-index:1}
+.dns-probe-route-label{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;pointer-events:none}
+.dns-probe-route>.smart-help-trigger{position:relative;z-index:2;margin:0;flex:0 0 15px}
+.dns-probe-route-arrow{margin-left:auto;flex:0 0 16px;height:16px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239b76dc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center no-repeat}
+#dnsProbeStart{min-width:132px}
+@media(max-width:760px){#dnsProbeStart{min-width:100px}}
