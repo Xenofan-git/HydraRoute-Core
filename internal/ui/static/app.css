@@ -542,7 +542,7 @@ body{min-height:100vh}
 .dns-add-modal .dns-modal-protocol button[data-protocol="DOT"].selected{color:var(--dns-dot);border-color:var(--dns-dot);background:rgba(55,150,100,.10);box-shadow:none}
 .dns-add-modal .dns-modal-protocol button[data-protocol="DO53"].selected{color:var(--dns-do53);border-color:var(--dns-do53);background:rgba(183,139,23,.12);box-shadow:none}
 /* Equalize space above the + Server button and below it in DNS General. */
-.dns-core-section #dnsAddServer{margin-top:14px}
+.dns-service-section #dnsAddServer{margin-top:14px}
 
 /* DNS upstream enable/disable slider, retaining the existing checkbox behavior. */
 .dns-enabled-control{display:inline-flex;align-items:center;gap:9px;cursor:pointer;font-size:12px;white-space:nowrap}

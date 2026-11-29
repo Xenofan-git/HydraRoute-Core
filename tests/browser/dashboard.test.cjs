@@ -1917,6 +1917,8 @@ test('DNS general state, unclipped help and single source of shared DNS settings
    assert.equal(await page.locator('#dnsCoreServers').count(),0);
    await page.locator('[data-dns-tab="service"]').click();
    await page.locator('.dns-service-section>summary').filter({hasText:/^Общий DNS/}).click();
+   const gap=await page.locator('#dnsAddServer').evaluate(el=>el.getBoundingClientRect().top-document.querySelector('#dnsCoreServers').getBoundingClientRect().bottom);
+   assert.ok(gap>=13&&gap<=16,'add server gap: '+gap);
    const help=page.locator('[aria-label="Пояснение: DNS-серверы"]');
    await help.scrollIntoViewIfNeeded();await help.hover();
    const popup=page.locator('#smartHelpPopup');await popup.waitFor();
