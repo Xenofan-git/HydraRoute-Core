@@ -864,6 +864,8 @@ test('fixed catch-all row edits only the shared default and survives reordering'
   await page.locator('#routingDefaultRow').waitFor();
   const fallback=page.locator('#routingDefaultRow'),target=page.locator('#routingDefaultTarget');
   assert.equal(await target.inputValue(),'block');
+  assert.equal(await fallback.locator('.rules-profile-inbound').count(),0);
+  assert.match(await fallback.locator('.rules-common-inbound').innerText(),/127[.]0[.]0[.]1:16080/);
   assert.equal(await fallback.locator('button:not(#routingDefaultTrigger):not(.rules-default-option), [draggable=true], [role=switch]').count(),0);
   assert.equal(await page.locator('.rules-table tr').last().getAttribute('id'),'routingDefaultRow');
   assert.equal(await page.locator('.rule-card[data-rule]').count(),2);
@@ -876,6 +878,8 @@ test('fixed catch-all row edits only the shared default and survives reordering'
   assert.equal(await menu.isVisible(),false);
   await trigger.click();
   await menu.locator('[data-value="profile:foreign"]').click();
+  assert.match(await fallback.locator('.rules-profile-inbound').innerText(),/SOCKS5 foreign.*127[.]0[.]0[.]1:16090/s);
+  assert.match(await fallback.locator('.rules-common-inbound').innerText(),/127[.]0[.]0[.]1:16080/);
   await page.getByText('Маршрут по умолчанию изменён').waitFor();
   await page.locator('#toastClose').click();
   await page.evaluate(() => {
@@ -893,8 +897,14 @@ test('fixed catch-all row edits only the shared default and survives reordering'
   assert.deepEqual(savedRouting.rules.map(r=>r.id),['second','first']);
   await page.reload();
   assert.equal(await target.inputValue(),'profile:foreign');
+  assert.match(await fallback.locator('.rules-profile-inbound').innerText(),/16090/);
+  await trigger.click();
+  await menu.locator('[data-value="profile:torrent"]').click();
+  assert.match(await fallback.locator('.rules-profile-inbound').innerText(),/SOCKS5 torrent.*16091/s);
+  await page.locator('#toastClose').click();
   await trigger.click();
   await menu.locator('[data-value="direct"]').click();
+  assert.equal(await fallback.locator('.rules-profile-inbound').count(),0);
   await page.locator('#toastClose').click();
   await page.locator('#saveRouting').click();
   await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
@@ -920,6 +930,7 @@ test('fixed catch-all row edits only the shared default and survives reordering'
   await fallback.waitFor();
   assert.equal(await target.inputValue(),'profile:missing');
   assert.match(await target.locator('option:checked').textContent(),/не найдено/);
+  assert.equal(await fallback.locator('.rules-profile-inbound').count(),0);
  } finally {
   await page.close();
   for(const key of Object.keys(routing))delete routing[key];
