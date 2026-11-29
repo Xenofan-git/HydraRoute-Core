@@ -1580,3 +1580,8 @@ body{min-height:100vh}
 .dns-probe-route-arrow{margin-left:auto;flex:0 0 16px;height:16px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239b76dc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center no-repeat}
 #dnsProbeStart{min-width:132px}
 @media(max-width:760px){#dnsProbeStart{min-width:100px}}
+
+/* Compact DNS error labels; full diagnostics are in the shared tooltip. */
+.dns-probe-table .dns-probe-error{display:inline-block;max-width:100%;padding:0;margin:0;border:0;background:transparent;color:var(--bad);font:inherit;text-align:left;cursor:help;box-shadow:none;white-space:normal;overflow-wrap:anywhere}
+.dns-probe-table .dns-probe-error:focus-visible{outline:1px solid var(--bad);outline-offset:2px}
+.smart-help-popup{overflow-wrap:anywhere}

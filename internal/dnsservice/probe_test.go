@@ -153,3 +153,32 @@ func TestProbeEncryptedDNS(t *testing.T) {
 		t.Fatalf("DoT: %+v", r)
 	}
 }
+
+func TestProbeDoHNegotiatesHTTP2(t *testing.T) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ProtoMajor != 2 {
+			w.WriteHeader(505)
+			return
+		}
+		raw, e := io.ReadAll(r.Body)
+		q := new(mdns.Msg)
+		if e != nil || q.Unpack(raw) != nil {
+			w.WriteHeader(400)
+			return
+		}
+		m := new(mdns.Msg)
+		m.SetRcode(q, mdns.RcodeNameError)
+		b, _ := m.Pack()
+		w.Header().Set("Content-Type", "application/dns-message")
+		_, _ = w.Write(b)
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	r := probeWithRoots(context.Background(), "DOH", server.URL+"/dns-query", "", roots)
+	if !r.OK || r.HTTPVersion != "HTTP/2.0" {
+		t.Fatalf("HTTP/2: %+v", r)
+	}
+}

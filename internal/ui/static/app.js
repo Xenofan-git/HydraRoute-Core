@@ -693,7 +693,7 @@ function smartHelp(label){const tip=smartHealthHelp[label];return tip?'<button t
 let smartHelpAnchor=null,smartHelpPinned=false;
 function closeSmartHelp(){const popup=$('smartHelpPopup');if(popup)popup.hidden=true;if(smartHelpAnchor)smartHelpAnchor.removeAttribute('aria-describedby');smartHelpAnchor=null;smartHelpPinned=false;}
 function showSmartHelp(anchor,pinned=false){if(!anchor?.isConnected)return;if(smartHelpAnchor!==anchor)closeSmartHelp();smartHelpAnchor=anchor;smartHelpPinned=pinned||smartHelpPinned;let popup=$('smartHelpPopup');if(!popup){popup=document.createElement('div');popup.id='smartHelpPopup';popup.className='smart-help-popup';popup.setAttribute('role','tooltip');document.body.append(popup);}popup.textContent=anchor.dataset.smartHelp;popup.classList.toggle('multiline',popup.textContent.includes('\n'));popup.hidden=false;anchor.setAttribute('aria-describedby',popup.id);const r=anchor.getBoundingClientRect(),w=popup.offsetWidth,h=popup.offsetHeight;popup.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left+r.width/2-w/2))+'px';popup.style.top=Math.max(8,Math.min(window.innerHeight-h-8,r.bottom+h+8<=window.innerHeight?r.bottom+8:r.top-h-8))+'px';}
-function bindSmartHelp(){const target=e=>e.target.closest?.('.smart-help-trigger');document.addEventListener('mouseover',e=>{const a=target(e);if(a&&!a.contains(e.relatedTarget))showSmartHelp(a);});document.addEventListener('mouseout',e=>{const a=target(e);if(a&&a===smartHelpAnchor&&!smartHelpPinned&&!a.contains(e.relatedTarget)&&document.activeElement!==a)closeSmartHelp();});document.addEventListener('focusin',e=>{const a=target(e);if(a)showSmartHelp(a);});document.addEventListener('focusout',e=>{if(smartHelpAnchor&&target(e)===smartHelpAnchor&&!smartHelpPinned)closeSmartHelp();});document.addEventListener('click',e=>{const a=target(e);if(a){e.preventDefault();e.stopPropagation();if(a===smartHelpAnchor&&smartHelpPinned)closeSmartHelp();else showSmartHelp(a,true);}else if(smartHelpAnchor)closeSmartHelp();});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSmartHelp();});window.addEventListener('resize',closeSmartHelp);window.addEventListener('scroll',closeSmartHelp,true);}
+function bindSmartHelp(){const target=e=>e.target.closest?.('.smart-help-trigger,.dns-probe-error[data-smart-help]');document.addEventListener('mouseover',e=>{const a=target(e);if(a&&!a.contains(e.relatedTarget))showSmartHelp(a);});document.addEventListener('mouseout',e=>{const a=target(e);if(a&&a===smartHelpAnchor&&!smartHelpPinned&&!a.contains(e.relatedTarget)&&document.activeElement!==a)closeSmartHelp();});document.addEventListener('focusin',e=>{const a=target(e);if(a)showSmartHelp(a);});document.addEventListener('focusout',e=>{if(smartHelpAnchor&&target(e)===smartHelpAnchor&&!smartHelpPinned)closeSmartHelp();});document.addEventListener('click',e=>{const a=target(e);if(a){e.preventDefault();e.stopPropagation();if(a===smartHelpAnchor&&smartHelpPinned)closeSmartHelp();else showSmartHelp(a,true);}else if(smartHelpAnchor)closeSmartHelp();});document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSmartHelp();});window.addEventListener('resize',closeSmartHelp);window.addEventListener('scroll',closeSmartHelp,true);}
 function smartHealthBody(){const d=state.smartHealth||{},h=d.local||state.healthMonitor||{},m=h.metrics||{},valid=!!d.counts_valid,total=Number(d.total)||0,alive=Math.max(0,Math.min(total,Number(d.healthy)||0)),known=Math.max(alive,Math.min(total,Number(d.known)||0)),unknown=total-known;
 const r=d.round||{},mode=d.mode,modeClass=mode==="normal"?"good":mode==="offline"||mode==="core_unavailable"?"bad":"",row=(label,value)=>'<div class="info-row"><span class="smart-health-label">'+esc(label)+smartHelp(label)+'</span><b>'+esc(value)+'</b></div>';
 const labels={wan:"Интернет (WAN)",api:"API",xray:"Xray",socks5:"SOCKS5",dns:"DNS",smartdns:"SmartDNS",geodata:"GeoData",watchlist:"Watchlist",disk:"Накопитель",memory:"Память"};
@@ -778,12 +778,31 @@ function dnsProbeRows(all=false){
 }
 function dnsProbeKey(row,p){return JSON.stringify([dnsProbeState.route,row.name,p,row.types[p]]);}
 function dnsProbeResult(row,p){return dnsProbeState.results[dnsProbeKey(row,p)];}
+function dnsProbeErrorLabel(r){
+ const detail=String(r.error||'').trim();
+ const http=detail.match(/\bHTTP\s+([1-5][0-9]{2})\b/i);
+ if(http)return 'HTTP '+http[1];
+ if(/no such host|name resolution|server misbehaving|temporary failure in name resolution/i.test(detail))return 'Ошибка DNS';
+ if(/timeout|deadline exceeded|timed out/i.test(detail))return 'Нет ответа';
+ if(/x509|certificate|tls|handshake/i.test(detail))return 'Ошибка TLS';
+ if(/socks|Подключение недоступно|Xray не запущен|Конфигурация Xray/i.test(detail))return 'Ошибка подключения';
+ if(/connection refused/i.test(detail))return 'Отказ соединения';
+ if(/network is unreachable|no route to host/i.test(detail))return 'Нет маршрута';
+ if(/connection reset|broken pipe|unexpected EOF|\bEOF\b/i.test(detail))return 'Обрыв соединения';
+ if(r.rcode)return 'DNS '+r.rcode;
+ if(/invalid DNS response|bad.*dns|dns: /i.test(detail))return 'Ошибка ответа';
+ if(/DNS test busy/i.test(detail))return 'Тест занят';
+ if(/invalid DNS|unsupported DNS|requires HTTPS/i.test(detail))return 'Ошибка адреса';
+ return detail?'Ошибка запроса':'Нет ответа';
+}
 function dnsProbeCell(row,p){
  if(!row.types[p])return '—';
  const r=dnsProbeResult(row,p);
  if(!r)return '<span class="muted" title="'+esc(row.types[p])+'">Не проверен</span>';
- const label=r.ok?Math.max(1,r.latency_ms)+' мс':r.error||'Нет ответа';
- return '<span class="dns-probe-result '+(r.ok?'dns-probe-ok':'dns-probe-error')+'" data-protocol="'+esc(p)+'" title="'+esc(row.types[p]+' · '+(r.transport||'')+' · '+(r.rcode||label))+'">'+esc(label)+'</span>'+(p==='DO53'&&r.transport?'<small class="muted"> '+esc(r.transport)+'</small>':'');
+ const label=r.ok?Math.max(1,r.latency_ms)+' мс':dnsProbeErrorLabel(r);
+ const detail=[row.types[p],r.transport,r.http_version,r.rcode,r.error].filter(Boolean).join(' · ');
+ if(!r.ok)return '<button type="button" class="dns-probe-result dns-probe-error" data-protocol="'+esc(p)+'" data-smart-help="'+esc(detail||label)+'" aria-label="'+esc(label+' — подробности')+'">'+esc(label)+'</button>';
+ return '<span class="dns-probe-result dns-probe-ok" data-protocol="'+esc(p)+'" title="'+esc(detail||label)+'">'+esc(label)+'</span>'+(p==='DO53'&&r.transport?'<small class="muted"> '+esc(r.transport)+'</small>':'');
 }
 function dnsProbePanel(){
  const t=dnsProbeState;
@@ -792,6 +811,7 @@ function dnsProbePanel(){
 function redrawDNSProbe(){
  const body=$('dnsProbeRows'),progress=$('dnsProbeProgress');if(!body||!progress)return;
  const t=dnsProbeState,rows=dnsProbeRows();
+ if(smartHelpAnchor&&body.contains(smartHelpAnchor))closeSmartHelp();
  body.innerHTML=rows.map(row=>{const tested=dnsProbeTypes.map(p=>dnsProbeResult(row,p)).filter(Boolean).sort((a,b)=>b.at-a.at)[0];return '<tr><td><b>'+esc(row.name)+'</b>'+(row.custom?'<button type="button" class="copy-btn" data-dns-probe-remove="'+esc(row.name)+'" '+(t.running?'disabled':'')+' title="Удалить свой сервер">×</button>':'')+'</td>'+dnsProbeTypes.map(p=>'<td>'+dnsProbeCell(row,p)+'</td>').join('')+'<td>'+esc(row.features||'—')+'</td><td>'+esc(tested?new Date(tested.at).toLocaleString('ru-RU')+' · '+(t.route||'Авто'):'—')+'</td></tr>';}).join('')||'<tr><td colspan="6">'+esc(t.loading?'Загрузка каталога…':t.loadError||'Серверы не найдены')+'</td></tr>';
  progress.innerHTML=t.running?'<progress max="'+t.total+'" value="'+t.done+'"></progress><div class="muted-note">Тест через '+esc(t.route||'Авто')+': '+t.done+' из '+t.total+' запросов</div>':t.total?'<div class="muted-note">Выполнено '+t.done+' из '+t.total+' запросов</div>':'';
  for(const b of body.querySelectorAll('[data-dns-probe-remove]'))b.onclick=()=>{if(t.running)return;t.custom=t.custom.filter(p=>p.name!==b.dataset.dnsProbeRemove);dnsProbePersist('hr-dns-test-custom-v1',t.custom);redrawDNSProbe();};

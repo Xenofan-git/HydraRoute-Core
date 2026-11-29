@@ -1662,3 +1662,23 @@ test('DNS test toolbar uses panel theme, aligned controls and hardware-neutral r
   }finally{await page.close();}
  }
 });
+
+test('DNS test errors stay compact and reveal complete diagnostics on hover',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(7000);
+ const details={DO53:'read udp 192.0.2.1:45555->192.0.2.53:53: i/o timeout',DOT:'dial tcp: lookup dns.example.test on 192.0.2.1:53: no such host',DOH:'HTTP 505'};
+ try{
+  await page.route('**/dns-catalog.json',r=>r.fulfill({json:{providers:[{name:'Fixture Error DNS',types:{DO53:'192.0.2.53:53',DOT:'tls://dns.example.test:853',DOH:'https://dns.example.test/dns-query'}}]}}));
+  await page.route('**/v1/dns/probe',r=>{const p=r.request().postDataJSON().protocol;return r.fulfill({json:{ok:false,error:details[p],transport:p==='DO53'?'UDP':p==='DOT'?'TLS':'HTTPS'}});});
+  await page.goto(baseURL);await page.locator('.nav-item[data-page="dns"]').click();await page.locator('[data-dns-tab="dnstest"]').click();
+  await page.locator('#dnsProbeSearch').fill('Fixture Error DNS');await page.getByText('Fixture Error DNS',{exact:true}).waitFor();
+  await page.locator('#dnsProbeStart').click();await page.getByText('Выполнено 3 из 3 запросов').waitFor();
+  assert.deepEqual(await page.locator('#dnsProbeRows .dns-probe-error').allTextContents(),['Нет ответа','Ошибка DNS','HTTP 505']);
+  for(const p of Object.keys(details)){
+   const el=page.locator('.dns-probe-error[data-protocol="'+p+'"]');await el.hover();
+   assert.ok((await page.locator('#smartHelpPopup').innerText()).includes(details[p]));
+   await page.keyboard.press('Escape');
+  }
+  const widths=await page.locator('.dns-probe-table-wrap').evaluate(el=>({scroll:el.scrollWidth,client:el.clientWidth}));
+  assert.ok(widths.scroll<=widths.client+1,JSON.stringify(widths));
+ }finally{await page.close();}
+});

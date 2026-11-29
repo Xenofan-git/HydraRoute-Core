@@ -21,11 +21,12 @@ import (
 )
 
 type ProbeResult struct {
-	OK        bool   `json:"ok"`
-	LatencyMS int64  `json:"latency_ms"`
-	Transport string `json:"transport"`
-	RCode     string `json:"rcode,omitempty"`
-	Error     string `json:"error,omitempty"`
+	OK          bool   `json:"ok"`
+	LatencyMS   int64  `json:"latency_ms"`
+	Transport   string `json:"transport"`
+	RCode       string `json:"rcode,omitempty"`
+	HTTPVersion string `json:"http_version,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 
 // Probe queries a unique name without using the Core DNS cache or changing its
@@ -81,7 +82,7 @@ func probeWithRoots(ctx context.Context, protocol, address, socks string, roots 
 		if err != nil {
 			return finish(err)
 		}
-		tr := &http.Transport{DialContext: dial, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, DisableKeepAlives: true}
+		tr := &http.Transport{DialContext: dial, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots}, DisableKeepAlives: true, ForceAttemptHTTP2: true}
 		defer tr.CloseIdleConnections()
 		client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return fmt.Errorf("DNS redirect rejected") }}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(b))
@@ -96,6 +97,7 @@ func probeWithRoots(ctx context.Context, protocol, address, socks string, roots 
 			return finish(err)
 		}
 		defer resp.Body.Close()
+		result.HTTPVersion = resp.Proto
 		if resp.StatusCode != 200 {
 			return finish(fmt.Errorf("HTTP %d", resp.StatusCode))
 		}
