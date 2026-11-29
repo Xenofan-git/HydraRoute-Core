@@ -1039,3 +1039,42 @@ test('additional GeoData picker shows installed files only and retains both cate
   assert.ok(savedRouting.rules[0].values.includes('ext:'+site+':same'));
  }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
+
+test('large GeoData category catalog renders bounded pages and searches the complete catalog', async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const page=await browser.newPage();page.setDefaultTimeout(5000);
+ const categories=Array.from({length:1000},(_,i)=>({tag:'group-'+String(i).padStart(4,'0'),count:i+1}));
+ let catalogReads=0;
+ try{
+  Object.assign(routing,{enabled:true,domain_strategy:'',rules:[{id:'catalog-test',name:'Catalog test',enabled:true,match_type:'domain',values:['domain:example.test'],action:'direct'}]});
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,assets:[{name:'geosite.dat',available:true}],extra_assets:[]}}));
+  await page.route('**/v1/geodata/browse?*',r=>{
+   catalogReads++;
+   return r.fulfill({json:{categories,total:categories.length}});
+  });
+  await page.goto(baseURL);
+  await page.locator('[data-edit-rule="0"]').click();
+  await page.locator('#chooseRuleGeo').click();
+  const rows=page.locator('#ruleGeoTags .rule-geo-tag'),search=page.locator('#ruleGeoSearch');
+  await rows.nth(199).waitFor();
+  assert.equal(await rows.count(),200);
+  assert.equal(await page.locator('#ruleGeoTags [data-category-page="prev"]').isDisabled(),true);
+  await page.locator('#ruleGeoTags input[data-tag="geosite:group-0000"]').check();
+  await page.locator('#ruleGeoTags [data-category-page="next"]').click();
+  assert.equal(await rows.count(),200);
+  await page.locator('#ruleGeoTags input[data-tag="geosite:group-0200"]').check();
+  await search.fill('group-0999');
+  assert.equal(await rows.count(),1);
+  assert.equal(await page.locator('#ruleGeoTags [data-category-page]').count(),0);
+  await page.locator('#ruleGeoTags input[data-tag="geosite:group-0999"]').check();
+  await search.fill('');
+  assert.equal(await rows.count(),200);
+  assert.equal(await page.locator('#ruleGeoTags input[data-tag="geosite:group-0000"]').isChecked(),true);
+  await page.locator('#ruleGeoTags [data-category-page="next"]').click();
+  assert.equal(await page.locator('#ruleGeoTags input[data-tag="geosite:group-0200"]').isChecked(),true);
+  assert.equal(catalogReads,1);
+  assert.equal(await page.locator('#ruleGeoSelected .rule-geo-chip').count(),3);
+  await page.locator('#cancelRuleGeo').click();
+  assert.equal(await page.locator('#ruleGeoValues').inputValue(),'');
+ }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
+});
