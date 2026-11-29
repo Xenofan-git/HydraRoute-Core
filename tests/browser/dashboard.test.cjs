@@ -534,15 +534,17 @@ test('routing inbound column distinguishes profile listener and common participa
     ]});
     await page.goto(baseURL);
     await page.locator('.rules-endpoint').first().waitFor();
-    assert.deepEqual(await page.locator('.rules-common-inbound').allTextContents(),Array(4).fill('Общий SOCKS5 127.0.0.1:16080'));
-    assert.deepEqual(await page.locator('.rules-profile-inbound').allTextContents(),['SOCKS5 foreign 127.0.0.1:16090']);
-    assert.deepEqual(await page.locator('.rule-route-badge').allTextContents(),['DIRECT','foreign','BLOCKED','missing']);
+    assert.deepEqual(await page.locator('.rule-card[data-rule] .rules-common-inbound').allTextContents(),Array(4).fill('Общий SOCKS5 127.0.0.1:16080'));
+    assert.equal(await page.locator('#routingDefaultRow .rules-common-inbound').textContent(),'Общий SOCKS5 127.0.0.1:16080');
+    assert.deepEqual(await page.locator('.rule-card[data-rule] .rules-profile-inbound').allTextContents(),['SOCKS5 foreign 127.0.0.1:16090']);
+    assert.deepEqual(await page.locator('.rule-card[data-rule] .rule-route-badge').allTextContents(),['DIRECT','foreign','BLOCKED','missing']);
     assert.match(await page.locator('tr[data-rule="3"] td').nth(4).textContent(),/не найден/);
     routing.enabled=false;
     await page.reload();
     await page.locator('.rules-endpoint').first().waitFor();
-    assert.deepEqual(await page.locator('.rules-common-inbound').allTextContents(),Array(4).fill('Общий SOCKS5 127.0.0.1:16080 выкл.'));
-    assert.deepEqual(await page.locator('.rules-profile-inbound').allTextContents(),['SOCKS5 foreign 127.0.0.1:16090']);
+    assert.deepEqual(await page.locator('.rule-card[data-rule] .rules-common-inbound').allTextContents(),Array(4).fill('Общий SOCKS5 127.0.0.1:16080 выкл.'));
+    assert.equal(await page.locator('#routingDefaultRow .rules-common-inbound').textContent(),'Общий SOCKS5 127.0.0.1:16080 выкл.');
+    assert.deepEqual(await page.locator('.rule-card[data-rule] .rules-profile-inbound').allTextContents(),['SOCKS5 foreign 127.0.0.1:16090']);
   } finally {
     await page.close();
     for(const key of Object.keys(routing)) delete routing[key];
@@ -665,8 +667,9 @@ test('rule editor displays named SOCKS5 and persists common participation indepe
     await page.locator('#ruleSharedEnabled').uncheck();
     await page.locator('#ruleEditorForm button[type="submit"]').click();
     await page.locator('#toastClose').click();
-    assert.equal(await page.locator('.rules-common-inbound').count(),0);
-    assert.match(await page.locator('.rules-profile-inbound').textContent(),/SOCKS5 torrent.*16091/);
+    assert.equal(await page.locator('.rule-card[data-rule] .rules-common-inbound').count(),0);
+    assert.equal(await page.locator('#routingDefaultRow .rules-common-inbound').count(),1);
+    assert.match(await page.locator('.rule-card[data-rule] .rules-profile-inbound').textContent(),/SOCKS5 torrent.*16091/);
     assert.equal(await page.locator('#routingStrategyEffective').textContent(),'AsIs');
     await page.locator('#saveRouting').click();
     await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
@@ -679,7 +682,8 @@ test('rule editor displays named SOCKS5 and persists common participation indepe
     await page.locator('#ruleSharedEnabled').check();
     await page.locator('#ruleEditorForm button[type="submit"]').click();
     await page.locator('#toastClose').click();
-    assert.equal(await page.locator('.rules-common-inbound').count(),1);
+    assert.equal(await page.locator('.rule-card[data-rule] .rules-common-inbound').count(),1);
+    assert.equal(await page.locator('#routingDefaultRow .rules-common-inbound').count(),1);
     assert.equal(await page.locator('#routingStrategyEffective').textContent(),'IPOnDemand');
     await page.locator('#saveRouting').click();
     await page.getByText('Настройки маршрутизации сохранены и применены').waitFor();
