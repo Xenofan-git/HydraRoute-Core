@@ -880,7 +880,7 @@ body{min-height:100vh}
 .geo-source-line{font-size:13px;color:var(--text)}
 .geo-source-url{font-family:monospace;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 .geo-source-card>[data-geo-use]{justify-self:start;margin-top:4px}
-.geo-add{margin:10px 0;border:1px dashed var(--accent);color:var(--accent)}
+.geo-add{margin:10px 0;border:1px dashed var(--accent);color:var(--accent);min-width:118px;min-height:42px;padding:10px 16px;font-size:15px;line-height:1.2}
 .geo-list-tabs{display:flex;gap:8px;margin-bottom:12px}
 .geo-tab-active{border-color:var(--accent)!important;color:var(--accent)!important}
 #geoPresetRows{display:grid;gap:7px}
