@@ -177,9 +177,14 @@ func (s *Server) performGeoPreset(ctx context.Context, name string, phase func(s
 	if err := s.pendingSubscriptionRecovery(); err != nil {
 		return "", err
 	}
+	// GeoData updates do not recompile the prepared Xray configuration.
+	// A consistent retained fallback therefore survives an asset-only
+	// update and the subsequent restart. Keep the fail-closed check for
+	// orphaned or inconsistent handoff metadata and the transaction guard
+	// above; only unrelated configuration rebuilds require no handoffs.
 	pending, err := s.activeHandoffs()
-	if err != nil || len(pending) > 0 {
-		return "", errors.New("subscription transition is in progress")
+	if err != nil {
+		return "", errors.New("Не удалось проверить состояние перехода подписок; действующие базы сохранены")
 	}
 	if name == "Geo-Aggregator" && geodata.IsAggregatorBase(dir) {
 		if !seen["geoip"] || !seen["geosite"] {
@@ -208,8 +213,25 @@ func (s *Server) performGeoPreset(ctx context.Context, name string, phase func(s
 			return "", errors.New("Xray must be running to update active databases")
 		}
 		binary, config := s.supervisor.Paths()
+		prepared, err := s.supervisor.SnapshotConfig()
+		if err != nil || len(prepared) == 0 {
+			return "", errors.New("Не удалось проверить текущую конфигурацию Xray")
+		}
+		preparedDigest := sha256.Sum256(prepared)
+		check := func(assetDir string) error {
+			current, err := s.supervisor.SnapshotConfig()
+			if err != nil || sha256.Sum256(current) != preparedDigest {
+				return errors.New("Конфигурация Xray изменилась во время обновления")
+			}
+			return (geodata.XrayCheck{Binary: binary, Config: config}).Check(assetDir)
+		}
 		phase("activate")
-		err := geodata.ActivateLegacyPair(ctx, s.stateDir, ip, site, (geodata.XrayCheck{Binary: binary, Config: config}).Check, geodata.SupervisorAdapter{Supervisor: s.supervisor}, s.geoRuntimeProbe)
+		err = geodata.ActivateLegacyPair(ctx, s.stateDir, ip, site, check, geodata.SupervisorAdapter{Supervisor: s.supervisor}, s.geoRuntimeProbe)
+		// A restarted runtime must acquire two fresh rounds before any
+		// retained fallback is retired. Never remove persisted records here.
+		if len(pending) > 0 {
+			s.handoffProgress = nil
+		}
 		s.reloadGeoDataConsumers()
 		if err != nil {
 			return "", err
