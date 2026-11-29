@@ -885,6 +885,16 @@ test('fixed catch-all row edits only the shared default and survives reordering'
    assert.equal(await el.locator('.muted').evaluate(e=>getComputedStyle(e).fontSize),'12px',selector);
   }
 
+  for(const theme of ['dark','light']){
+   const colors=await page.locator('#routingDefaultInbound').evaluate((el,theme)=>{
+    document.documentElement.dataset.theme=theme;
+    const probe=document.createElement('span');el.append(probe);
+    probe.style.color='var(--accent)';const accent=getComputedStyle(probe).color;
+    probe.style.color='var(--muted)';const muted=getComputedStyle(probe).color;probe.remove();
+    return {profile:getComputedStyle(el.querySelector('.rules-profile-inbound .muted')).color,shared:getComputedStyle(el.querySelector('.rules-common-inbound .muted')).color,accent,muted};
+   },theme);
+   assert.equal(colors.profile,colors.accent);assert.equal(colors.shared,colors.muted);assert.notEqual(colors.profile,colors.shared);
+  }
   assert.match(await fallback.locator('.rules-common-inbound').innerText(),/127[.]0[.]0[.]1:16080/);
   await page.getByText('Маршрут по умолчанию изменён').waitFor();
   await page.locator('#toastClose').click();
