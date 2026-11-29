@@ -2519,3 +2519,28 @@ func TestDNSBlocklistControlRecommendedSourceAndPolicyCheck(t *testing.T) {
 		t.Fatal(summary)
 	}
 }
+
+func TestPanelUpdateRejectsUntrustedAndUnknownRequests(t *testing.T) {
+	s := NewWithStateDir(apiSupervisor(t), t.TempDir())
+	defer s.closeWatchlist()
+	for _, tc := range []struct {
+		req  *http.Request
+		code int
+	}{
+		{localPost("/v1/panel/update", `{"action":"shell"}`), 400},
+		{localPost("/v1/panel/update", `{"action":"install","tag":"v1.0.0","url":"https://example.org/binary"}`), 400},
+	} {
+		rr := httptest.NewRecorder()
+		s.mux.ServeHTTP(rr, tc.req)
+		if rr.Code != tc.code {
+			t.Fatal(rr.Code, rr.Body.String())
+		}
+	}
+	req := localPost("/v1/panel/update", `{"action":"check"}`)
+	req.Header.Set("Origin", "https://example.org")
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+	if rr.Code != 403 {
+		t.Fatal(rr.Code)
+	}
+}

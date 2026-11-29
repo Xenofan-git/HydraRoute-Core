@@ -33,6 +33,7 @@ import (
 	"hydraroute.local/core/internal/events"
 	"hydraroute.local/core/internal/geodata"
 	"hydraroute.local/core/internal/health"
+	"hydraroute.local/core/internal/panelupdate"
 	"hydraroute.local/core/internal/parser"
 	"hydraroute.local/core/internal/profiles"
 	"hydraroute.local/core/internal/routeconfig"
@@ -234,6 +235,7 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 	s.healthMonitor = health.New(healthSettings)
 	s.healthWake = make(chan struct{}, 1)
 	s.mux.HandleFunc("/healthz", s.health)
+	s.mux.HandleFunc("/v1/panel/update", s.panelUpdate)
 	s.mux.HandleFunc("/v1/health/monitor", s.healthMonitorStatus)
 	s.mux.HandleFunc("/v1/health/check", s.healthMonitorCheck)
 	s.mux.HandleFunc("/v1/health/settings", s.healthMonitorSettings)
@@ -1240,7 +1242,7 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "local request required")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "runtime": s.supervisor.Status()})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "runtime": s.supervisor.Status(), "version": panelupdate.Version, "revision": panelupdate.Revision()})
 }
 
 func (s *Server) geoDataStatus(w http.ResponseWriter, r *http.Request) {

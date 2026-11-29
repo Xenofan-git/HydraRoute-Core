@@ -1340,5 +1340,36 @@ async function loadData(retry=0){
 function theme(){const t=localStorage.getItem("hr-theme")||"dark";document.documentElement.dataset.theme=t==="light"?"light":"dark";$("themeToggle").textContent=t==="light"?"☾":"☼";}
 function updateMeterTrack(id,percent){const track=$(id);if(!track)return;const count=32,filled=Math.round(count*Math.max(0,Math.min(100,percent))/100);track.innerHTML=Array.from({length:count},(_,i)=>'<i'+(i<filled?' class="filled"':'')+'></i>').join('');}
 async function pollSystemMetrics(){try{const m=await api('/v1/system/metrics');const cpu=m.cpu_percent;const ram=m.memory_percent;const used=m.memory_used_bytes/1048576,total=m.memory_total_bytes/1048576;updateMeterTrack('cpuMeterTrack',cpu==null?0:cpu);updateMeterTrack('ramMeterTrack',ram);$('cpuMeterValue').textContent=cpu==null?'—':Math.round(cpu)+'%';$('ramMeterValue').textContent=Math.round(ram)+'% ('+Math.round(used)+' / '+Math.round(total)+' МБ)';}catch(e){$('cpuMeterValue').textContent='—';$('ramMeterValue').textContent='—';}}
-document.addEventListener("DOMContentLoaded",()=>{observeNumberFields();bindRuleEditorClose();bindSmartHelp();bindDiagnosticOutside();theme();$("themeToggle").onclick=()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";localStorage.setItem("hr-theme",t);theme();};$("menuToggle").onclick=()=>$("sidebar").classList.toggle("open");$("refreshButton").onclick=loadData;const logout=$("logoutButton");if(logout)logout.onclick=async()=>{try{await fetch("/auth/logout",{method:"POST",credentials:"same-origin"});}finally{location.replace("/login");}};document.querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>setPage(b.dataset.page));loadData();pollSystemMetrics();setInterval(pollSystemMetrics,3000);setInterval(pollConnectionSelections,5000);setInterval(pollSmartHealth,5000);setInterval(pollNetworkMonitor,5000);});
+let panelUpdateTimer=null,panelUpdateData=null,panelUpdatePolling=false,panelUpdatePending=false;
+const panelUpdateBusy=phase=>['checking','downloading','verifying','installing','restarting','rollback'].includes(phase);
+function closePanelUpdate(){
+ $('panelUpdateOverlay')?.remove();clearInterval(panelUpdateTimer);panelUpdateTimer=null;
+}
+function drawPanelUpdate(){
+ const target=$('panelUpdateContent');if(!target)return;
+ const d=panelUpdateData||{},busy=panelUpdatePending||panelUpdateBusy(d.phase);
+ const phases={checking:'Проверка обновлений…',downloading:'Загрузка сборки…',verifying:'Проверка файла…',installing:'Установка…',restarting:'Перезапуск службы…',rollback:'Откат…'};
+ const row=(label,value)=>'<div class="info-row"><span>'+label+'</span><b>'+esc(value||'—')+'</b></div>';
+ const status=d.message||phases[d.phase]||'';
+ target.innerHTML=row('Установленная версия',d.installed==='dev'?'Сборка разработки':d.installed)+row('Архитектура',String(d.architecture||'').toUpperCase())+(d.available&&d.available!==d.installed?row('Доступная версия',d.available):'')+(status?'<div class="panel-update-status '+(d.phase==='error'||d.phase==='unavailable'||d.phase==='recovery_required'?'panel-update-error':'')+'" role="status">'+esc(status)+'</div>':'')+(d.notes&&d.ready?'<details open><summary>Изменения</summary><pre class="panel-update-notes">'+esc(d.notes)+'</pre></details>':'')+(busy?'<div class="panel-update-progress" role="progressbar" aria-label="Ход обновления"><span></span></div>':'')+'<div class="dns-modal-footer"><button type="button" class="button primary" id="panelUpdateAction" '+(busy||d.phase==='recovery_required'?'disabled':'')+'>'+ (busy?(phases[d.phase]||'Выполняется…'):d.ready?'Обновить HydraRoute Core':'Проверить обновления')+'</button></div>';
+ $('panelUpdateAction').onclick=()=>panelUpdateAction(d.ready?'install':'check',d.available);
+}
+async function pollPanelUpdate(){
+ if(panelUpdatePolling||panelUpdatePending||!$('panelUpdateOverlay'))return;panelUpdatePolling=true;
+ try{const d=await api('/v1/panel/update');if(!$('panelUpdateOverlay'))return;panelUpdateData=d;drawPanelUpdate();if(d.phase==='done')$('panelUpdateButton')?.classList.remove('has-update');else if(d.ready)$('panelUpdateButton')?.classList.add('has-update');}
+ catch(e){if(!$('panelUpdateOverlay'))return;if(panelUpdateBusy(panelUpdateData?.phase)){panelUpdateData={...panelUpdateData,phase:'restarting',message:'Восстановление связи со службой…'};}else panelUpdateData={...panelUpdateData,ready:false,phase:'error',message:e.message};drawPanelUpdate();}
+ finally{panelUpdatePolling=false;}
+}
+async function panelUpdateAction(action,tag){
+ if(panelUpdatePending)return;panelUpdatePending=true;drawPanelUpdate();
+ try{panelUpdateData=await api('/v1/panel/update','POST',{action,...(action==='install'?{tag}: {})});}
+ catch(e){panelUpdateData={...panelUpdateData,ready:false,phase:'error',message:e.message};}
+ finally{panelUpdatePending=false;drawPanelUpdate();}
+}
+function openPanelUpdate(){
+ if($('panelUpdateOverlay'))return;
+ const el=document.createElement('div');el.id='panelUpdateOverlay';el.className='dns-modal-overlay';el.innerHTML='<section class="dns-add-modal panel-update-modal" role="dialog" aria-modal="true" aria-labelledby="panelUpdateTitle"><div class="section-title"><h2 id="panelUpdateTitle">Обновление HydraRoute Core</h2><button type="button" class="copy-btn" id="panelUpdateClose" aria-label="Закрыть">×</button></div><div id="panelUpdateContent"></div></section>';
+ document.body.append(el);$('panelUpdateClose').onclick=closePanelUpdate;el.onclick=e=>{if(e.target===el)closePanelUpdate();};drawPanelUpdate();pollPanelUpdate();panelUpdateTimer=setInterval(pollPanelUpdate,1500);
+}
+document.addEventListener("DOMContentLoaded",()=>{observeNumberFields();$("panelUpdateButton").onclick=openPanelUpdate;document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("panelUpdateOverlay"))closePanelUpdate();});bindRuleEditorClose();bindSmartHelp();bindDiagnosticOutside();theme();$("themeToggle").onclick=()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";localStorage.setItem("hr-theme",t);theme();};$("menuToggle").onclick=()=>$("sidebar").classList.toggle("open");$("refreshButton").onclick=loadData;const logout=$("logoutButton");if(logout)logout.onclick=async()=>{try{await fetch("/auth/logout",{method:"POST",credentials:"same-origin"});}finally{location.replace("/login");}};document.querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>setPage(b.dataset.page));loadData();pollSystemMetrics();setInterval(pollSystemMetrics,3000);setInterval(pollConnectionSelections,5000);setInterval(pollSmartHealth,5000);setInterval(pollNetworkMonitor,5000);});
 })();

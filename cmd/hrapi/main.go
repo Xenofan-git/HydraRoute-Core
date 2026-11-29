@@ -12,6 +12,7 @@ import (
 
 	"hydraroute.local/core/internal/api"
 	"hydraroute.local/core/internal/geodata"
+	"hydraroute.local/core/internal/panelupdate"
 	hrruntime "hydraroute.local/core/internal/runtime"
 )
 
@@ -25,7 +26,17 @@ func main() {
 	refreshInterval := flag.Duration("refresh-interval", 0, "automatic profile refresh interval; 0 disables the scheduler")
 	retryMin := flag.Duration("retry-min", 30*time.Second, "minimum automatic refresh retry delay")
 	retryMax := flag.Duration("retry-max", 15*time.Minute, "maximum automatic refresh retry delay")
+	version := flag.Bool("version", false, "print panel version")
+	agent := flag.Bool("update-agent", false, "run local privileged update agent")
 	flag.Parse()
+	if *version {
+		fmt.Println(panelupdate.Version)
+		return
+	}
+	if *agent {
+		fatal(panelupdate.ServeAgent())
+		return
+	}
 	if *xray == "" || *config == "" {
 		fatal(fmt.Errorf("-xray and -config are required"))
 	}

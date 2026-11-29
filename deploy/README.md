@@ -25,3 +25,28 @@ sudo systemctl enable --now hydraroute-core.service
 The unit uses `Restart=on-failure` with a five-second delay and no start-rate lockout. Its `-autostart` option restores the last validated Xray configuration and starts Xray. When SmartDNS is enabled in the saved configuration, Core starts its sidecar after the Core DNS policy resolver is ready. Core supervises unexpected Xray and SmartDNS exits with bounded exponential retry delays (5 seconds up to 5 minutes); an explicit Stop action disables recovery for that component until it is started again. Health Monitor probes SmartDNS DNS readiness as well as process state.
 
 A first-install system with no saved Xray configuration remains safely unconfigured; add profiles and prepare a valid configuration before expecting Xray to start. SmartDNS remains off unless its saved configuration is enabled.
+
+## Optional panel updater (Linux ARM64 / AMD64)
+
+The top-bar cloud button checks the latest stable release of Xenofan-git/HydraRoute-Core. The ordinary Core service remains unprivileged. A separate root-owned update agent communicates through a group-restricted local Unix socket; no TCP listener or sudo rule is added. The agent downloads only fixed asset names from this repository, validates SHA256 and ELF architecture, atomically replaces the Core executable, and verifies the new version and previous Xray running state via the local health endpoint. Failed readiness triggers binary rollback; a durable pending marker allows interrupted installs to be recovered at agent startup. Application data is not overwritten by the installer. This is binary rollback, not a rollback of application data migrations. The checksum is release integrity verification, not an independent cryptographic signature.
+
+One-time bootstrap after transferring the architecture-appropriate versioned binary and the unit to the device (run as administrator, using the actual downloaded filenames):
+
+```sh
+sudo install -m 0755 hrapi-linux-arm64 /usr/local/libexec/hydraroute/hrapi-update-agent
+sudo cp -a /usr/local/libexec/hydraroute/hrapi /usr/local/libexec/hydraroute/hrapi.before-updater
+sudo install -m 0755 hrapi-linux-arm64 /usr/local/libexec/hydraroute/hrapi
+sudo install -m 0644 hydraroute-update.service /etc/systemd/system/hydraroute-update.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now hydraroute-update.service
+sudo systemctl restart hydraroute-core.service
+```
+
+The updater assumes the documented binary path, systemd service name, local health API at 127.0.0.1:17890, and service group hydraroute. The root helper is a separate executable so replacing or failing to start Core cannot prevent its recovery. Future helper revisions require an administrator to update that separate executable and restart the helper. Avoid changing configuration or starting other administrative operations during a binary installation. Core/Xray can be briefly unavailable during restart. An unrecoverable pending update blocks further installs until an administrator repairs it.
+
+For future releases from a reviewed clean checkout:
+```sh
+deploy/build-panel-release.sh v0.2.0 /tmp/hrcore-release
+# Only after tests pass and the version is approved:
+gh release create v0.2.0 --target "$(git rev-parse HEAD)" /tmp/hrcore-release/hrapi-linux-amd64 /tmp/hrcore-release/hrapi-linux-arm64 /tmp/hrcore-release/SHA256SUMS --title "HydraRoute Core v0.2.0" --notes "Release notes"
+```

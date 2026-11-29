@@ -1858,3 +1858,48 @@ test('selected GeoSite list uses themed scrolling and default target uses medium
   }
  }finally{for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
+
+test('panel updater checks first, installs only available version and resumes polling',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
+ let stage='idle',calls=[],reads=0;
+ try{
+  await page.route('**/v1/panel/update',async r=>{
+   const method=r.request().method();
+   if(method==='POST'){const body=r.request().postDataJSON();calls.push(body);stage=body.action==='check'?'checking':'downloading';reads=0;}
+   else if(stage==='checking'&&++reads>=1)stage='available';
+   else if(stage==='downloading'&&++reads>=1)stage='restarting';
+   else if(stage==='restarting'&&++reads>=3)stage='done';
+   if(method==='GET'&&stage==='restarting'&&reads===2)return r.fulfill({status:503,json:{error:'service restarting'}});
+   await r.fulfill({json:{installed:stage==='done'?'v0.2.0':'v0.1.0',architecture:'arm64',phase:stage,available:['available','downloading','restarting','done'].includes(stage)?'v0.2.0':'',notes:'Test release notes',ready:stage==='available',message:stage==='done'?'Обновление установлено':''}});
+  });
+  await page.goto(baseURL);
+  await page.locator('#panelUpdateButton').click();
+  const modal=page.locator('#panelUpdateOverlay'),action=page.locator('#panelUpdateAction');
+  await modal.getByText('v0.1.0',{exact:true}).waitFor();
+  assert.equal(await action.innerText(),'Проверить обновления');
+  assert.equal(await modal.getByRole('button',{name:'Обновить HydraRoute Core',exact:true}).count(),0);
+  await action.click();
+  await modal.getByRole('button',{name:'Обновить HydraRoute Core',exact:true}).waitFor();
+  assert.equal(calls.length,1);assert.deepEqual(calls[0],{action:'check'});
+  assert.match(await modal.innerText(),/Test release notes/);
+  await action.click();
+  await modal.getByRole('progressbar').waitFor();
+  await modal.getByText('Обновление установлено',{exact:true}).waitFor();
+  assert.equal(await action.innerText(),'Проверить обновления');
+  assert.deepEqual(calls[1],{action:'install',tag:'v0.2.0'});
+  await modal.getByText('v0.2.0',{exact:true}).waitFor();
+  await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
+ }finally{await page.close();}
+});
+
+test('panel updater current version never offers install',async()=>{
+ const page=await browser.newPage({viewport:{width:390,height:844}});page.setDefaultTimeout(7000);let checked=false;
+ try{
+  await page.route('**/v1/panel/update',r=>{if(r.request().method()==='POST')checked=true;return r.fulfill({json:{installed:'v0.1.0',architecture:'amd64',phase:checked?'current':'idle',ready:false,message:checked?'Установлена последняя версия':''}});});
+  await page.goto(baseURL);await page.locator('#panelUpdateButton').click();
+  await page.locator('#panelUpdateContent').getByText('v0.1.0',{exact:true}).waitFor();
+  await page.locator('#panelUpdateAction').click();
+  await page.getByText('Установлена последняя версия',{exact:true}).waitFor();
+  assert.equal(await page.locator('#panelUpdateAction').innerText(),'Проверить обновления');
+ }finally{await page.close();}
+});
