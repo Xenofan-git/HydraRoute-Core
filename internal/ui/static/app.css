@@ -1531,3 +1531,12 @@ body{min-height:100vh}
 .rule-geo-technical textarea{width:100%;margin-top:5px}
 #ruleGeoSelected{display:flex;flex-direction:column;flex-wrap:nowrap}
 #ruleGeoSelected .rule-geo-readable-row{flex:none}
+
+/* Shared alignment for every outgoing route, including the fixed catch-all. */
+.rules-workspace .rules-table .rules-outgoing{text-align:center;vertical-align:middle;min-width:132px}
+.rules-workspace .rules-outgoing .rule-route-badge{justify-content:center;max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;text-align:center}
+.rules-workspace .rules-outgoing .rules-default-trigger{display:block;margin:0 auto;box-sizing:border-box}
+.rules-destination-main{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.rules-destination-name{min-width:0;overflow-wrap:anywhere;font-weight:500}
+.rules-destination-source{font-size:12px;color:var(--muted);margin-top:3px;overflow-wrap:anywhere}
+.rules-destination-main .rules-count{flex:none}

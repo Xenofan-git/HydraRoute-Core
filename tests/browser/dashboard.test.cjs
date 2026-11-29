@@ -1521,3 +1521,37 @@ test('GeoData selected categories show one readable row with original identity p
   assert.deepEqual(savedRouting.rules[0].values,[raw]);
  }finally{await page.close();for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
 });
+
+test('routing table shows readable GeoData destination and aligns all outgoing targets',async()=>{
+ const original=JSON.parse(JSON.stringify(routing)),previousSave=savedRouting;
+ const file='hr-geosite-RoscomVPN-'+'a'.repeat(64)+'.dat',raw='ext:'+file+':apple';
+ try{
+  Object.assign(routing,{enabled:true,default_action:'direct',default_profile_id:'',rules:[
+   {id:'geo',name:'Geo',enabled:true,match_type:'domain',values:[raw,'geosite:google','domain:example.test'],action:'profile',profile_id:'foreign'},
+   {id:'direct',name:'Direct',enabled:true,match_type:'domain',values:['domain:direct.test'],action:'direct'},
+   {id:'blocked',name:'Block',enabled:true,match_type:'domain',values:['domain:block.test'],action:'block'}
+  ]});
+  for(const width of [1280,390]){
+   const page=await browser.newPage({viewport:{width,height:844}});page.setDefaultTimeout(7000);
+   try{
+    await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,base_source:'Geo-Aggregator',assets:[{name:'geosite.dat',available:true}],extra_assets:[{name:file,source:'RoscomVPN',kind:'geosite',available:true}]}}));
+    await page.goto(baseURL);
+    const dest=page.locator('[data-rule="0"] .rules-destination');
+    await dest.getByText('apple',{exact:true}).waitFor();
+    assert.match(await dest.innerText(),/RoscomVPN · GeoSite/);
+    assert.doesNotMatch(await dest.innerText(),/aaaaaa|ext:hr-/);
+    assert.equal(await dest.locator('.rules-count').innerText(),'+2');
+    const title=await dest.locator('.rules-destination-values').getAttribute('title');
+    assert.match(title,/apple — RoscomVPN · GeoSite/);
+    assert.doesNotMatch(title,/aaaaaa/);
+    await page.locator('#routingDefaultTrigger').waitFor();
+    const centers=await page.locator('.rules-outgoing .rule-route-badge,#routingDefaultTrigger').evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return r.left+r.width/2;}));
+    assert.equal(centers.length,4);
+    assert.ok(Math.max(...centers)-Math.min(...centers)<=1.5,JSON.stringify(centers));
+    assert.deepEqual(await page.locator('.rule-route-badge').allTextContents(),['foreign','DIRECT','BLOCKED']);
+    await page.locator('[data-edit-rule="0"]').click();
+    assert.match(await page.locator('#ruleGeoValues').inputValue(),new RegExp(raw));
+   }finally{await page.close();}
+  }
+ }finally{for(const k of Object.keys(routing))delete routing[k];Object.assign(routing,original);savedRouting=previousSave;}
+});
