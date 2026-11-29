@@ -1344,3 +1344,33 @@ test('GeoData version details expose exact verified hashes without implying a re
   assert.equal(await details.nth(0).locator('code').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
  }finally{await page.close();}
 });
+
+test('GeoData saved sources distinguish matching hashes, other local versions and unavailable files', async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:900}});page.setDefaultTimeout(5000);
+ let unavailable=false;
+ try{
+  const sources=['Match','Different','NoHash','Unavailable','Missing','UnknownHash'].map(name=>({name,geosite_url:'https://example.test/'+name+'.dat',geosite_sha256:name==='NoHash'?'':'a'.repeat(64)}));
+  await page.route('**/v1/geodata/catalog',r=>r.fulfill({json:{sources}}));
+  await page.route('**/v1/geodata/status',r=>unavailable?r.fulfill({status:503,json:{error:'fixture unavailable'}}):r.fulfill({json:{ready:true,extra_install_ready:true,assets:[{name:'geosite.dat',available:true,sha256:'c'.repeat(64)}],extra_assets:[
+   {name:'match.dat',source:'Match',kind:'geosite',available:true,sha256:'A'.repeat(64)},
+   {name:'older.dat',source:'Match',kind:'geosite',available:true,sha256:'b'.repeat(64)},
+   {name:'different.dat',source:'Different',kind:'geosite',available:true,sha256:'b'.repeat(64)},
+   {name:'nohash.dat',source:'NoHash',kind:'geosite',available:true,sha256:'b'.repeat(64)},
+   {name:'bad.dat',source:'Unavailable',kind:'geosite',available:false,sha256:'a'.repeat(64)},
+   {name:'unknown.dat',source:'UnknownHash',kind:'geosite',available:true}
+  ]}}));
+  await page.goto(baseURL);
+  await page.getByText('API подключён',{exact:true}).waitFor();
+  await page.locator('.nav-item[data-page="hydra"]').click();
+  const summary=page.locator('[data-hydra-section="geo"] > summary');
+  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  const card=name=>page.locator('#geoSources .geo-source-card').filter({has:page.getByText(name,{exact:true})});
+  for(const [name,status] of Object.entries({Match:'SHA-256 совпадает',Different:'другая SHA-256',NoHash:'SHA-256 источника не задана',Unavailable:'файл недоступен',Missing:'не загружен',UnknownHash:'SHA-256 файла неизвестна'})){
+   await card(name).getByText('GeoSite — '+(status.includes('SHA-256')?'установлен · ':'')+status,{exact:true}).waitFor();
+  }
+  unavailable=true;
+  await page.locator('#geoReload').click();
+  await card('Match').getByText('GeoSite — статус недоступен',{exact:true}).waitFor();
+  await card('Missing').getByText('GeoSite — статус недоступен',{exact:true}).waitFor();
+ }finally{await page.close();}
+});
