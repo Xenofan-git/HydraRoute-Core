@@ -1,213 +1,327 @@
 # HydraRoute Core
 
-**ARM64-ready VPN routing and Xray load-balancing core for Debian and Ubuntu.**
+**Debian / Ubuntu · Linux ARM64 & AMD64 · Xray 26.11.9**
 
-HydraRoute Core is a Go-based service for managing multiple VPN subscription profiles and compiling them into an Xray configuration. It is designed for ARM64 devices such as NanoPi, as well as standard Linux systems.
-
-The project keeps subscription profiles isolated: each enabled profile receives its own loopback-only SOCKS5 endpoint and Xray balancer. An optional shared SOCKS5 inbound can apply ordered domain/IP rules and route traffic to a profile balancer, DIRECT, or BLOCK. The shared inbound is separate from the per-profile endpoints.
-
-> **Project status:** Active development / pre-production. The core, API, parser, configuration compiler, encrypted profile storage, and runtime supervisor are implemented and covered by automated tests. Production deployment and integration with a host's network policy remain separate steps.
-
-## Key features
-
-- **Multi-profile architecture** — manage independent subscription profiles without mixing their nodes.
-- **Subscription parsing** — supports VLESS, VMess, Trojan, Shadowsocks, SOCKS5, and HTTP(S) proxy links.
-- **Transport support** — TCP, WebSocket, gRPC, XHTTP, and HTTPUpgrade where supported by the protocol and Xray.
-- **Xray configuration compiler** — generates profile-specific SOCKS5 inbounds, outbounds, balancers, routing rules, and observability settings.
-- **Load balancing** — supports random, round-robin, and least-ping strategies.
-- **Encrypted profile storage** — subscription source data is encrypted at rest using AES-256-GCM.
-- **HRNeo-style subscription manager** — per-profile server selection, select-all/clear-all, offline exclusion, keyword keep/exclude filters, automatic refresh interval, and Save/Cancel.
-- **Live server measurements** — separate ICMP echo and per-outbound Xray Observatory delay/status, streamed to the dashboard; stale or unavailable measurements are never presented as fresh.
-- **Per-profile refresh scheduling** — each URL subscription has its own auto-update toggle and interval; cached subscription bodies are encrypted with the profile and reused between due refreshes.
-- **Selection persistence** — stores manual/automatic node selection and exclusions without persisting raw subscription credentials in selection state.
-- **Embedded web dashboard** — responsive Midnight + Violet interface with dark/light themes, profile cards, shared SOCKS5 routing editor, and runtime controls.
-- **Shared SOCKS5 routing** — optional dedicated inbound with ordered domain/IP rules, profile/DIRECT/BLOCK actions, and an explicit default route.
-- **Local REST API** — loopback-only API for health, runtime status, profile management, routing configuration, refresh, selection operations, GeoIP/GeoSite readiness, and Watchlist status.
-- **HRNeo-compatible Watchlist** — Core-owned Unix socket with MATCH/DUMP line protocol, rank-based suffix matching, bounded DUMP streaming, and a read-only status endpoint. GeoSite Domain/Full keys are expanded from the installed data file; non-enumerable patterns are reported as partial coverage.
-- **Core DNS policy resolver** — disabled by default, loopback-only UDP/TCP listener, Do53/DoT/HTTPS-only DoH upstreams, DHCP DNS discovery, host overrides, explicit rules, HRDNS longest-suffix block/allow lists for A/AAAA/SVCB/HTTPS records, source refresh scheduling, statistics, and managed Xray DNS integration. When SmartDNS is active it is the exclusive upstream; failures do not fall back to public DNS. Managed sources include the seven built-in HRNeo presets (HaGeZi Light/Multi/Pro, OISD small/big, AdGuard DNS Filter, StevenBlack) as well as custom HTTP(S) URLs. Separate persistent custom block and allow text lists are editable in the DNS dashboard and are merged into the same Core policy snapshot.
-- **SmartDNS Release48.4 sidecar** — optional loopback-only DNS data plane with per-profile SOCKS-pinned upstream groups. The Core DNS resolver remains in front to enforce blocklist policy before profile-specific upstream selection.
-- **Health Monitor and event journal** — periodic/manual read-only checks, fail/recovery hysteresis, resource metrics, bounded private event history, and live SSE updates in the dashboard.
-- **Runtime supervision** — validates candidate configurations with Xray before activation and preserves the last known-good configuration on refresh failures.
-- **Scheduled refresh** — independent per-profile schedules with capped exponential retry; disabled unless configured.
-- **ARM64 and AMD64 builds** — cross-compilation for Linux ARM64/AArch64 and AMD64.
-
-## Architecture
-
-```text
-Subscription source
-       |
-       v
-Profile parser and selection state
-       |
-       v
-HydraRoute configuration compiler
-       |
-       v
-One profile = one SOCKS5 inbound + one balancer
-       |
-       +-------------------------------+
-       |                               |
-       v                               v
-Per-profile SOCKS5              Optional shared SOCKS5
-       |                               |
-       v                               v
-Profile balancer              Ordered domain/IP rules
-                                       |
-                                       v
-                              Profile / DIRECT / BLOCK
-       |                               |
-       +---------------+---------------+
-                       |
-                       v
-                  Xray runtime
-       |
-       v
-Applications / router policy (configured separately)
-```
-
-Each profile has an independent loopback SOCKS5 endpoint. The optional shared inbound is also loopback-only and has an explicit default action so unmatched traffic cannot fall through to Xray's first outbound. The embedded dashboard is served by the same loopback API at `http://127.0.0.1:17890/`. The generated configuration does not install system routes, modify firewall rules, change DNS settings, or reconfigure network interfaces.
-
-## Supported protocols
-
-| Protocol | Supported link formats |
-|---|---|
-| VLESS | TCP, WebSocket, gRPC, XHTTP, HTTPUpgrade; TLS and REALITY where compatible |
-| VMess | TCP, WebSocket, gRPC, XHTTP; TLS |
-| Trojan | TCP, WebSocket, gRPC, XHTTP; TLS |
-| Shadowsocks | SIP002 and legacy links |
-| SOCKS5 | Proxy links |
-| HTTP / HTTPS | Proxy links |
-
-Protocol and transport combinations are validated against the bundled Xray version. REALITY is not accepted with WebSocket or HTTPUpgrade in the current implementation.
-
-**Not currently supported:** Hysteria2 outbound (not supported by the Xray engine used by this project) and IDN hostname normalization.
-
-## Components
-
-- `hrapi` — local REST API and runtime supervisor.
-- `hrcore` — core command-line application and configuration functionality.
-- `hrparse` — subscription/link parsing utility.
-- **Xray** — proxy engine used to run the compiled configuration.
-
-## Security model
-
-- API listens on `127.0.0.1` by default; non-loopback bind addresses are rejected.
-- API requests validate the loopback client and Host authority. Browser Origin checks require an exact authority match, including the port.
-- Mutating API requests require JSON and enforce local-origin protections.
-- Subscription fetching applies size/time limits and SSRF protections.
-- Profile source data is encrypted at rest. The encryption key is stored separately from encrypted profile data.
-- Runtime configuration and state files use restrictive permissions.
-- Xray validates a candidate configuration before it replaces the active configuration.
-- The service does not require network administration capabilities and does not manage host routes or firewall rules.
-
-**Important:** Back up the profile encryption key together with the encrypted profile store. If the key is lost, encrypted profile data cannot be recovered. Keep the API bound to loopback; do not expose it directly to an untrusted network.
-
-## Build
-
-Requirements:
-
-- Go toolchain (see `go.mod` for the module version).
-- Linux, macOS, or Windows development environment; Linux is the primary deployment target.
-
-Run tests and static analysis:
-
-```sh
-gofmt -w .
-go test -count=1 ./...
-go vet ./...
-```
-
-Build Linux binaries:
-
-```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hrapi-linux-arm64 ./cmd/hrapi
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hrcore-linux-arm64 ./cmd/hrcore
-CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o hrparse-linux-arm64 ./cmd/hrparse
-
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o hrapi-linux-amd64 ./cmd/hrapi
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o hrcore-linux-amd64 ./cmd/hrcore
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o hrparse-linux-amd64 ./cmd/hrparse
-```
-
-The repository CI workflow runs formatting checks, tests, `go vet`, and Linux ARM64/AMD64 builds.
-
-## Runtime and deployment
-
-A systemd unit template and deployment notes are provided under `deploy/`. Review the deployment instructions and adapt paths and runtime settings to the target host before installation.
-
-The API defaults to `127.0.0.1:17890`. Xray executable and configuration paths must be supplied explicitly. Runtime auto-start and scheduled subscription refresh are opt-in settings.
-
-HydraRoute Core is designed to coexist with other proxy clients. Integrating its SOCKS5 endpoint into a router policy is an explicit, separate network-administration task; the core does not create global routes or alter existing routing policies.
-
-## Management API
-
-The embedded dashboard uses the loopback-only API. The shared routing configuration is persisted in a private `routing.json` file under the configured state directory. Each profile card has a **Серверы** action: it opens the HRNeo-style subscription manager. Selection is stored separately from keep/exclude filters, so changing filters does not destroy manual picks. Direct/manual links bypass subscription filters. URL subscription bodies are cached inside the encrypted profile store; per-profile auto-refresh fetches only due sources and uses cached bodies for the rest. The original two measurement columns are kept distinct: ICMP echo is a host-level reachability test, while proxy delay and `offline` state come from the running Xray Observatory.
-
-- GET /v1/geodata/status — inspect the fixed GeoIP/GeoSite assets, sizes and SHA-256.
-- GET /v1/watchlist/status — inspect the local MATCH/DUMP socket and partial-coverage counters.
-- The Core Watchlist socket is created only after a shared routing configuration has been successfully prepared. Its path is /var/lib/hydraroute/state/watchlist.sock (mode 0600); it never reuses HRNeo's /var/run/hrneo.sock.
-- MATCH <name> removes one trailing dot, lowercases, checks exact and parent suffixes, and chooses the lowest numeric rank. DUMP streams T, K, and END records. Targets map to Core profile IDs, DIRECT, or BLOCK; IP-only targets may appear in T, but IP/CIDR entries are not domain K records.
-- GeoSite Domain/Full records are expanded; GeoSite Plain/Regex and Xray keyword/regexp patterns are not enumerable concrete keys and are reported as partial coverage by /v1/watchlist/status.
-- `GET /v1/profiles` — list profile metadata.
-- `POST /v1/profiles` and `DELETE /v1/profiles` — create and delete profiles.
-- `POST /v1/profiles/refresh` — compile stored subscriptions and prepare the Xray configuration.
-- `POST /v1/profiles/preview` — prepare the credential-free server list, per-profile filters, selection state, and auto-refresh settings for the subscription manager.
-- `PUT /v1/profiles` — update profile settings, filters, auto-refresh schedule, and manual Picked/Excluded selection together; the runtime configuration is validated before activation.
-- `POST /v1/profiles/refresh` — refresh all subscriptions, or only the selected profile when `profile_id` is supplied.
-- `GET /v1/observatory/status?profile_id=<id>` — read real Xray Observatory results for the selected profile.
-- `GET /v1/profiles/ping?profile_id=<id>` — Server-Sent Events stream matching HRweb's `proxy.pingServers` interaction: `links`, separate per-node `echo` (ICMP) and `ping` (Xray proxy delay/alive) events, then `done`. The Xray Observatory API exposes status retrieval but no force-probe RPC, so this stream waits for the next real observation cycle; it does not fabricate results or restart Xray.
-- `GET /v1/selections?profile_id=<id>` and `PUT /v1/selections` — retained for backwards compatibility. The dashboard now saves profile filters and selection together through `PUT /v1/profiles`. Missing server identities are retained for review; an empty manual pool is supported and omits that profile's balancer.
-- `GET /v1/routing` and `PUT /v1/routing` — read, validate, persist, and apply shared SOCKS5 routing rules.
-- `GET /v1/runtime` and `POST /v1/runtime` — inspect and control the managed Xray process.
-- `GET /v1/refresh/status` — inspect scheduled refresh status.
-
-Mutating endpoints require a same-origin JSON request. The dashboard does not expose the API beyond loopback.
-
-## Current limitations
-
-- Hysteria2 is not supported by the current Xray-based engine.
-- IDN hostname normalization is not implemented.
-- Host routing, firewall, DNS, and router-policy integration are intentionally outside the core's scope.
-- Review dependency provenance and licensing before redistribution or public binary releases.
-
-## License
-
-No license has been added yet. Until a license is published, the source is not granted an open-source redistribution license. Check the provenance and licensing of bundled third-party components separately.
+[Русский](#русский) · [English](#english) · [Releases](https://github.com/Xenofan-git/HydraRoute-Core/releases) · [Issues](https://github.com/Xenofan-git/HydraRoute-Core/issues)
 
 ---
 
-**HydraRoute Core** — independent profiles, controlled routing, and Xray-based load balancing.
+## Русский
 
-### Dashboard browser tests
+### О проекте
 
-The CI test job runs Playwright against the embedded dashboard assets with a local API fixture. It exercises the subscription manager, streamed echo/proxy ping events, offline exclusion, keyword filtering without losing manual picks, per-profile auto-refresh settings, and empty manual-pool handling. The browser is Chromium headless; the test fixture does not start Xray or modify host networking.
+**HydraRoute Core** — самостоятельная система управления прокси-подключениями, балансировкой и раздельной маршрутизацией для Debian и Ubuntu. Она рассчитана на одноплатные компьютеры (NanoPi, NanoPC и другие ARM64-устройства), обычные компьютеры и серверы AMD64. Не требует KeeneticOS или Entware.
 
-## Optional Core DNS resolver
+Проект развивает идеи оригинального **[HydraRoute Neo для Keenetic / Entware](https://github.com/Ground-Zerro/HydraRoute/tree/main/Neo)** (автор Ground-Zerro). [Оригинальный репозиторий HydraRoute](https://github.com/Ground-Zerro/HydraRoute). Core — самостоятельная реализация для Linux с иной архитектурой, а не пакет Entware и не официальная сборка автора HRNeo.
 
-The resolver is an opt-in Core component. It is disabled by default and binds only to `127.0.0.1` (UDP and TCP, default port `5353`). Supported upstreams are classic DNS (Do53), DNS-over-TLS (DoT), and DNS-over-HTTPS (DoH; HTTPS is mandatory and redirects cannot downgrade to HTTP). The resolver supports ordered upstream fallback, hosts overrides, custom domain block/allow rules, and optional query statistics. Truncated Do53 UDP replies are retried over TCP; blocked AAAA requests do not fall through to upstreams.
+**Возможности:**
+- Веб-панель, независимые подписки, фильтры и автоматическое обновление серверов.
+- Отдельные SOCKS5 для подключений и общий SOCKS5 с правилами по доменам, IP и геокатегориям, выбором балансировщика, Direct или Block.
+- Собственный модифицированный Xray 26.11.9 (`4e91203`): адаптивный Observatory, ручные опросы, контрольные проверки при потере WAN и полный опрос после восстановления.
+- Smart Health Monitor, Watchdog, журнал событий и расширенная диагностика на 24 часа.
+- Управление GeoIP/GeoSite, диагностика пересечения правил, DNS Do53/DoT/DoH, статистика и блокировка рекламы.
+- Автозапуск через systemd, отдельный агент обновления панели и зашифрованное хранение подписок.
 
-- `GET /v1/dns`, `PUT /v1/dns` — read or transactionally update resolver configuration.
-- `POST /v1/dns/service` with `start` or `stop` — manage the resolver and update only the Core-owned Xray configuration.
-- `POST /v1/dns/check` — resolve a test domain through the configured Core upstreams.
+Core не меняет системные маршруты, сетевые интерфейсы, firewall или системный DNS. Подключение роутера или приложений к его SOCKS5 настраивается отдельно. Опциональный SmartDNS — отдельная зависимость, не входит в базовый установщик.
 
-Automatic provider discovery reads the active default-route interface and DHCP-provided DNS options. It does not use `resolv.conf` as a provider source. Core DNS does not change `/etc/resolv.conf`, NetworkManager settings, system DNS, host routes, firewall rules, or LAN interception.
+### 1. Требования
 
-DNS now has two deliberately separate layers:
+| Параметр | Поддержка |
+|---|---|
+| ОС | Debian / Ubuntu с systemd |
+| ARM64 | aarch64, 64-битная ОС |
+| AMD64 | x86_64, 64-битная ОС |
+| ARMv7 / i386 | Не поддерживаются |
+| Доступ | Права sudo/root для установки; HTTPS-доступ к GitHub |
 
-- **Core DNS policy resolver** (loopback UDP/TCP, default `127.0.0.1:5353`) owns hosts, explicit rules, blocklist/allowlist evaluation and statistics. Blocklists are fetched and parsed by the persistent source manager, retain last-known-good data after failed refreshes, and support manual refresh plus a global daily local-time schedule (default `04:30`, configurable interface binding). Block/allow decisions use HRDNS longest-suffix semantics: the most-specific matching suffix wins; allow wins only at the same exact suffix. Managed blocklists apply to A, AAAA, SVCB and HTTPS queries; blocked queries receive the HRDNS-style NOERROR/SOA negative answer (30-second TTL and pinned default SOA tuple), while other record types continue upstream resolution.
-- **SmartDNS Release48.4 sidecar** (loopback, default `127.0.0.1:5354`) owns profile-specific upstream selection. Each enabled profile receives its own SOCKS-pinned upstream group. When SmartDNS is started through the API, Core DNS becomes its exclusive policy front: blocked queries are answered before forwarding, and all other queries go only to SmartDNS. A SmartDNS failure returns SERVFAIL; it never falls back to public/DHCP DNS and bypasses the profile path. SmartDNS cannot be started unless the Core DNS policy resolver is running, and the policy resolver cannot be stopped while SmartDNS is running.
+Для начала проверьте архитектуру:
 
-Both services remain disabled unless explicitly enabled. The Core DNS resolver does not edit system DNS, install routes, or modify firewall rules. Managed URL blocklists and configured block/allow domain sets are evaluated by the Core DNS policy front using HRDNS longest-suffix precedence. The SmartDNS compiler emits only profile-routing domain sets; it does not emit native SmartDNS address rules for block/allow sets, avoiding inherited-address-flag conflicts such as a child block beneath a parent allow. The Core policy front is refreshed when either managed lists or SmartDNS configuration changes. CI validates the policy precedence tests and the pinned SmartDNS runtime under AMD64 and ARM64/QEMU; deployment and runtime acceptance on NanoPi remain pending. This is not yet a claim of complete HRNeo DNS parity.
+```bash
+uname -m
+cat /etc/os-release
+```
 
-## Operations: Health Monitor and event journal
+Установите необходимые системные утилиты:
 
-HydraRoute Core exposes a read-only local Health Monitor and a structured event journal:
+```bash
+sudo apt update
+sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd
+```
 
-- `GET /v1/health/monitor` — latest component health and local system metrics.
-- `POST /v1/health/check` — run an immediate health check.
-- `GET /v1/health/settings`, `PUT /v1/health/settings` — configure interval, timeout, failure and recovery thresholds.
-- `GET /v1/events?limit=100&after_id=0` — read the bounded event history.
-- `GET /v1/events/stream?after_id=0` — receive structured events over Server-Sent Events.
-- `DELETE /v1/events` — clear the local event history.
+### 2. Установка HydraRoute Core
 
-The journal retains at most 500 records and is stored in the private Core state directory. Event messages deliberately exclude subscription URLs, credentials, raw request bodies and generated configuration contents. Health checks inspect only Core-owned services, GeoIP/GeoSite readiness, Watchlist state, and read-only local disk/memory metrics. They do not change host routes, firewall rules, interfaces, or system DNS.
+Один и тот же установщик подходит для ARM64 и AMD64. Он автоматически определяет архитектуру, скачивает соответствующие бинарники Core и **нашего модифицированного Xray**, проверяет SHA256, ELF-архитектуру и версии. Оригинальный штатный Xray вместо модифицированного не устанавливается.
+
+Скачайте установщик из [официального релиза v1.0.0](https://github.com/Xenofan-git/HydraRoute-Core/releases/tag/v1.0.0):
+
+```bash
+curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+```
+
+Перед запуском от root просмотрите скрипт и выполните проверку комплекта без установки:
+
+```bash
+less install.sh
+bash install.sh --verify-only
+```
+
+Затем выполните чистую установку:
+
+```bash
+sudo bash install.sh
+```
+
+Установщик создаёт служебного пользователя `hydraroute`, приватный каталог состояния, устанавливает панель, Xray и агент обновления, включает две службы systemd. Если найдена существующая установка или сохранённое состояние, чистая установка прекращается без перезаписи данных. Контрольные суммы проверяют целостность файлов релиза, но не являются независимой цифровой подписью.
+
+### 3. Проверка установки
+
+```bash
+systemctl status hydraroute-core --no-pager
+systemctl status hydraroute-update --no-pager
+/usr/local/libexec/hydraroute/hrapi -version
+/usr/local/libexec/hydraroute/xray version
+curl -fsS http://127.0.0.1:17890/healthz
+```
+
+Ожидаемые версии: Core `v1.0.0`, Xray `26.11.9`, коммит `4e91203`. На чистой установке API может быть здоровым при `runtime.configured=false` и `runtime.running=false`: сначала нужны подключения и подготовленная конфигурация.
+
+### 4. Доступ к веб-панели
+
+На самом устройстве откройте **http://127.0.0.1:17890/**. Для удалённого доступа с компьютера используйте SSH-туннель:
+
+```bash
+ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP
+```
+
+Замените `USER` и `SERVER_IP` на своего пользователя и IP/имя сервера (в том числе адрес Tailscale при наличии). Оставьте SSH-сессию открытой и откройте тот же адрес в браузере на компьютере. Не публикуйте локальный API напрямую в интернет.
+
+### 5. Первоначальная настройка
+
+1. В разделе «Hydra» / GeoData загрузите необходимые базы GeoIP и GeoSite. Готовые источники доступны в панели. Проверяйте наличие нужных категорий; дополнительные базы могут отображаться отдельно от стандартных файлов.
+2. В «Подключения» добавьте подписку или поддерживаемые ссылки. Выберите серверы, фильтры, стратегию балансировки и параметры обновления.
+3. Подготовьте конфигурацию и запустите Xray, если он ещё не запущен. В «Монитор» убедитесь, что первый полный опрос завершился.
+4. При необходимости включите общий SOCKS5 и создайте правила маршрутизации. Учитывайте порядок правил и последнее правило «По умолчанию».
+5. При необходимости включите службу DNS, настройте DNS-серверы и блокировку рекламы.
+6. В Smart Health Monitor проверьте адаптивное управление Observatory. При использовании модифицированного Xray и включённом адаптивном режиме управление должно быть доступно после начального опроса.
+
+Порты SOCKS5 задаются настройками профилей. Они не должны совпадать друг с другом. Подключайте приложения к соответствующим локальным SOCKS5, используя указанный в панели порт.
+
+### 6. Автозапуск и журнал
+
+Установщик включает автоматический запуск обеих служб. Проверить:
+
+```bash
+systemctl is-enabled hydraroute-core hydraroute-update
+sudo journalctl -u hydraroute-core -n 100 --no-pager
+sudo journalctl -u hydraroute-core -f
+```
+
+Для отдельного перезапуска Core:
+
+```bash
+sudo systemctl restart hydraroute-core
+```
+
+Это может кратковременно прервать трафик. При наличии сохранённой валидной конфигурации Core восстанавливает Xray при старте. Расширенная диагностика сохраняет срок действия на диске и возвращается к обычному режиму после 24 часов; не запускайте новую суточную сессию без необходимости.
+
+### 7. Обновление и резервное копирование
+
+Кнопка обновления в панели проверяет новые стабильные версии **Core**, проверяет хеш и архитектуру, сохраняет прежний бинарник и выполняет проверку работоспособности с откатом при неудаче. Установленная версия не обновляется повторно только из-за замены файлов в релизе с тем же номером.
+
+Для уже работающей стандартной установки, где запущен Xray, доступно отдельное обновление **только Xray**:
+
+```bash
+curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+sudo bash install.sh --xray-only
+```
+
+Скрипт проверяет сохранённую конфигурацию новым Xray, сохраняет старый бинарник, заменяет его и проверяет запуск Core. При неудачной проверке запуска восстанавливается предыдущий бинарник. Профили, правила, DNS, GeoData и службы не перезаписываются. Не выполняйте во время других административных операций. При аварийном отключении питания в момент ручной замены автоматический откат не гарантирован; резервная копия остаётся. Нестандартные установки обновляйте вручную.
+
+| Назначение | Путь |
+|---|---|
+| Бинарники | `/usr/local/libexec/hydraroute/` |
+| Конфигурация Xray | `/var/lib/hydraroute/config/xray.json` |
+| Состояние и подписки | `/var/lib/hydraroute/state/` |
+| GeoData | `/var/lib/hydraroute/state/geo-assets/` |
+| Журнал диагностики | `/var/lib/hydraroute/state/diagnostics/` |
+| Ключ шифрования подписок | `/var/lib/hydraroute/state/profiles/profiles.key` |
+
+Перед обновлением сохраняйте приватную резервную копию всего `/var/lib/hydraroute`, включая ключ шифрования, и индивидуальных настроек systemd. Храните копию в защищённом месте; не публикуйте её в GitHub Issues.
+
+### 8. Установка без доступа к GitHub с целевого устройства
+
+Скачайте на другом компьютере из релиза `install.sh`, `SHA256SUMS`, `hrapi-linux-<arch>`, `xray-linux-<arch>`, `hydraroute-core.service`, `hydraroute-update.service`, `hydraroute-core.conf`, где `<arch>` — `arm64` или `amd64`. Перенесите файлы в один каталог на целевом устройстве:
+
+```bash
+bash install.sh --verify-only --bundle .
+sudo bash install.sh --bundle .
+```
+
+Для обновления только Xray: `sudo bash install.sh --xray-only --bundle .`
+
+### Статус и исходники
+
+В релизе v1.0.0 опубликованы обе архитектуры Core и модифицированного Xray, соответствующие исходники Xray и лицензия MPL-2.0. Core и Xray совместно проверены на ARM64-устройстве T6; AMD64 и ARM64 Xray прошли интеграционные проверки (ARM64 также через QEMU). Проверки установочного комплекта и изолированный запуск службы прошли; полная приёмка установщика на чистых Debian/Ubuntu обеих архитектур и физические испытания отказов ещё продолжаются. Тег v1.0.0 исторический; фактические ревизии сборок указаны в описании релиза.
+
+[Техническая документация](docs/TECHNICAL.md) · [Актуальная ветка разработки](https://github.com/Xenofan-git/HydraRoute-Core/tree/integration/t6-ui-geodata-20261129) · [Подробности сборки Xray](https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/Xray-BUILD-MANIFEST.txt)
+
+---
+
+## English
+
+### About the project
+
+**HydraRoute Core** is a standalone proxy connection manager, load balancer and split-routing service for Debian and Ubuntu. It targets ARM64 single-board computers (NanoPi, NanoPC and others) as well as AMD64 computers and servers. It does not require KeeneticOS or Entware.
+
+The project builds on the ideas of **[HydraRoute Neo for Keenetic / Entware](https://github.com/Ground-Zerro/HydraRoute/tree/main/Neo)** by Ground-Zerro. [Original HydraRoute repository](https://github.com/Ground-Zerro/HydraRoute). Core is an independent Linux implementation with a different architecture, not an Entware package or an official HRNeo build.
+
+**Features:**
+- Embedded web dashboard, independent subscriptions, node filters and scheduled refresh.
+- Per-profile and optional shared SOCKS5 listeners with ordered domain, IP and GeoData rules, balancer, Direct and Block targets.
+- Custom Xray 26.11.9 (`4e91203`): adaptive Observatory, manual rounds, offline sentinel checks and full probing after WAN recovery.
+- Smart Health Monitor, watchdog, event history and 24-hour extended diagnostics.
+- GeoIP/GeoSite management, rule overlap diagnostics, Do53/DoT/DoH DNS, statistics and ad blocking.
+- systemd autostart, separate panel update agent and encrypted subscription storage.
+
+Core does not change host routes, interfaces, firewall or system DNS. Router/application integration with its SOCKS5 endpoints is configured separately. Optional SmartDNS is a separate dependency, not included in the base installer.
+
+### 1. Requirements
+
+| Item | Support |
+|---|---|
+| OS | Debian / Ubuntu with systemd |
+| ARM64 | aarch64, 64-bit OS |
+| AMD64 | x86_64, 64-bit OS |
+| ARMv7 / i386 | Not supported |
+| Access | sudo/root for installation; HTTPS access to GitHub |
+
+Check the target architecture:
+
+```bash
+uname -m
+cat /etc/os-release
+```
+
+Install the required system utilities:
+
+```bash
+sudo apt update
+sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd
+```
+
+### 2. Install HydraRoute Core
+
+One installer supports both ARM64 and AMD64. It detects the architecture, downloads the matching Core and **our modified Xray** binaries, and validates SHA256, ELF architecture and version. Stock Xray is not substituted for the modified engine.
+
+Download the installer from the [official v1.0.0 release](https://github.com/Xenofan-git/HydraRoute-Core/releases/tag/v1.0.0):
+
+```bash
+curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+```
+
+Review the script and verify the package without installing it:
+
+```bash
+less install.sh
+bash install.sh --verify-only
+```
+
+Run a fresh installation:
+
+```bash
+sudo bash install.sh
+```
+
+The installer creates a dedicated `hydraroute` service account and private state directory, installs the panel, Xray and update agent, and enables both systemd services. Existing installations or state are refused rather than overwritten. Checksums provide release integrity verification, not an independent digital signature.
+
+### 3. Verify installation
+
+```bash
+systemctl status hydraroute-core --no-pager
+systemctl status hydraroute-update --no-pager
+/usr/local/libexec/hydraroute/hrapi -version
+/usr/local/libexec/hydraroute/xray version
+curl -fsS http://127.0.0.1:17890/healthz
+```
+
+Expected versions: Core `v1.0.0`, Xray `26.11.9`, revision `4e91203`. A healthy fresh API can report `runtime.configured=false` and `runtime.running=false`: connections and a prepared configuration are required first.
+
+### 4. Open the web dashboard
+
+On the device itself, open **http://127.0.0.1:17890/**. For remote access, create an SSH tunnel from your computer:
+
+```bash
+ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP
+```
+
+Replace `USER` and `SERVER_IP` with your own account and host address (a Tailscale address can also be used when available). Keep the SSH session open and visit the same URL in your local browser. Do not expose the loopback API directly to the internet.
+
+### 5. Initial configuration
+
+1. In the Hydra / GeoData section, download the GeoIP and GeoSite databases you need. Built-in providers are available. Check the required categories; additional databases can appear separately from standard files.
+2. In Connections, add a subscription or supported links. Select nodes, filters, balancing strategy and refresh settings.
+3. Prepare the configuration and start Xray if it is not running. In Monitor, confirm completion of the first full probe round.
+4. If needed, enable the shared SOCKS5 listener and configure routing rules. Respect rule order and the final default rule.
+5. Optionally enable the DNS service and configure resolvers and ad blocking.
+6. Check Smart Health Monitor for adaptive Observatory management. With the modified Xray and adaptive mode enabled, management should become available after initial probing.
+
+SOCKS5 ports are defined by profile settings and must be distinct. Configure applications to use the appropriate local SOCKS5 endpoint and the port shown in the panel.
+
+### 6. Autostart and logs
+
+Both services are enabled by the installer. To check them:
+
+```bash
+systemctl is-enabled hydraroute-core hydraroute-update
+sudo journalctl -u hydraroute-core -n 100 --no-pager
+sudo journalctl -u hydraroute-core -f
+```
+
+Restart Core separately when necessary:
+
+```bash
+sudo systemctl restart hydraroute-core
+```
+
+This can briefly interrupt traffic. Core restores Xray from a saved, valid configuration at startup. Extended diagnostics persist their deadline across restarts and return to normal logging after 24 hours; avoid restarting the 24-hour window unnecessarily.
+
+### 7. Updates and backups
+
+The panel update button checks newer stable **Core** releases, verifies checksum and architecture, backs up the previous executable and performs readiness checks with rollback on failure. Replacing assets under the same release version does not automatically trigger a reinstall.
+
+For an existing standard installation with Xray running, use the separate **Xray-only** update:
+
+```bash
+curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+sudo bash install.sh --xray-only
+```
+
+The script validates the saved configuration using the candidate Xray, backs up the old executable, replaces it and checks Core readiness. Failed readiness restores the old binary. Profiles, routing, DNS, GeoData and installed service files are not overwritten. Avoid concurrent administrative changes. Automatic rollback is not guaranteed if power is lost during the manual swap; the backup remains. Nonstandard deployments require manual updates.
+
+| Purpose | Path |
+|---|---|
+| Executables | `/usr/local/libexec/hydraroute/` |
+| Xray config | `/var/lib/hydraroute/config/xray.json` |
+| State and subscriptions | `/var/lib/hydraroute/state/` |
+| GeoData | `/var/lib/hydraroute/state/geo-assets/` |
+| Diagnostic journal | `/var/lib/hydraroute/state/diagnostics/` |
+| Profile encryption key | `/var/lib/hydraroute/state/profiles/profiles.key` |
+
+Before updates, keep a private backup of the whole `/var/lib/hydraroute` directory including its encryption key, and any customized systemd settings. Keep backups secure; do not upload them to public GitHub issues.
+
+### 8. Offline release installation
+
+If the target cannot reach GitHub, download `install.sh`, `SHA256SUMS`, `hrapi-linux-<arch>`, `xray-linux-<arch>`, `hydraroute-core.service`, `hydraroute-update.service` and `hydraroute-core.conf` from the release on another computer. Replace `<arch>` with `arm64` or `amd64`. Transfer the files to one directory on the target:
+
+```bash
+bash install.sh --verify-only --bundle .
+sudo bash install.sh --bundle .
+```
+
+For Xray-only updates: `sudo bash install.sh --xray-only --bundle .`
+
+### Status and source
+
+Release v1.0.0 includes Core and modified Xray binaries for both architectures, corresponding Xray source and its MPL-2.0 license. The Core/Xray pairing has been verified on the ARM64 T6 device; AMD64 and ARM64 Xray integration checks passed (ARM64 also under QEMU). Installer verification and isolated service startup passed; complete clean-host installer acceptance on Debian/Ubuntu for both architectures and physical fault testing remain in progress. The original v1.0.0 tag is historical; actual binary revisions are recorded in the release notes.
+
+[Technical documentation](docs/TECHNICAL.md) · [Current development branch](https://github.com/Xenofan-git/HydraRoute-Core/tree/integration/t6-ui-geodata-20261129) · [Xray build manifest](https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/Xray-BUILD-MANIFEST.txt)
