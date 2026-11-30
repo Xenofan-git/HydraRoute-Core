@@ -61,10 +61,18 @@ func TestRealOfflineSentinels(t *testing.T) {
 		}
 	}
 	var hits atomic.Int64
-	var online, stall atomic.Bool
+	var online, stall, manualHold atomic.Bool
+	manualRelease := make(chan struct{})
 	online.Store(soak)
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
+		if manualHold.Load() {
+			select {
+			case <-manualRelease:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if !online.Load() {
 			if stall.Load() {
 				select {
@@ -284,12 +292,24 @@ func TestRealOfflineSentinels(t *testing.T) {
 		t.Fatal(rr.Code, rr.Body.String())
 	}
 	before := hits.Load()
+	// Keep the actual round in flight until the duplicate request has been
+	// rejected. A completed round may legitimately be followed by a new one.
+	manualHold.Store(true)
+	defer func() {
+		select {
+		case <-manualRelease:
+		default:
+			close(manualRelease)
+		}
+	}()
 	if rr = call("POST", "/v1/health/probe"); rr.Code != 202 {
 		t.Fatal(rr.Code, rr.Body.String())
 	}
 	if rr = call("POST", "/v1/health/probe"); rr.Code != 409 {
 		t.Fatal("duplicate accepted", rr.Code)
 	}
+	close(manualRelease)
+	manualHold.Store(false)
 	wait("manual completion", func() bool { s.pollManualRound(ctx); return s.manualProbe.status == "completed" })
 	if rr = call("GET", "/v1/health/smart"); rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &dto) != nil || dto["manual_status"] != "completed" || dto["last_tracked_full"] == nil || hits.Load()-before != int64(nodes) {
 		t.Fatal(rr.Code, rr.Body.String(), hits.Load()-before)
