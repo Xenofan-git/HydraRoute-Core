@@ -134,7 +134,7 @@ The repository CI workflow runs formatting checks, tests, `go vet`, and Linux AR
 
 ## Runtime and deployment
 
-A systemd unit template and deployment notes are provided under `deploy/`. Review the deployment instructions and adapt paths and runtime settings to the target host before installation.
+The release provides a single AMD64/ARM64 Linux installer including the modified Xray engine required by adaptive Observatory. See [deployment instructions](deploy/README.md) for verification, fresh installation and a manual Xray-only upgrade. The panel Update Agent updates Core only.
 
 The API defaults to `127.0.0.1:17890`. Xray executable and configuration paths must be supplied explicitly. Runtime auto-start and scheduled subscription refresh are opt-in settings.
 

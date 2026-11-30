@@ -11,7 +11,7 @@ Group=hydraroute
 StateDirectory=hydraroute
 StateDirectoryMode=0700
 WorkingDirectory=/usr/local/libexec/hydraroute
-Environment=XRAY_LOCATION_ASSET=/usr/local/libexec/hydraroute
+Environment=XRAY_LOCATION_ASSET=/var/lib/hydraroute/state/geo-assets
 ExecStart=/usr/local/libexec/hydraroute/hrapi -listen 127.0.0.1:17890 -xray /usr/local/libexec/hydraroute/xray -config /var/lib/hydraroute/config/xray.json -state-dir /var/lib/hydraroute/state -restore-config=true -autostart -refresh-interval=6h -retry-min=30s -retry-max=15m
 Restart=on-failure
 RestartSec=5s

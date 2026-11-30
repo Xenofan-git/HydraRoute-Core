@@ -1,0 +1,143 @@
+#!/bin/bash
+# HydraRoute Core v1.0.0 — Debian/Ubuntu, AMD64/ARM64.
+set -euo pipefail
+umask 077
+release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0
+revision=4e91203
+mode=install
+bundle=
+die() { echo "ERROR: $*" >&2; exit 1; }
+usage() { echo "Usage: $0 [--verify-only | --xray-only] [--bundle DIR]"; }
+while (($#)); do
+ case "$1" in
+ --verify-only) mode=verify; shift;;
+ --xray-only) mode=xray; shift;;
+ --bundle) (($# >= 2)) || die "Missing bundle directory"; bundle="$2"; shift 2;;
+ -h|--help) usage; exit 0;;
+ *) usage; die "Unknown argument: $1";;
+ esac
+done
+[[ $(uname -s) = Linux ]] || die "Linux required"
+case "$(uname -m)" in
+ x86_64) arch=amd64; machine=3e00;;
+ aarch64|arm64) arch=arm64; machine=b700;;
+ *) die "Unsupported architecture: $(uname -m)";;
+esac
+for c in sha256sum awk od tr mktemp install; do command -v "$c" >/dev/null || die "Required command missing: $c"; done
+[[ "$mode" = verify || $EUID = 0 ]] || die "Run installation as root (sudo)"
+if [[ -z "$bundle" ]]; then command -v curl >/dev/null || die "curl required"; fi
+work=$(mktemp -d "${TMPDIR:-/var/tmp}/hrcore-install.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+fetch() {
+ local name="$1"
+ if [[ -n "$bundle" ]]; then
+  cp -- "$bundle/$name" "$work/$name"
+ else
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 300 --retry 2 "$release/$name" -o "$work/$name"
+ fi
+}
+verify() {
+ local name="$1" sum
+ sum=$(awk -v n="$name" '$2==n || $2=="*"n {if (++c!=1 || length($1)!=64 || $1 !~ /^[[:xdigit:]]+$/) exit 2; h=$1} END {if(c!=1 || length(h)!=64) exit 2; print h}' "$work/SHA256SUMS") || die "Missing/duplicate/invalid checksum: $name"
+ (cd "$work"; printf '%s  %s\n' "$sum" "$name" | sha256sum -c -) || die "Checksum mismatch: $name"
+}
+elf() {
+ local f="$1" header em
+ header=$(od -An -tx1 -N6 "$f" | tr -d ' \n')
+ em=$(od -An -tx1 -j18 -N2 "$f" | tr -d ' \n')
+ [[ "$header" = 7f454c460201 && "$em" = "$machine" ]] || die "Wrong ELF architecture: $f"
+}
+fetch SHA256SUMS
+[[ $(wc -c <"$work/SHA256SUMS") -le 65536 ]] || die "Manifest too large"
+files=("xray-linux-$arch")
+if [[ "$mode" != xray ]]; then
+ files+=("hrapi-linux-$arch" hydraroute-core.service hydraroute-update.service hydraroute-core.conf)
+fi
+for f in "${files[@]}"; do fetch "$f"; verify "$f"; done
+elf "$work/xray-linux-$arch"
+chmod 755 "$work/xray-linux-$arch"
+[[ $("$work/xray-linux-$arch" version) == *"$revision"* ]] || die "Unexpected Xray revision"
+if [[ "$mode" != xray ]]; then
+ elf "$work/hrapi-linux-$arch"
+ chmod 755 "$work/hrapi-linux-$arch"
+ [[ $("$work/hrapi-linux-$arch" -version) = v1.0.0 ]] || die "Unexpected Core version"
+fi
+echo "Verified HydraRoute release v1.0.0 / Xray $revision / $arch"
+[[ "$mode" != verify ]] || exit 0
+for c in systemctl curl python3 flock runuser; do command -v "$c" >/dev/null || die "Required command missing: $c"; done
+exec 9>/run/lock/hydraroute-install.lock
+flock -n 9 || die "Another installer is running"
+lib=/usr/local/libexec/hydraroute
+state=/var/lib/hydraroute
+unit=hydraroute-core.service
+health() {
+ local require_running="$1" i
+ for ((i=0;i<30;i++)); do
+  if curl -fsS --max-time 2 http://127.0.0.1:17890/healthz 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]=="ok" and (sys.argv[1]!="true" or d["runtime"]["running"])' "$require_running" 2>/dev/null; then return 0; fi
+  sleep 1
+ done
+ return 1
+}
+if [[ "$mode" = xray ]]; then
+ # Explicit existing-install upgrade only. Never overwrite Core, agent,
+ # service units, GeoData, profiles, DNS settings or saved routing.
+ [[ -d "$lib" && ! -L "$lib" && -f "$lib/xray" && ! -L "$lib/xray" ]] || die "Standard installed Xray not found"
+ [[ $(systemctl show "$unit" -p User --value) = hydraroute ]] || die "Nonstandard service user; upgrade manually"
+ exec_start=$(systemctl show "$unit" -p ExecStart --value)
+ [[ "$exec_start" == *"-xray $lib/xray"* && "$exec_start" == *"-config $state/config/xray.json"* ]] || die "Nonstandard runtime paths; upgrade manually"
+ systemctl is-active --quiet "$unit" || die "Core must be active before upgrade"
+ running=$(curl -fsS --max-time 5 http://127.0.0.1:17890/healthz | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["runtime"]["running"]).lower())')
+ [[ "$running" = true ]] || die "Xray must be running; upgrade manually if stopped"
+ # Use actual configured asset directory; refuse ambiguous/nonstandard env.
+ envline=$(systemctl show "$unit" -p Environment --value)
+ asset=
+ for entry in $envline; do
+  case "$entry" in XRAY_LOCATION_ASSET=*) asset=${entry#XRAY_LOCATION_ASSET=};; esac
+ done
+ [[ "$asset" = /* && -d "$asset" ]] || die "Cannot determine active GeoData directory"
+ config="$state/config/xray.json"
+ [[ -f "$config" && ! -L "$config" ]] || die "Saved Xray configuration required; upgrade manually"
+ stage=$(mktemp "$lib/.xray-stage.XXXXXXXX")
+ backup=$(mktemp "$lib/xray.before-4e91203.XXXXXXXX")
+ install -m 0755 "$work/xray-linux-$arch" "$stage"
+ if ! runuser -u hydraroute -- env XRAY_LOCATION_ASSET="$asset" "$stage" run -test -config "$config"; then
+  rm -f -- "$stage" "$backup"; die "Candidate config validation failed; existing Xray unchanged"
+ fi
+ cp -p -- "$lib/xray" "$backup"
+ mv -f -- "$stage" "$lib/xray"
+ if systemctl restart "$unit" && health "$running"; then
+  echo "Xray upgraded; backup: $backup"
+ else
+  echo "Readiness failed; restoring $backup" >&2
+  install -m 0755 "$backup" "$lib/.xray-rollback"
+  mv -f -- "$lib/.xray-rollback" "$lib/xray"
+  systemctl restart "$unit" && health "$running" || die "Rollback readiness failed; backup retained: $backup"
+  die "Candidate rejected; previous Xray restored"
+ fi
+ exit 0
+fi
+# Fresh installation only: never silently replace an existing installation.
+for path in "$lib" "$state" /etc/systemd/system/hydraroute-core.service /etc/systemd/system/hydraroute-update.service /etc/sysusers.d/hydraroute-core.conf; do
+ [[ ! -e "$path" && ! -L "$path" ]] || die "Existing installation or state: $path. Use --xray-only or manual upgrade."
+done
+for u in hydraroute-core.service hydraroute-update.service; do
+ [[ $(systemctl show "$u" -p LoadState --value) = not-found ]] || die "Existing systemd unit: $u"
+done
+command -v systemd-sysusers >/dev/null || die "systemd-sysusers required"
+install -d -m 0755 "$lib"
+install -m 0755 "$work/hrapi-linux-$arch" "$lib/hrapi"
+install -m 0755 "$work/hrapi-linux-$arch" "$lib/hrapi-update-agent"
+install -m 0755 "$work/xray-linux-$arch" "$lib/xray"
+install -d -m 0755 /etc/sysusers.d
+install -m 0644 "$work/hydraroute-core.conf" /etc/sysusers.d/hydraroute-core.conf
+systemd-sysusers /etc/sysusers.d/hydraroute-core.conf
+install -d -m 0700 -o hydraroute -g hydraroute "$state" "$state/config" "$state/state" "$state/state/geo-assets"
+install -m 0644 "$work/hydraroute-core.service" /etc/systemd/system/hydraroute-core.service
+install -m 0644 "$work/hydraroute-update.service" /etc/systemd/system/hydraroute-update.service
+systemctl daemon-reload
+if ! systemctl enable --now "$unit" hydraroute-update.service || ! health false || ! systemctl is-active --quiet hydraroute-update.service; then
+ systemctl disable --now "$unit" hydraroute-update.service || true
+ die "Startup failed; new files/state retained for diagnosis; no existing installation overwritten"
+fi
+echo "Installed. Local API: http://127.0.0.1:17890/"
+echo "Add GeoData and subscription profiles in the panel before preparing routes."

@@ -52,3 +52,21 @@ deploy/build-panel-release.sh v1.0.1 /tmp/hrcore-release
 # Only after tests pass and the version is approved:
 gh release create v1.0.1 --target "$(git rev-parse HEAD)" /tmp/hrcore-release/hrapi-linux-amd64 /tmp/hrcore-release/hrapi-linux-arm64 /tmp/hrcore-release/SHA256SUMS --title "HydraRoute Core v1.0.1" --notes "Release notes"
 ```
+
+## Release installer (AMD64 / ARM64)
+
+Download the installer from the v1.0.0 release, inspect it, then run:
+```sh
+curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+bash install.sh --verify-only
+sudo bash install.sh
+```
+The installer selects Linux x86_64 (AMD64) or aarch64 (ARM64), checks release SHA256 and ELF machine type, and verifies the Core version and modified Xray revision 4e91203. 32-bit ARM is not supported. Required tools: bash, curl, coreutils, awk, Python 3, util-linux, systemd/systemd-sysusers. Fresh installs create a private GeoData directory, install both executables and the update agent, and enable the two systemd services. Download the GeoData preset and add profiles in the panel before preparing routes. Existing installations/state are refused rather than overwritten. For offline verification/installation, place the required release assets and SHA256SUMS in a directory and use --bundle DIR.
+
+For a standard existing installation with Xray running:
+```sh
+sudo bash install.sh --xray-only
+```
+The script validates the candidate against the saved config as the service user, saves the previous executable, swaps Xray, restarts only the Core service, and checks health; a failed readiness check restores the old binary. Existing Core, updater, GeoData, subscriptions, routing and unit files are untouched. This is a manual dependency update; the panel Update Agent still updates Core only. Do not run during profile refresh or other administrative changes. A reboot/power cut during the manual swap is not an automatic rollback scenario; the saved backup remains available. Nonstandard installations need manual deployment. Checksums are release integrity checks, not independent signatures.
+
+The release's modified Xray source archive is the full corresponding source at 4e9120373ccc9f1ebae7dffeffaee012703c00f1, under MPL-2.0. See its included LICENSE and build manifest. The panel release retains the original version and tag; source revisions are documented in release notes.
