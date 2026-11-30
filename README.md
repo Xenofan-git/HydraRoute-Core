@@ -24,56 +24,41 @@
 
 Core не меняет системные маршруты, сетевые интерфейсы, firewall или системный DNS. Подключение роутера или приложений к его SOCKS5 настраивается отдельно. Опциональный SmartDNS — отдельная зависимость, не входит в базовый установщик.
 
-### 1. Требования
+### 1. Быстрая установка
 
-| Параметр | Поддержка |
-|---|---|
-| ОС | Debian / Ubuntu с systemd |
-| ARM64 | aarch64, 64-битная ОС |
-| AMD64 | x86_64, 64-битная ОС |
-| ARMv7 / i386 | Не поддерживаются |
-| Доступ | Права sudo/root для установки; HTTPS-доступ к GitHub |
-
-Для начала проверьте архитектуру:
+**Одна команда для Debian / Ubuntu (ARM64 и AMD64):**
 
 ```bash
-uname -m
-cat /etc/os-release
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh
 ```
 
-Установите необходимые системные утилиты:
+Установщик сам скачает HydraRoute Core, **наш модифицированный Xray 26.11.9 (`4e91203`)** и необходимые файлы служб, проверит контрольные суммы и архитектуру, установит агент обновления и включит автозапуск. Вручную скачивать отдельные бинарники не нужно.
+
+Требуется 64-битная Debian или Ubuntu с systemd, права sudo и доступ к GitHub. ARMv7 и i386 не поддерживаются. Если системные утилиты ещё не установлены, сначала выполните:
 
 ```bash
-sudo apt update
-sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd
+sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd
 ```
 
-### 2. Установка HydraRoute Core
+Существующая установка и сохранённые настройки не перезаписываются. Для обновления используйте раздел ниже.
 
-Один и тот же установщик подходит для ARM64 и AMD64. Он автоматически определяет архитектуру, скачивает соответствующие бинарники Core и **нашего модифицированного Xray**, проверяет SHA256, ELF-архитектуру и версии. Оригинальный штатный Xray вместо модифицированного не устанавливается.
+<details>
+<summary>Дополнительно: предварительный просмотр и проверка установщика</summary>
 
-Скачайте установщик из [официального релиза v1.0.0](https://github.com/Xenofan-git/HydraRoute-Core/releases/tag/v1.0.0):
-
-```bash
-curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
-```
-
-Перед запуском от root просмотрите скрипт и выполните проверку комплекта без установки:
+Если хотите проверить скрипт и пакет до запуска с правами root:
 
 ```bash
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
 less install.sh
 bash install.sh --verify-only
-```
-
-Затем выполните чистую установку:
-
-```bash
 sudo bash install.sh
 ```
 
-Установщик создаёт служебного пользователя `hydraroute`, приватный каталог состояния, устанавливает панель, Xray и агент обновления, включает две службы systemd. Если найдена существующая установка или сохранённое состояние, чистая установка прекращается без перезаписи данных. Контрольные суммы проверяют целостность файлов релиза, но не являются независимой цифровой подписью.
+Контрольные суммы проверяют целостность файлов релиза, но не являются независимой цифровой подписью.
 
-### 3. Проверка установки
+</details>
+
+### 2. Проверка установки
 
 ```bash
 systemctl status hydraroute-core --no-pager
@@ -85,7 +70,7 @@ curl -fsS http://127.0.0.1:17890/healthz
 
 Ожидаемые версии: Core `v1.0.0`, Xray `26.11.9`, коммит `4e91203`. На чистой установке API может быть здоровым при `runtime.configured=false` и `runtime.running=false`: сначала нужны подключения и подготовленная конфигурация.
 
-### 4. Доступ к веб-панели
+### 3. Доступ к веб-панели
 
 На самом устройстве откройте **http://127.0.0.1:17890/**. Для удалённого доступа с компьютера используйте SSH-туннель:
 
@@ -95,7 +80,7 @@ ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP
 
 Замените `USER` и `SERVER_IP` на своего пользователя и IP/имя сервера (в том числе адрес Tailscale при наличии). Оставьте SSH-сессию открытой и откройте тот же адрес в браузере на компьютере. Не публикуйте локальный API напрямую в интернет.
 
-### 5. Первоначальная настройка
+### 4. Первоначальная настройка
 
 1. В разделе «Hydra» / GeoData загрузите необходимые базы GeoIP и GeoSite. Готовые источники доступны в панели. Проверяйте наличие нужных категорий; дополнительные базы могут отображаться отдельно от стандартных файлов.
 2. В «Подключения» добавьте подписку или поддерживаемые ссылки. Выберите серверы, фильтры, стратегию балансировки и параметры обновления.
@@ -106,7 +91,7 @@ ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP
 
 Порты SOCKS5 задаются настройками профилей. Они не должны совпадать друг с другом. Подключайте приложения к соответствующим локальным SOCKS5, используя указанный в панели порт.
 
-### 6. Автозапуск и журнал
+### 5. Автозапуск и журнал
 
 Установщик включает автоматический запуск обеих служб. Проверить:
 
@@ -124,15 +109,14 @@ sudo systemctl restart hydraroute-core
 
 Это может кратковременно прервать трафик. При наличии сохранённой валидной конфигурации Core восстанавливает Xray при старте. Расширенная диагностика сохраняет срок действия на диске и возвращается к обычному режиму после 24 часов; не запускайте новую суточную сессию без необходимости.
 
-### 7. Обновление и резервное копирование
+### 6. Обновление и резервное копирование
 
 Кнопка обновления в панели проверяет новые стабильные версии **Core**, проверяет хеш и архитектуру, сохраняет прежний бинарник и выполняет проверку работоспособности с откатом при неудаче. Установленная версия не обновляется повторно только из-за замены файлов в релизе с тем же номером.
 
 Для уже работающей стандартной установки, где запущен Xray, доступно отдельное обновление **только Xray**:
 
 ```bash
-curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
-sudo bash install.sh --xray-only
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh --xray-only
 ```
 
 Скрипт проверяет сохранённую конфигурацию новым Xray, сохраняет старый бинарник, заменяет его и проверяет запуск Core. При неудачной проверке запуска восстанавливается предыдущий бинарник. Профили, правила, DNS, GeoData и службы не перезаписываются. Не выполняйте во время других административных операций. При аварийном отключении питания в момент ручной замены автоматический откат не гарантирован; резервная копия остаётся. Нестандартные установки обновляйте вручную.
@@ -148,7 +132,7 @@ sudo bash install.sh --xray-only
 
 Перед обновлением сохраняйте приватную резервную копию всего `/var/lib/hydraroute`, включая ключ шифрования, и индивидуальных настроек systemd. Храните копию в защищённом месте; не публикуйте её в GitHub Issues.
 
-### 8. Установка без доступа к GitHub с целевого устройства
+### 7. Установка без доступа к GitHub с целевого устройства
 
 Скачайте на другом компьютере из релиза `install.sh`, `SHA256SUMS`, `hrapi-linux-<arch>`, `xray-linux-<arch>`, `hydraroute-core.service`, `hydraroute-update.service`, `hydraroute-core.conf`, где `<arch>` — `arm64` или `amd64`. Перенесите файлы в один каталог на целевом устройстве:
 
@@ -185,56 +169,41 @@ The project builds on the ideas of **[HydraRoute Neo for Keenetic / Entware](htt
 
 Core does not change host routes, interfaces, firewall or system DNS. Router/application integration with its SOCKS5 endpoints is configured separately. Optional SmartDNS is a separate dependency, not included in the base installer.
 
-### 1. Requirements
+### 1. Quick installation
 
-| Item | Support |
-|---|---|
-| OS | Debian / Ubuntu with systemd |
-| ARM64 | aarch64, 64-bit OS |
-| AMD64 | x86_64, 64-bit OS |
-| ARMv7 / i386 | Not supported |
-| Access | sudo/root for installation; HTTPS access to GitHub |
-
-Check the target architecture:
+**One command for Debian / Ubuntu (ARM64 and AMD64):**
 
 ```bash
-uname -m
-cat /etc/os-release
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh
 ```
 
-Install the required system utilities:
+The installer automatically downloads HydraRoute Core, **our modified Xray 26.11.9 (`4e91203`)** and the required service files, verifies checksums and architecture, installs the update agent, and enables autostart. No separate binary downloads are necessary.
+
+Requires 64-bit Debian or Ubuntu with systemd, sudo privileges and GitHub access. ARMv7 and i386 are unsupported. If the required system utilities are missing, run:
 
 ```bash
-sudo apt update
-sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd
+sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd
 ```
 
-### 2. Install HydraRoute Core
+Existing installations and saved settings are not overwritten. For updates, see the section below.
 
-One installer supports both ARM64 and AMD64. It detects the architecture, downloads the matching Core and **our modified Xray** binaries, and validates SHA256, ELF architecture and version. Stock Xray is not substituted for the modified engine.
+<details>
+<summary>Optional: inspect and verify the installer first</summary>
 
-Download the installer from the [official v1.0.0 release](https://github.com/Xenofan-git/HydraRoute-Core/releases/tag/v1.0.0):
-
-```bash
-curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
-```
-
-Review the script and verify the package without installing it:
+To review the script and verify the package before running it as root:
 
 ```bash
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
 less install.sh
 bash install.sh --verify-only
-```
-
-Run a fresh installation:
-
-```bash
 sudo bash install.sh
 ```
 
-The installer creates a dedicated `hydraroute` service account and private state directory, installs the panel, Xray and update agent, and enables both systemd services. Existing installations or state are refused rather than overwritten. Checksums provide release integrity verification, not an independent digital signature.
+Checksums provide release integrity verification, not an independent digital signature.
 
-### 3. Verify installation
+</details>
+
+### 2. Verify installation
 
 ```bash
 systemctl status hydraroute-core --no-pager
@@ -246,7 +215,7 @@ curl -fsS http://127.0.0.1:17890/healthz
 
 Expected versions: Core `v1.0.0`, Xray `26.11.9`, revision `4e91203`. A healthy fresh API can report `runtime.configured=false` and `runtime.running=false`: connections and a prepared configuration are required first.
 
-### 4. Open the web dashboard
+### 3. Open the web dashboard
 
 On the device itself, open **http://127.0.0.1:17890/**. For remote access, create an SSH tunnel from your computer:
 
@@ -256,7 +225,7 @@ ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP
 
 Replace `USER` and `SERVER_IP` with your own account and host address (a Tailscale address can also be used when available). Keep the SSH session open and visit the same URL in your local browser. Do not expose the loopback API directly to the internet.
 
-### 5. Initial configuration
+### 4. Initial configuration
 
 1. In the Hydra / GeoData section, download the GeoIP and GeoSite databases you need. Built-in providers are available. Check the required categories; additional databases can appear separately from standard files.
 2. In Connections, add a subscription or supported links. Select nodes, filters, balancing strategy and refresh settings.
@@ -267,7 +236,7 @@ Replace `USER` and `SERVER_IP` with your own account and host address (a Tailsca
 
 SOCKS5 ports are defined by profile settings and must be distinct. Configure applications to use the appropriate local SOCKS5 endpoint and the port shown in the panel.
 
-### 6. Autostart and logs
+### 5. Autostart and logs
 
 Both services are enabled by the installer. To check them:
 
@@ -285,15 +254,14 @@ sudo systemctl restart hydraroute-core
 
 This can briefly interrupt traffic. Core restores Xray from a saved, valid configuration at startup. Extended diagnostics persist their deadline across restarts and return to normal logging after 24 hours; avoid restarting the 24-hour window unnecessarily.
 
-### 7. Updates and backups
+### 6. Updates and backups
 
 The panel update button checks newer stable **Core** releases, verifies checksum and architecture, backs up the previous executable and performs readiness checks with rollback on failure. Replacing assets under the same release version does not automatically trigger a reinstall.
 
 For an existing standard installation with Xray running, use the separate **Xray-only** update:
 
 ```bash
-curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
-sudo bash install.sh --xray-only
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh --xray-only
 ```
 
 The script validates the saved configuration using the candidate Xray, backs up the old executable, replaces it and checks Core readiness. Failed readiness restores the old binary. Profiles, routing, DNS, GeoData and installed service files are not overwritten. Avoid concurrent administrative changes. Automatic rollback is not guaranteed if power is lost during the manual swap; the backup remains. Nonstandard deployments require manual updates.
@@ -309,7 +277,7 @@ The script validates the saved configuration using the candidate Xray, backs up 
 
 Before updates, keep a private backup of the whole `/var/lib/hydraroute` directory including its encryption key, and any customized systemd settings. Keep backups secure; do not upload them to public GitHub issues.
 
-### 8. Offline release installation
+### 7. Offline release installation
 
 If the target cannot reach GitHub, download `install.sh`, `SHA256SUMS`, `hrapi-linux-<arch>`, `xray-linux-<arch>`, `hydraroute-core.service`, `hydraroute-update.service` and `hydraroute-core.conf` from the release on another computer. Replace `<arch>` with `arm64` or `amd64`. Transfer the files to one directory on the target:
 
