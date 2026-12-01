@@ -12,6 +12,7 @@ import (
 
 	"hydraroute.local/core/internal/api"
 	"hydraroute.local/core/internal/geodata"
+	"hydraroute.local/core/internal/panelauth"
 	"hydraroute.local/core/internal/panelupdate"
 	hrruntime "hydraroute.local/core/internal/runtime"
 )
@@ -28,6 +29,13 @@ func main() {
 	retryMax := flag.Duration("retry-max", 15*time.Minute, "maximum automatic refresh retry delay")
 	version := flag.Bool("version", false, "print panel version")
 	agent := flag.Bool("update-agent", false, "run local privileged update agent")
+	authInit := flag.Bool("auth-init", false, "initialize administrator password from stdin; existing credentials are never replaced")
+	authUser := flag.String("auth-user", "hydraroute", "administrator username for auth-init")
+	authSecure := flag.Bool("auth-secure-cookie", false, "require HTTPS for session cookies behind a trusted TLS reverse proxy")
+	httpsListen := flag.String("https-listen", "", "optional native HTTPS listen IP:port")
+	httpsAuthority := flag.String("https-authority", "", "exact HTTPS browser host[:port]")
+	httpsCert := flag.String("https-cert", "", "PEM certificate chain")
+	httpsKey := flag.String("https-key", "", "PEM private key")
 	flag.Parse()
 	if *version {
 		fmt.Println(panelupdate.Version)
@@ -37,6 +45,15 @@ func main() {
 		fatal(panelupdate.ServeAgent())
 		return
 	}
+	if *authInit {
+		fatal(panelauth.Provision(*stateDir, *authUser, os.Stdin))
+		fmt.Println("Administrator initialized. Restart the Core if it is already running.")
+		return
+	}
+	auth, err := panelauth.New(*stateDir, *authSecure)
+	fatal(err)
+	https, err := api.NewHTTPSConfig(*httpsListen, *httpsAuthority, *httpsCert, *httpsKey)
+	fatal(err)
 	if *xray == "" || *config == "" {
 		fatal(fmt.Errorf("-xray and -config are required"))
 	}
@@ -81,7 +98,7 @@ func main() {
 		cancel()
 		fatal(err)
 	}
-	server := api.NewWithOptions(supervisor, *stateDir, api.Options{RefreshInterval: *refreshInterval, RetryMin: *retryMin, RetryMax: *retryMax, AutoStart: *autoStart})
+	server := api.NewWithOptions(supervisor, *stateDir, api.Options{PanelAuth: auth, HTTPS: https, RefreshInterval: *refreshInterval, RetryMin: *retryMin, RetryMax: *retryMax, AutoStart: *autoStart})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Fprintf(os.Stderr, "HydraRoute API listening on %s (loopback only)\n", *listen)

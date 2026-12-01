@@ -124,6 +124,20 @@ for u in hydraroute-core.service hydraroute-update.service; do
  [[ $(systemctl show "$u" -p LoadState --value) = not-found ]] || die "Existing systemd unit: $u"
 done
 command -v systemd-sysusers >/dev/null || die "systemd-sysusers required"
+# Prompt before making any system changes. Password never appears in argv.
+[[ -r /dev/tty && -w /dev/tty ]] || die "Interactive terminal required to initialize panel credentials"
+read -r -p "Administrator login [hydraroute]: " auth_user </dev/tty
+auth_user=${auth_user:-hydraroute}
+[[ "$auth_user" =~ ^[a-zA-Z0-9._-]{1,64}$ ]] || die "Invalid administrator login"
+read -r -s -p "Administrator password (at least 12 bytes): " auth_password </dev/tty
+printf '\n' >/dev/tty
+read -r -s -p "Confirm password: " auth_confirm </dev/tty
+printf '\n' >/dev/tty
+[[ "$auth_password" == "$auth_confirm" ]] || die "Passwords do not match"
+auth_bytes=$(printf '%s' "$auth_password" | wc -c)
+[[ "$auth_bytes" -ge 12 && "$auth_bytes" -le 1024 ]] || die "Password must be 12–1024 bytes"
+unset auth_confirm
+
 install -d -m 0755 "$lib"
 install -m 0755 "$work/hrapi-linux-$arch" "$lib/hrapi"
 install -m 0755 "$work/hrapi-linux-$arch" "$lib/hrapi-update-agent"
@@ -132,6 +146,9 @@ install -d -m 0755 /etc/sysusers.d
 install -m 0644 "$work/hydraroute-core.conf" /etc/sysusers.d/hydraroute-core.conf
 systemd-sysusers /etc/sysusers.d/hydraroute-core.conf
 install -d -m 0700 -o hydraroute -g hydraroute "$state" "$state/config" "$state/state" "$state/state/geo-assets"
+printf '%s\n' "$auth_password" | runuser -u hydraroute -- "$lib/hrapi" -auth-init -auth-user "$auth_user" -state-dir "$state/state"
+unset auth_password
+
 install -m 0644 "$work/hydraroute-core.service" /etc/systemd/system/hydraroute-core.service
 install -m 0644 "$work/hydraroute-update.service" /etc/systemd/system/hydraroute-update.service
 systemctl daemon-reload

@@ -72,6 +72,8 @@ curl -fsS http://127.0.0.1:17890/healthz
 
 ### 3. Доступ к веб-панели
 
+Встроенная авторизация: при новой установке задайте логин и пароль администратора. Для существующих установок и прямого HTTPS без Nginx см. [инструкцию по авторизации](docs/PANEL-AUTH.md).
+
 На самом устройстве откройте **http://127.0.0.1:17890/**. Для удалённого доступа с компьютера используйте SSH-туннель:
 
 ```bash
@@ -216,6 +218,8 @@ curl -fsS http://127.0.0.1:17890/healthz
 Expected versions: Core `v1.0.0`, Xray `26.11.9`, revision `4e91203`. A healthy fresh API can report `runtime.configured=false` and `runtime.running=false`: connections and a prepared configuration are required first.
 
 ### 3. Open the web dashboard
+
+Native authentication is integrated into Core. Fresh installations prompt for administrator credentials; existing installations and direct HTTPS access without Nginx are covered in [the authentication guide](docs/PANEL-AUTH.md).
 
 On the device itself, open **http://127.0.0.1:17890/**. For remote access, create an SSH tunnel from your computer:
 

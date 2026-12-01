@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ import (
 	"hydraroute.local/core/internal/events"
 	"hydraroute.local/core/internal/geodata"
 	"hydraroute.local/core/internal/health"
+	"hydraroute.local/core/internal/panelauth"
 	"hydraroute.local/core/internal/panelupdate"
 	"hydraroute.local/core/internal/parser"
 	"hydraroute.local/core/internal/profiles"
@@ -69,6 +71,8 @@ type geoDataStatusResponse struct {
 }
 
 type Options struct {
+	PanelAuth       *panelauth.Manager
+	HTTPS           *HTTPSConfig
 	RefreshInterval time.Duration
 	RetryMin        time.Duration
 	RetryMax        time.Duration
@@ -308,6 +312,17 @@ func (s *Server) Serve(ctx context.Context, address string) error {
 	if ip == nil || !ip.IsLoopback() {
 		return fmt.Errorf("API listen address must be a literal loopback IP")
 	}
+	var httpsListener net.Listener
+	if cfg := s.refreshOpts.HTTPS; cfg != nil {
+		if s.refreshOpts.PanelAuth == nil {
+			return fmt.Errorf("HTTPS requires panel authentication")
+		}
+		httpsListener, err = net.Listen("tcp", cfg.address)
+		if err != nil {
+			return fmt.Errorf("HTTPS listen: %w", err)
+		}
+		defer httpsListener.Close()
+	}
 	defer s.closeWatchlist()
 	if s.diagnostics != nil {
 		s.diagnostics.StartAsync()
@@ -377,9 +392,21 @@ func (s *Server) Serve(ctx context.Context, address string) error {
 		cancel()
 	}
 	s.recordEvent("info", "api", "started", "HydraRoute Core API started")
-	srv := &http.Server{Addr: address, Handler: s.mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
-	serveErr := make(chan error, 1)
+	var handler http.Handler = s.mux
+	if s.refreshOpts.PanelAuth != nil {
+		handler = s.refreshOpts.PanelAuth.Wrap(handler, ui.Handler(), validLocalReadRequest)
+	}
+	srv := &http.Server{Addr: address, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
+	serveErr := make(chan error, 2)
+	defer srv.Close()
 	go func() { serveErr <- srv.Serve(listener) }()
+	var secureServer *http.Server
+	if httpsListener != nil {
+		cfg := s.refreshOpts.HTTPS
+		secureServer = &http.Server{Addr: cfg.address, Handler: cfg.handler(handler), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second}
+		defer secureServer.Close()
+		go func() { serveErr <- secureServer.Serve(tls.NewListener(httpsListener, cfg.tlsConfig)) }()
+	}
 	monitorCtx, monitorCancel := context.WithCancel(ctx)
 	monitorDone := make(chan struct{})
 	go func() { defer close(monitorDone); s.runHealthMonitor(monitorCtx) }()
@@ -407,6 +434,10 @@ func (s *Server) Serve(ctx context.Context, address string) error {
 	defer func() { schedulerCancel(); <-schedulerDone }()
 	select {
 	case err := <-serveErr:
+		_ = srv.Close()
+		if secureServer != nil {
+			_ = secureServer.Close()
+		}
 		recoveryCancel()
 		<-recoveryDone
 		monitorCancel()
@@ -449,6 +480,9 @@ func (s *Server) Serve(ctx context.Context, address string) error {
 		stopCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		shutdownErr := srv.Shutdown(stopCtx)
+		if secureServer != nil {
+			shutdownErr = errors.Join(shutdownErr, secureServer.Shutdown(stopCtx))
+		}
 		s.opMu.Lock()
 		var smartDNSErr error
 		if s.smartDNSRuntime != nil {
@@ -1619,18 +1653,8 @@ func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, limit int
 }
 
 func validLocalReadRequest(r *http.Request) bool {
-	remoteHost, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil || net.ParseIP(remoteHost) == nil || !net.ParseIP(remoteHost).IsLoopback() {
+	if !validRequestPeer(r) {
 		return false
-	}
-	host := r.Host
-	if parsedHost, _, splitErr := net.SplitHostPort(host); splitErr == nil {
-		host = parsedHost
-	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		if !strings.EqualFold(host, "localhost") {
-			return false
-		}
 	}
 	if !validLocalOrigin(r) {
 		return false
@@ -3446,22 +3470,12 @@ func validLocalOrigin(r *http.Request) bool {
 	}
 	// Compare the complete authority, including port. Matching only localhost
 	// would allow a page on localhost:3000 to pass a request to localhost:17890.
-	return strings.EqualFold(u.Host, r.Host)
+	return strings.EqualFold(u.Host, r.Host) && (r.TLS == nil || u.Scheme == "https")
 }
 
 func validLocalJSONRequest(r *http.Request) bool {
-	remoteHost, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil || net.ParseIP(remoteHost) == nil || !net.ParseIP(remoteHost).IsLoopback() {
+	if !validRequestPeer(r) {
 		return false
-	}
-	host := r.Host
-	if parsedHost, _, splitErr := net.SplitHostPort(host); splitErr == nil {
-		host = parsedHost
-	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-		if !strings.EqualFold(host, "localhost") {
-			return false
-		}
 	}
 	if !validLocalOrigin(r) {
 		return false

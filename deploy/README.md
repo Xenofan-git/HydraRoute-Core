@@ -5,7 +5,7 @@ This directory contains deployment templates only. Nothing here has been install
 - `systemd/hydraroute-core.service`: hardened systemd unit. It runs as an unprivileged `hydraroute` user, binds the API to loopback, validates/restores config at startup, uses explicit autostart, and schedules refresh every six hours with capped retries.
 - `sysusers/hydraroute-core.conf`: system user declaration.
 
-The unit has no host network capabilities and does not modify routes, firewall, DNS or interfaces. It needs ordinary outbound network access for subscription fetch and Xray proxy connections. Administer the loopback API only through an authenticated SSH/Tailscale tunnel.
+The unit has no host network capabilities and does not modify routes, firewall, DNS or interfaces. It needs ordinary outbound network access for subscription fetch and Xray proxy connections. Use the native login page via a loopback SSH/Tailscale tunnel, or explicitly configure the built-in HTTPS listener. See [panel authentication](../docs/PANEL-AUTH.md).
 
 Before installing, review `ExecStart`. It includes `-autostart`: Xray starts after a validated saved config is restored, and after successful scheduled/manual refresh. On a first install with no saved config the service remains up; add one or more profiles and call `POST /v1/profiles/refresh` to prepare the first config. If automatic Xray start is not desired, remove `-autostart`.
 
