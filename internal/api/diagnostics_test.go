@@ -105,3 +105,24 @@ func TestDiagnosticServingLifecycle(t *testing.T) {
 	}
 	t.Fatal("shutdown lost event")
 }
+
+func TestDiagnosticStartupCorruptionStatus(t *testing.T) {
+	dir := t.TempDir()
+	logdir := filepath.Join(dir, "diagnostics")
+	if err := os.Mkdir(logdir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	bad := append(make([]byte, 838), '\n')
+	if err := os.WriteFile(filepath.Join(logdir, "health.jsonl.2"), bad, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := NewWithStateDir(apiSupervisor(t), dir)
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, localGet("/v1/health/diagnostics?limit=20"))
+	var out struct {
+		Status diagnostic.Status `json:"status"`
+	}
+	if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &out) != nil || out.Status.CorruptAtStartup != 1 || !out.Status.StartupScanComplete {
+		t.Fatal(rr.Code, rr.Body.String())
+	}
+}

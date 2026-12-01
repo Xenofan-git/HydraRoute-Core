@@ -117,3 +117,68 @@ func TestDiagnosticExpiry(t *testing.T) {
 		t.Fatal("normal sampling")
 	}
 }
+
+func TestDiagnosticStartupIntegrityAcrossArchives(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "diagnostics")
+	j := New(dir)
+	j.Append("before", map[string]int{"n": 1})
+	good, err := os.ReadFile(j.path(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reproduce the actual T6 failure: one complete line replaced by 838 NULs.
+	damaged := append(append(append([]byte{}, good...), make([]byte, 838)...), '\n')
+	damaged = append(damaged, good...)
+	// Invalid UTF-8 inside otherwise valid JSON must also be rejected.
+	badUTF := []byte("{\"time\":\"2026-11-30T16:44:11Z\",\"kind\":\"event\",\"data\":\"\xff\"}\n")
+	damaged = append(damaged, badUTF...)
+	if err := os.WriteFile(j.path(2), damaged, 0600); err != nil {
+		t.Fatal(err)
+	}
+	partial := append(append([]byte{}, good...), []byte("{partial")...)
+	if err := os.WriteFile(j.path(0), partial, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := New(dir)
+	st := reloaded.Status()
+	if !st.StartupScanComplete || st.CorruptAtStartup != 3 || st.WriteErrors != 0 {
+		t.Fatal(st)
+	}
+	reloaded.Append("after", map[string]int{"n": 2})
+	r, err := reloaded.Recent(200)
+	if err != nil || len(r) != 4 || r[0].Kind != "after" {
+		t.Fatal(r, err)
+	}
+	got, err := os.ReadFile(j.path(2))
+	if err != nil || string(got) != string(damaged) {
+		t.Fatal("archive evidence changed", err)
+	}
+	got, err = os.ReadFile(j.path(0))
+	if err != nil || !strings.HasPrefix(string(got), string(partial)+"\n") {
+		t.Fatal("partial record was not preserved/separated", err)
+	}
+	again := New(dir).Status()
+	if !again.StartupScanComplete || again.CorruptAtStartup != 3 {
+		t.Fatal(again)
+	}
+}
+
+func TestDiagnosticStartupScanRefusesUnsafeArchive(t *testing.T) {
+	j := New(filepath.Join(t.TempDir(), "diagnostics"))
+	j.Append("before", nil)
+	outside := filepath.Join(t.TempDir(), "outside")
+	if err := os.WriteFile(outside, []byte("untouched"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, j.path(1)); err != nil {
+		t.Fatal(err)
+	}
+	st := New(j.dir).Status()
+	if st.StartupScanComplete || st.WriteErrors == 0 || st.LastError == "" {
+		t.Fatal(st)
+	}
+	data, err := os.ReadFile(outside)
+	if err != nil || string(data) != "untouched" {
+		t.Fatal(err)
+	}
+}

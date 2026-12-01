@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 const FileLimit int64 = 4 << 20
@@ -25,15 +26,17 @@ type Record struct {
 	Data json.RawMessage `json:"data"`
 }
 type Status struct {
-	Available     bool      `json:"available"`
-	ExtendedUntil time.Time `json:"extended_until"`
-	Extended      bool      `json:"extended"`
-	WriteErrors   uint64    `json:"write_errors"`
-	Dropped       uint64    `json:"dropped"`
-	LastError     string    `json:"last_error,omitempty"`
-	Async         bool      `json:"async"`
-	Pending       int       `json:"pending"`
-	QueueCapacity int       `json:"queue_capacity"`
+	Available           bool      `json:"available"`
+	ExtendedUntil       time.Time `json:"extended_until"`
+	Extended            bool      `json:"extended"`
+	WriteErrors         uint64    `json:"write_errors"`
+	Dropped             uint64    `json:"dropped"`
+	CorruptAtStartup    uint64    `json:"corrupt_records_at_startup"`
+	StartupScanComplete bool      `json:"startup_scan_complete"`
+	LastError           string    `json:"last_error,omitempty"`
+	Async               bool      `json:"async"`
+	Pending             int       `json:"pending"`
+	QueueCapacity       int       `json:"queue_capacity"`
 }
 type Journal struct {
 	mu                   sync.Mutex
@@ -47,6 +50,8 @@ type Journal struct {
 	files                int
 	until                time.Time
 	writeErrors, dropped uint64
+	corruptAtStartup     uint64
+	startupScanComplete  bool
 	lastError            string
 	nextSample           time.Time
 	retryAt              time.Time
@@ -59,12 +64,22 @@ func New(dir string) *Journal {
 			j.lastError = "diagnostic settings unavailable"
 			j.writeErrors++
 		}
+		if err := j.scanStartup(); err != nil {
+			j.lastError = "diagnostic integrity scan failed"
+			j.writeErrors++
+		} else {
+			j.startupScanComplete = true
+		}
 	}
 	return j
 }
 func (j *Journal) ensureDir() error {
 	if j.dir == "" {
 		return fmt.Errorf("diagnostic storage unavailable")
+	}
+	_, statErr := os.Lstat(j.dir)
+	if statErr != nil && !os.IsNotExist(statErr) {
+		return statErr
 	}
 	if err := os.MkdirAll(j.dir, 0700); err != nil {
 		return err
@@ -73,8 +88,70 @@ func (j *Journal) ensureDir() error {
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return fmt.Errorf("diagnostic directory must be private")
 	}
+	if os.IsNotExist(statErr) {
+		return syncDirectory(filepath.Dir(j.dir))
+	}
 	return nil
 }
+
+// Directory metadata needs its own durability barrier after create/rename.
+func syncDirectory(path string) error {
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.Sync(), f.Close())
+}
+
+func decodeRecord(line []byte) (Record, bool) {
+	var r Record
+	if !utf8.Valid(line) {
+		return r, false
+	}
+	err := json.Unmarshal(line, &r)
+	return r, err == nil && !r.Time.IsZero() && r.Kind != ""
+}
+
+// Scan bounded retained files once at startup. Preserve damaged bytes as
+// forensic evidence; Recent skips invalid records and append separates tails.
+// The count describes the files retained at startup, not lifetime losses.
+func (j *Journal) scanStartup() error {
+	if _, err := os.Lstat(j.dir); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if err := j.ensureDir(); err != nil {
+		return err
+	}
+	for i := 0; i < j.files; i++ {
+		f, err := privateFile(j.path(i), os.O_RDONLY)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		st, err := f.Stat()
+		if err != nil || st.Size() > j.limit {
+			f.Close()
+			return fmt.Errorf("invalid diagnostic file size")
+		}
+		scan := bufio.NewScanner(io.LimitReader(f, j.limit+1))
+		scan.Buffer(make([]byte, 4096), int(j.limit)+1)
+		for scan.Scan() {
+			if _, ok := decodeRecord(scan.Bytes()); !ok {
+				j.corruptAtStartup++
+			}
+		}
+		err = errors.Join(scan.Err(), f.Close())
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func privateFile(path string, flags int) (*os.File, error) {
 	f, err := os.OpenFile(path, flags|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
@@ -154,6 +231,9 @@ func (j *Journal) SetExtended(enabled bool) error {
 	if err = os.Rename(name, filepath.Join(j.dir, "mode.json")); err != nil {
 		return err
 	}
+	if err = syncDirectory(j.dir); err != nil {
+		return err
+	}
 	j.mu.Lock()
 	j.until = until
 	j.nextSample = time.Time{}
@@ -163,7 +243,7 @@ func (j *Journal) SetExtended(enabled bool) error {
 func (j *Journal) Status() Status {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return Status{Available: j.dir != "", ExtendedUntil: j.until, Extended: time.Now().Before(j.until), WriteErrors: j.writeErrors, Dropped: j.dropped, LastError: j.lastError, Async: j.queue != nil && !j.closing, Pending: j.pending, QueueCapacity: QueueLimit}
+	return Status{Available: j.dir != "", ExtendedUntil: j.until, Extended: time.Now().Before(j.until), WriteErrors: j.writeErrors, Dropped: j.dropped, CorruptAtStartup: j.corruptAtStartup, StartupScanComplete: j.startupScanComplete, LastError: j.lastError, Async: j.queue != nil && !j.closing, Pending: j.pending, QueueCapacity: QueueLimit}
 }
 func (j *Journal) SampleDue(now time.Time) bool {
 	j.mu.Lock()
@@ -317,8 +397,9 @@ func (j *Journal) appendLocked(line []byte) error {
 			line = append([]byte{'\n'}, line...)
 		}
 	}
+	newFile := info.Size() == 0
 	if info.Size()+int64(len(line)) > j.limit {
-		if err = f.Close(); err != nil {
+		if err = errors.Join(f.Sync(), f.Close()); err != nil {
 			return err
 		}
 		// Validate all existing archive paths before moving them.
@@ -337,17 +418,30 @@ func (j *Journal) appendLocked(line []byte) error {
 				return e
 			}
 		}
+		if err = syncDirectory(j.dir); err != nil {
+			return err
+		}
 		f, err = privateFile(j.path(0), os.O_CREATE|os.O_RDWR|os.O_APPEND)
 		if err != nil {
 			return err
 		}
+		newFile = true
 	}
 	n, err := f.Write(line)
-	closeErr := f.Close()
 	if err == nil && n != len(line) {
 		err = io.ErrShortWrite
 	}
-	return errors.Join(err, closeErr)
+	// A successful close alone does not commit buffered data to storage.
+	// Sync every complete record in the bounded asynchronous writer; normal
+	// sampling is once a minute, extended sampling is limited by SampleDue.
+	if err == nil {
+		err = f.Sync()
+	}
+	err = errors.Join(err, f.Close())
+	if err == nil && newFile {
+		err = syncDirectory(j.dir)
+	}
+	return err
 }
 
 // Read bounded recent records. Ignore an interrupted/invalid final line.
@@ -385,8 +479,7 @@ func (j *Journal) Recent(limit int) ([]Record, error) {
 		scan := bufio.NewScanner(io.LimitReader(f, j.limit+1))
 		scan.Buffer(make([]byte, 4096), int(j.limit)+1)
 		for scan.Scan() {
-			var r Record
-			if json.Unmarshal(scan.Bytes(), &r) == nil && !r.Time.IsZero() && r.Kind != "" {
+			if r, ok := decodeRecord(scan.Bytes()); ok {
 				if len(ring) == limit {
 					copy(ring, ring[1:])
 					ring = ring[:limit-1]

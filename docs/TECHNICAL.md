@@ -233,3 +233,9 @@ The journal retains at most 500 records and is stored in the private Core state 
 
 
 Shared routing domain resolution is a global Xray setting, not a per-rule no-resolve switch. An unset domain_strategy preserves the previous compilation (AsIs without IP rules, IPIfNonMatch with IP rules). Explicit IPOnDemand resolves a hostname when an IP condition is evaluated before the catch-all; AsIs matches IPs already supplied. IPIfNonMatch may not reach its second pass because the shared default always matches. Changing this setting can affect DNS requests and route selection; existing configurations are not migrated automatically.
+
+## Diagnostic journal durability
+
+The bounded asynchronous writer synchronizes every successfully written JSONL record with the filesystem before considering it committed. Directory metadata is synchronized on log rotation, new log creation and diagnostic-mode replacement. Sampling limits and the four-file rotation policy are unchanged. During normal service operation, file synchronization is performed by the writer, not the Health Monitor producer. A slow or failed filesystem can still fill the bounded queue; pending records and errors remain visible.
+
+On startup, Core scans all retained diagnostic JSONL files (up to 4 × 4 MiB), counts invalid UTF-8/JSON or missing record identity, and preserves damaged bytes. Invalid records are skipped by the recent-record API. A partial trailing record is separated from subsequent appends. The diagnostics status reports `startup_scan_complete` and `corrupt_records_at_startup`; the latter is a count in retained files at startup, not a lifetime count or proof of zero data loss. Unexpected reset can still interrupt an in-flight write or discard pending records, and physical media may not honor durability guarantees.
