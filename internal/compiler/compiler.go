@@ -106,7 +106,11 @@ func Compile(req CompileRequest) ([]byte, error) {
 			if _, ok := outbound["protocol"]; !ok {
 				return nil, fmt.Errorf("profile %s node %q: outbound protocol is missing", p.ID, n.Key)
 			}
-			applyDPIBypass(outbound, p.DPIBypass)
+			streamSettings, _ := outbound["streamSettings"].(map[string]any)
+			xdrive := streamSettings["network"] == "xdrive"
+			if !xdrive {
+				applyDPIBypass(outbound, p.DPIBypass)
+			}
 			if p.OutboundInterface != "" {
 				if !regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,64}$`).MatchString(p.OutboundInterface) {
 					return nil, fmt.Errorf("profile %s: invalid outbound interface name", p.ID)
@@ -123,7 +127,7 @@ func Compile(req CompileRequest) ([]byte, error) {
 				}
 				sockopt["interface"] = p.OutboundInterface
 			}
-			if p.MuxEnabled && muxCompatible {
+			if p.MuxEnabled && muxCompatible && !xdrive {
 				applyMux(outbound)
 			}
 			if excluded[n.Key] || ((p.ManualSelection || len(picked) > 0) && !picked[n.Key]) {

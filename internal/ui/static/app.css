@@ -1628,3 +1628,5 @@ body{min-height:100vh}
 .dns-workspace .smart-help-trigger,.dns-workspace .smart-help-trigger:hover,.dns-workspace .smart-help-trigger:focus-visible{background:var(--accent);color:var(--surface);width:17px;height:17px;min-width:17px;max-width:17px;min-height:17px;max-height:17px;flex-basis:17px}
 .dns-workspace .smart-help-trigger svg>circle:first-child{stroke:none}
 .dns-workspace .smart-help-trigger:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+
+.connection-modal [hidden]{display:none!important}

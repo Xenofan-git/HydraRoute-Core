@@ -243,3 +243,15 @@ while :; do sleep 0.1; done`)
 		t.Fatalf("operator stop bypassed: restarted=%v err=%v", restarted, err)
 	}
 }
+
+func TestXDriveValidationDoesNotExposeCloudSecret(t *testing.T) {
+	b := fakeXray(t, "echo fixture-cloud-secret >&2; exit 1")
+	s, err := NewSupervisor(b, filepath.Join(t.TempDir(), "private", "xray.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.Prepare(context.Background(), []byte(`{"outbounds":[{"streamSettings":{"network":"xdrive","xdriveSettings":{"secrets":["fixture-cloud-secret"]}}}]}`))
+	if err == nil || strings.Contains(err.Error(), "fixture-cloud-secret") {
+		t.Fatal("validation failed to redact XDrive output")
+	}
+}

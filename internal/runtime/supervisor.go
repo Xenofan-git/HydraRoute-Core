@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -90,7 +91,7 @@ func (s *Supervisor) Restore(ctx context.Context) error {
 	}
 	out, err := exec.CommandContext(ctx, s.binary, "run", "-test", "-config", s.configPath).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("existing Xray config validation failed: %s", boundedOutput(out))
+		return fmt.Errorf("existing Xray config validation failed: %s", validationOutput(config, out))
 	}
 	s.configured = true
 	return nil
@@ -168,7 +169,7 @@ func (s *Supervisor) stageValidatedConfig(ctx context.Context, config []byte) (s
 		return "", err
 	}
 	if out, err := exec.CommandContext(ctx, s.binary, "run", "-test", "-config", path).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("Xray config validation failed: %s", boundedOutput(out))
+		return "", fmt.Errorf("Xray config validation failed: %s", validationOutput(config, out))
 	}
 	success = true
 	return path, nil
@@ -337,3 +338,23 @@ func boundedOutput(b []byte) string {
 
 // Paths exposes the immutable executable and config paths for isolated preflight.
 func (s *Supervisor) Paths() (string, string) { return s.binary, s.configPath }
+
+// XDrive settings contain cloud credentials. A third-party validation error
+// can echo configuration values, so never expose its raw output to the API.
+func validationOutput(config, output []byte) string {
+	var doc struct {
+		Outbounds []struct {
+			StreamSettings struct {
+				Network string `json:"network"`
+			} `json:"streamSettings"`
+		} `json:"outbounds"`
+	}
+	if json.Unmarshal(config, &doc) == nil {
+		for _, o := range doc.Outbounds {
+			if o.StreamSettings.Network == "xdrive" {
+				return "XDrive configuration rejected; verify encryption and cloud settings"
+			}
+		}
+	}
+	return boundedOutput(output)
+}

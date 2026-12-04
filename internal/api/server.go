@@ -1796,6 +1796,7 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 			if profile, ok := byID[items[i].ID]; ok {
 				preview, previewErr := service.PreviewProfileCached(r.Context(), profile, s.stateDir)
 				items[i].MuxCompatible = previewErr == nil && preview.MuxCompatible
+				items[i].XDriveEditable = previewErr == nil && len(profile.Links) == 1 && len(preview.Nodes) == 1 && preview.Nodes[0].Transport == "xdrive"
 			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"profiles": items})
@@ -1856,6 +1857,7 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 			Strategy           *string             `json:"strategy,omitempty"`
 			OutboundInterface  *string             `json:"outbound_interface,omitempty"`
 			MuxEnabled         *bool               `json:"mux_enabled,omitempty"`
+			XDriveLink         *string             `json:"xdrive_link,omitempty"`
 			DPIBypass          *profiles.DPIBypass `json:"dpi_bypass,omitempty"`
 			FilterKeep         *string             `json:"filter_keep,omitempty"`
 			FilterExclude      *string             `json:"filter_exclude,omitempty"`
@@ -1875,6 +1877,18 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		previous := p
+		if req.XDriveLink != nil {
+			if len(p.Links) != 1 || p.Subscription != "" || p.SubscriptionURL != "" {
+				writeError(w, 422, "XDrive replacement requires a single manual XDrive profile")
+				return
+			}
+			link, err := parser.ReplaceXDriveLink(p.Links[0], *req.XDriveLink)
+			if err != nil {
+				writeError(w, 422, "invalid XDrive replacement parameters")
+				return
+			}
+			p.Links = []string{link}
+		}
 		if req.Enabled != nil {
 			p.Enabled = *req.Enabled
 		}

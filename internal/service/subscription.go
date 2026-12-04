@@ -67,6 +67,7 @@ type PreviewNode struct {
 	Key          parser.ServerKey `json:"key"`
 	Name         string           `json:"name"`
 	Protocol     string           `json:"protocol"`
+	Transport    string           `json:"transport,omitempty"`
 	Host         string           `json:"host,omitempty"`
 	Picked       bool             `json:"picked"`
 	Excluded     bool             `json:"excluded"`
@@ -279,7 +280,10 @@ func previewProfile(ctx context.Context, profile profiles.Profile, stateDir stri
 		directSource := len(profile.Links) > 0 && profile.Subscription == "" && profile.SubscriptionURL == ""
 		filtered := serverFiltered(server.Name, profile.FilterKeep, profile.FilterExclude, directSource || server.Key.Source == "direct")
 		var outbound struct {
-			Protocol string `json:"protocol"`
+			Protocol       string `json:"protocol"`
+			StreamSettings struct {
+				Network string `json:"network"`
+			} `json:"streamSettings"`
 			Settings struct {
 				VNext []struct {
 					Address string `json:"address"`
@@ -297,7 +301,11 @@ func previewProfile(ctx context.Context, profile profiles.Profile, stateDir stri
 		if host == "" && len(outbound.Settings.Servers) > 0 {
 			host = outbound.Settings.Servers[0].Address
 		}
-		out.Nodes = append(out.Nodes, PreviewNode{Key: server.Key, Name: server.Name, Protocol: outbound.Protocol, Host: host, Picked: picked[key] || (selection.PickMode == "auto" && !excluded[key]), Excluded: excluded[key], Filtered: filtered, ReferenceURI: server.ReferenceURI})
+		// XDrive has no directly dialled server; do not report the URI placeholder as an ICMP target.
+		if outbound.StreamSettings.Network == "xdrive" {
+			host = ""
+		}
+		out.Nodes = append(out.Nodes, PreviewNode{Key: server.Key, Name: server.Name, Protocol: outbound.Protocol, Transport: outbound.StreamSettings.Network, Host: host, Picked: picked[key] || (selection.PickMode == "auto" && !excluded[key]), Excluded: excluded[key], Filtered: filtered, ReferenceURI: server.ReferenceURI})
 	}
 	out.MuxCompatible = muxNodeCount > 0 && muxCompatible
 	out.SkippedLinks = skippedLinks

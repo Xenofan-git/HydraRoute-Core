@@ -58,6 +58,7 @@ type Metadata struct {
 	OutboundInterface      string    `json:"outbound_interface,omitempty"`
 	MuxEnabled             bool      `json:"mux_enabled,omitempty"`
 	MuxCompatible          bool      `json:"mux_compatible"`
+	XDriveEditable         bool      `json:"xdrive_editable,omitempty"`
 	DPIBypass              DPIBypass `json:"dpi_bypass,omitempty"`
 	FilterKeep             string    `json:"filter_keep,omitempty"`
 	FilterExclude          string    `json:"filter_exclude,omitempty"`
