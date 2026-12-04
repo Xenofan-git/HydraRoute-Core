@@ -1630,3 +1630,9 @@ body{min-height:100vh}
 .dns-workspace .smart-help-trigger:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
 
 .connection-modal [hidden]{display:none!important}
+
+/* The existing connection dialog has two independent input modes. */
+.connection-type-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding:4px;border:1px solid var(--line);border-radius:8px}
+.connection-type-tab{border:1px solid transparent;border-radius:6px;padding:9px 10px;background:transparent;color:var(--text);font:inherit;cursor:pointer}
+.connection-type-tab.active{border-color:var(--accent);color:var(--accent);font-weight:600}
+.connection-type-tab:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
