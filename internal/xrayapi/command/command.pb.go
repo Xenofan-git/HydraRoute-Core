@@ -102,6 +102,738 @@ func (x *GetOutboundStatusResponse) GetStatus() *observatory.ObservationResult {
 	return nil
 }
 
+type TriggerProbeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriggerProbeRequest) Reset() {
+	*x = TriggerProbeRequest{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriggerProbeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriggerProbeRequest) ProtoMessage() {}
+
+func (x *TriggerProbeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriggerProbeRequest.ProtoReflect.Descriptor instead.
+func (*TriggerProbeRequest) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{2}
+}
+
+type TriggerProbeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriggerProbeResponse) Reset() {
+	*x = TriggerProbeResponse{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriggerProbeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriggerProbeResponse) ProtoMessage() {}
+
+func (x *TriggerProbeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriggerProbeResponse.ProtoReflect.Descriptor instead.
+func (*TriggerProbeResponse) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{3}
+}
+
+type TriggerProbeTrackedRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriggerProbeTrackedRequest) Reset() {
+	*x = TriggerProbeTrackedRequest{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriggerProbeTrackedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriggerProbeTrackedRequest) ProtoMessage() {}
+
+func (x *TriggerProbeTrackedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriggerProbeTrackedRequest.ProtoReflect.Descriptor instead.
+func (*TriggerProbeTrackedRequest) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{4}
+}
+
+type TriggerProbeTrackedResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ticket        uint64                 `protobuf:"varint,1,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriggerProbeTrackedResponse) Reset() {
+	*x = TriggerProbeTrackedResponse{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriggerProbeTrackedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriggerProbeTrackedResponse) ProtoMessage() {}
+
+func (x *TriggerProbeTrackedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriggerProbeTrackedResponse.ProtoReflect.Descriptor instead.
+func (*TriggerProbeTrackedResponse) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *TriggerProbeTrackedResponse) GetTicket() uint64 {
+	if x != nil {
+		return x.Ticket
+	}
+	return 0
+}
+
+type GetProbeProgressRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetProbeProgressRequest) Reset() {
+	*x = GetProbeProgressRequest{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetProbeProgressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetProbeProgressRequest) ProtoMessage() {}
+
+func (x *GetProbeProgressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetProbeProgressRequest.ProtoReflect.Descriptor instead.
+func (*GetProbeProgressRequest) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{6}
+}
+
+type GetProbeProgressResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CompletedTicket uint64                 `protobuf:"varint,1,opt,name=completed_ticket,json=completedTicket,proto3" json:"completed_ticket,omitempty"`
+	CompletedTags   []string               `protobuf:"bytes,2,rep,name=completed_tags,json=completedTags,proto3" json:"completed_tags,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GetProbeProgressResponse) Reset() {
+	*x = GetProbeProgressResponse{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetProbeProgressResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetProbeProgressResponse) ProtoMessage() {}
+
+func (x *GetProbeProgressResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetProbeProgressResponse.ProtoReflect.Descriptor instead.
+func (*GetProbeProgressResponse) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GetProbeProgressResponse) GetCompletedTicket() uint64 {
+	if x != nil {
+		return x.CompletedTicket
+	}
+	return 0
+}
+
+func (x *GetProbeProgressResponse) GetCompletedTags() []string {
+	if x != nil {
+		return x.CompletedTags
+	}
+	return nil
+}
+
+type SetProbeScheduleRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	IntervalSeconds uint32                 `protobuf:"varint,1,opt,name=interval_seconds,json=intervalSeconds,proto3" json:"interval_seconds,omitempty"`
+	Paused          bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`
+	LeaseSeconds    uint32                 `protobuf:"varint,3,opt,name=lease_seconds,json=leaseSeconds,proto3" json:"lease_seconds,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SetProbeScheduleRequest) Reset() {
+	*x = SetProbeScheduleRequest{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetProbeScheduleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetProbeScheduleRequest) ProtoMessage() {}
+
+func (x *SetProbeScheduleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetProbeScheduleRequest.ProtoReflect.Descriptor instead.
+func (*SetProbeScheduleRequest) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *SetProbeScheduleRequest) GetIntervalSeconds() uint32 {
+	if x != nil {
+		return x.IntervalSeconds
+	}
+	return 0
+}
+
+func (x *SetProbeScheduleRequest) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+func (x *SetProbeScheduleRequest) GetLeaseSeconds() uint32 {
+	if x != nil {
+		return x.LeaseSeconds
+	}
+	return 0
+}
+
+type GetProbeScheduleRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetProbeScheduleRequest) Reset() {
+	*x = GetProbeScheduleRequest{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetProbeScheduleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetProbeScheduleRequest) ProtoMessage() {}
+
+func (x *GetProbeScheduleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetProbeScheduleRequest.ProtoReflect.Descriptor instead.
+func (*GetProbeScheduleRequest) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{9}
+}
+
+type ProbeScheduleResponse struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	IntervalMillis       uint64                 `protobuf:"varint,1,opt,name=interval_millis,json=intervalMillis,proto3" json:"interval_millis,omitempty"`
+	Paused               bool                   `protobuf:"varint,2,opt,name=paused,proto3" json:"paused,omitempty"`
+	LeaseRemainingMillis uint64                 `protobuf:"varint,3,opt,name=lease_remaining_millis,json=leaseRemainingMillis,proto3" json:"lease_remaining_millis,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *ProbeScheduleResponse) Reset() {
+	*x = ProbeScheduleResponse{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeScheduleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeScheduleResponse) ProtoMessage() {}
+
+func (x *ProbeScheduleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeScheduleResponse.ProtoReflect.Descriptor instead.
+func (*ProbeScheduleResponse) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *ProbeScheduleResponse) GetIntervalMillis() uint64 {
+	if x != nil {
+		return x.IntervalMillis
+	}
+	return 0
+}
+
+func (x *ProbeScheduleResponse) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+func (x *ProbeScheduleResponse) GetLeaseRemainingMillis() uint64 {
+	if x != nil {
+		return x.LeaseRemainingMillis
+	}
+	return 0
+}
+
+type TriggerSentinelsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tags          []string               `protobuf:"bytes,1,rep,name=tags,proto3" json:"tags,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriggerSentinelsRequest) Reset() {
+	*x = TriggerSentinelsRequest{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriggerSentinelsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriggerSentinelsRequest) ProtoMessage() {}
+
+func (x *TriggerSentinelsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriggerSentinelsRequest.ProtoReflect.Descriptor instead.
+func (*TriggerSentinelsRequest) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *TriggerSentinelsRequest) GetTags() []string {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+type TriggerSentinelsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ticket        uint64                 `protobuf:"varint,1,opt,name=ticket,proto3" json:"ticket,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriggerSentinelsResponse) Reset() {
+	*x = TriggerSentinelsResponse{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriggerSentinelsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriggerSentinelsResponse) ProtoMessage() {}
+
+func (x *TriggerSentinelsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriggerSentinelsResponse.ProtoReflect.Descriptor instead.
+func (*TriggerSentinelsResponse) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *TriggerSentinelsResponse) GetTicket() uint64 {
+	if x != nil {
+		return x.Ticket
+	}
+	return 0
+}
+
+type GetSentinelProgressRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSentinelProgressRequest) Reset() {
+	*x = GetSentinelProgressRequest{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSentinelProgressRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSentinelProgressRequest) ProtoMessage() {}
+
+func (x *GetSentinelProgressRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSentinelProgressRequest.ProtoReflect.Descriptor instead.
+func (*GetSentinelProgressRequest) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{13}
+}
+
+type GetSentinelProgressResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CompletedTicket uint64                 `protobuf:"varint,1,opt,name=completed_ticket,json=completedTicket,proto3" json:"completed_ticket,omitempty"`
+	MeasuredTags    []string               `protobuf:"bytes,2,rep,name=measured_tags,json=measuredTags,proto3" json:"measured_tags,omitempty"`
+	AliveTags       []string               `protobuf:"bytes,3,rep,name=alive_tags,json=aliveTags,proto3" json:"alive_tags,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *GetSentinelProgressResponse) Reset() {
+	*x = GetSentinelProgressResponse{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSentinelProgressResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSentinelProgressResponse) ProtoMessage() {}
+
+func (x *GetSentinelProgressResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSentinelProgressResponse.ProtoReflect.Descriptor instead.
+func (*GetSentinelProgressResponse) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *GetSentinelProgressResponse) GetCompletedTicket() uint64 {
+	if x != nil {
+		return x.CompletedTicket
+	}
+	return 0
+}
+
+func (x *GetSentinelProgressResponse) GetMeasuredTags() []string {
+	if x != nil {
+		return x.MeasuredTags
+	}
+	return nil
+}
+
+func (x *GetSentinelProgressResponse) GetAliveTags() []string {
+	if x != nil {
+		return x.AliveTags
+	}
+	return nil
+}
+
+type GetRoundStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRoundStatusRequest) Reset() {
+	*x = GetRoundStatusRequest{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRoundStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRoundStatusRequest) ProtoMessage() {}
+
+func (x *GetRoundStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRoundStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetRoundStatusRequest) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{15}
+}
+
+type GetRoundStatusResponse struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Sequence           uint64                 `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	Running            bool                   `protobuf:"varint,2,opt,name=running,proto3" json:"running,omitempty"`
+	RunningSinceMillis int64                  `protobuf:"varint,3,opt,name=running_since_millis,json=runningSinceMillis,proto3" json:"running_since_millis,omitempty"`
+	CompletedAtMillis  int64                  `protobuf:"varint,4,opt,name=completed_at_millis,json=completedAtMillis,proto3" json:"completed_at_millis,omitempty"`
+	DurationMillis     int64                  `protobuf:"varint,5,opt,name=duration_millis,json=durationMillis,proto3" json:"duration_millis,omitempty"`
+	MeasuredTags       []string               `protobuf:"bytes,6,rep,name=measured_tags,json=measuredTags,proto3" json:"measured_tags,omitempty"`
+	AliveTags          []string               `protobuf:"bytes,7,rep,name=alive_tags,json=aliveTags,proto3" json:"alive_tags,omitempty"`
+	NextAtMillis       int64                  `protobuf:"varint,8,opt,name=next_at_millis,json=nextAtMillis,proto3" json:"next_at_millis,omitempty"`
+	Paused             bool                   `protobuf:"varint,9,opt,name=paused,proto3" json:"paused,omitempty"`
+	Queued             bool                   `protobuf:"varint,10,opt,name=queued,proto3" json:"queued,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *GetRoundStatusResponse) Reset() {
+	*x = GetRoundStatusResponse{}
+	mi := &file_app_observatory_command_command_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRoundStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRoundStatusResponse) ProtoMessage() {}
+
+func (x *GetRoundStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_app_observatory_command_command_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRoundStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetRoundStatusResponse) Descriptor() ([]byte, []int) {
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *GetRoundStatusResponse) GetSequence() uint64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *GetRoundStatusResponse) GetRunning() bool {
+	if x != nil {
+		return x.Running
+	}
+	return false
+}
+
+func (x *GetRoundStatusResponse) GetRunningSinceMillis() int64 {
+	if x != nil {
+		return x.RunningSinceMillis
+	}
+	return 0
+}
+
+func (x *GetRoundStatusResponse) GetCompletedAtMillis() int64 {
+	if x != nil {
+		return x.CompletedAtMillis
+	}
+	return 0
+}
+
+func (x *GetRoundStatusResponse) GetDurationMillis() int64 {
+	if x != nil {
+		return x.DurationMillis
+	}
+	return 0
+}
+
+func (x *GetRoundStatusResponse) GetMeasuredTags() []string {
+	if x != nil {
+		return x.MeasuredTags
+	}
+	return nil
+}
+
+func (x *GetRoundStatusResponse) GetAliveTags() []string {
+	if x != nil {
+		return x.AliveTags
+	}
+	return nil
+}
+
+func (x *GetRoundStatusResponse) GetNextAtMillis() int64 {
+	if x != nil {
+		return x.NextAtMillis
+	}
+	return 0
+}
+
+func (x *GetRoundStatusResponse) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
+}
+
+func (x *GetRoundStatusResponse) GetQueued() bool {
+	if x != nil {
+		return x.Queued
+	}
+	return false
+}
+
 type Config struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -110,7 +842,7 @@ type Config struct {
 
 func (x *Config) Reset() {
 	*x = Config{}
-	mi := &file_app_observatory_command_command_proto_msgTypes[2]
+	mi := &file_app_observatory_command_command_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -122,7 +854,7 @@ func (x *Config) String() string {
 func (*Config) ProtoMessage() {}
 
 func (x *Config) ProtoReflect() protoreflect.Message {
-	mi := &file_app_observatory_command_command_proto_msgTypes[2]
+	mi := &file_app_observatory_command_command_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -135,7 +867,7 @@ func (x *Config) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Config.ProtoReflect.Descriptor instead.
 func (*Config) Descriptor() ([]byte, []int) {
-	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{2}
+	return file_app_observatory_command_command_proto_rawDescGZIP(), []int{17}
 }
 
 var File_app_observatory_command_command_proto protoreflect.FileDescriptor
@@ -145,9 +877,60 @@ const file_app_observatory_command_command_proto_rawDesc = "" +
 	"%app/observatory/command/command.proto\x12!xray.core.app.observatory.command\x1a\x1capp/observatory/config.proto\"\x1a\n" +
 	"\x18GetOutboundStatusRequest\"a\n" +
 	"\x19GetOutboundStatusResponse\x12D\n" +
-	"\x06status\x18\x01 \x01(\v2,.xray.core.app.observatory.ObservationResultR\x06status\"\b\n" +
-	"\x06Config2\xa7\x01\n" +
-	"\x12ObservatoryService\x12\x90\x01\n" +
+	"\x06status\x18\x01 \x01(\v2,.xray.core.app.observatory.ObservationResultR\x06status\"\x15\n" +
+	"\x13TriggerProbeRequest\"\x16\n" +
+	"\x14TriggerProbeResponse\"\x1c\n" +
+	"\x1aTriggerProbeTrackedRequest\"5\n" +
+	"\x1bTriggerProbeTrackedResponse\x12\x16\n" +
+	"\x06ticket\x18\x01 \x01(\x04R\x06ticket\"\x19\n" +
+	"\x17GetProbeProgressRequest\"l\n" +
+	"\x18GetProbeProgressResponse\x12)\n" +
+	"\x10completed_ticket\x18\x01 \x01(\x04R\x0fcompletedTicket\x12%\n" +
+	"\x0ecompleted_tags\x18\x02 \x03(\tR\rcompletedTags\"\x81\x01\n" +
+	"\x17SetProbeScheduleRequest\x12)\n" +
+	"\x10interval_seconds\x18\x01 \x01(\rR\x0fintervalSeconds\x12\x16\n" +
+	"\x06paused\x18\x02 \x01(\bR\x06paused\x12#\n" +
+	"\rlease_seconds\x18\x03 \x01(\rR\fleaseSeconds\"\x19\n" +
+	"\x17GetProbeScheduleRequest\"\x8e\x01\n" +
+	"\x15ProbeScheduleResponse\x12'\n" +
+	"\x0finterval_millis\x18\x01 \x01(\x04R\x0eintervalMillis\x12\x16\n" +
+	"\x06paused\x18\x02 \x01(\bR\x06paused\x124\n" +
+	"\x16lease_remaining_millis\x18\x03 \x01(\x04R\x14leaseRemainingMillis\"-\n" +
+	"\x17TriggerSentinelsRequest\x12\x12\n" +
+	"\x04tags\x18\x01 \x03(\tR\x04tags\"2\n" +
+	"\x18TriggerSentinelsResponse\x12\x16\n" +
+	"\x06ticket\x18\x01 \x01(\x04R\x06ticket\"\x1c\n" +
+	"\x1aGetSentinelProgressRequest\"\x8c\x01\n" +
+	"\x1bGetSentinelProgressResponse\x12)\n" +
+	"\x10completed_ticket\x18\x01 \x01(\x04R\x0fcompletedTicket\x12#\n" +
+	"\rmeasured_tags\x18\x02 \x03(\tR\fmeasuredTags\x12\x1d\n" +
+	"\n" +
+	"alive_tags\x18\x03 \x03(\tR\taliveTags\"\x17\n" +
+	"\x15GetRoundStatusRequest\"\xf3\x02\n" +
+	"\x16GetRoundStatusResponse\x12\x1a\n" +
+	"\bsequence\x18\x01 \x01(\x04R\bsequence\x12\x18\n" +
+	"\arunning\x18\x02 \x01(\bR\arunning\x120\n" +
+	"\x14running_since_millis\x18\x03 \x01(\x03R\x12runningSinceMillis\x12.\n" +
+	"\x13completed_at_millis\x18\x04 \x01(\x03R\x11completedAtMillis\x12'\n" +
+	"\x0fduration_millis\x18\x05 \x01(\x03R\x0edurationMillis\x12#\n" +
+	"\rmeasured_tags\x18\x06 \x03(\tR\fmeasuredTags\x12\x1d\n" +
+	"\n" +
+	"alive_tags\x18\a \x03(\tR\taliveTags\x12$\n" +
+	"\x0enext_at_millis\x18\b \x01(\x03R\fnextAtMillis\x12\x16\n" +
+	"\x06paused\x18\t \x01(\bR\x06paused\x12\x16\n" +
+	"\x06queued\x18\n" +
+	" \x01(\bR\x06queued\"\b\n" +
+	"\x06Config2\xa1\n" +
+	"\n" +
+	"\x12ObservatoryService\x12\x87\x01\n" +
+	"\x0eGetRoundStatus\x128.xray.core.app.observatory.command.GetRoundStatusRequest\x1a9.xray.core.app.observatory.command.GetRoundStatusResponse\"\x00\x12\x8d\x01\n" +
+	"\x10TriggerSentinels\x12:.xray.core.app.observatory.command.TriggerSentinelsRequest\x1a;.xray.core.app.observatory.command.TriggerSentinelsResponse\"\x00\x12\x96\x01\n" +
+	"\x13GetSentinelProgress\x12=.xray.core.app.observatory.command.GetSentinelProgressRequest\x1a>.xray.core.app.observatory.command.GetSentinelProgressResponse\"\x00\x12\x8a\x01\n" +
+	"\x10SetProbeSchedule\x12:.xray.core.app.observatory.command.SetProbeScheduleRequest\x1a8.xray.core.app.observatory.command.ProbeScheduleResponse\"\x00\x12\x8a\x01\n" +
+	"\x10GetProbeSchedule\x12:.xray.core.app.observatory.command.GetProbeScheduleRequest\x1a8.xray.core.app.observatory.command.ProbeScheduleResponse\"\x00\x12\x96\x01\n" +
+	"\x13TriggerProbeTracked\x12=.xray.core.app.observatory.command.TriggerProbeTrackedRequest\x1a>.xray.core.app.observatory.command.TriggerProbeTrackedResponse\"\x00\x12\x8d\x01\n" +
+	"\x10GetProbeProgress\x12:.xray.core.app.observatory.command.GetProbeProgressRequest\x1a;.xray.core.app.observatory.command.GetProbeProgressResponse\"\x00\x12\x81\x01\n" +
+	"\fTriggerProbe\x126.xray.core.app.observatory.command.TriggerProbeRequest\x1a7.xray.core.app.observatory.command.TriggerProbeResponse\"\x00\x12\x90\x01\n" +
 	"\x11GetOutboundStatus\x12;.xray.core.app.observatory.command.GetOutboundStatusRequest\x1a<.xray.core.app.observatory.command.GetOutboundStatusResponse\"\x00B\x80\x01\n" +
 	"%com.xray.core.app.observatory.commandP\x01Z1github.com/xtls/xray-core/app/observatory/command\xaa\x02!Xray.Core.App.Observatory.Commandb\x06proto3"
 
@@ -163,22 +946,53 @@ func file_app_observatory_command_command_proto_rawDescGZIP() []byte {
 	return file_app_observatory_command_command_proto_rawDescData
 }
 
-var file_app_observatory_command_command_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_app_observatory_command_command_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_app_observatory_command_command_proto_goTypes = []any{
 	(*GetOutboundStatusRequest)(nil),      // 0: xray.core.app.observatory.command.GetOutboundStatusRequest
 	(*GetOutboundStatusResponse)(nil),     // 1: xray.core.app.observatory.command.GetOutboundStatusResponse
-	(*Config)(nil),                        // 2: xray.core.app.observatory.command.Config
-	(*observatory.ObservationResult)(nil), // 3: xray.core.app.observatory.ObservationResult
+	(*TriggerProbeRequest)(nil),           // 2: xray.core.app.observatory.command.TriggerProbeRequest
+	(*TriggerProbeResponse)(nil),          // 3: xray.core.app.observatory.command.TriggerProbeResponse
+	(*TriggerProbeTrackedRequest)(nil),    // 4: xray.core.app.observatory.command.TriggerProbeTrackedRequest
+	(*TriggerProbeTrackedResponse)(nil),   // 5: xray.core.app.observatory.command.TriggerProbeTrackedResponse
+	(*GetProbeProgressRequest)(nil),       // 6: xray.core.app.observatory.command.GetProbeProgressRequest
+	(*GetProbeProgressResponse)(nil),      // 7: xray.core.app.observatory.command.GetProbeProgressResponse
+	(*SetProbeScheduleRequest)(nil),       // 8: xray.core.app.observatory.command.SetProbeScheduleRequest
+	(*GetProbeScheduleRequest)(nil),       // 9: xray.core.app.observatory.command.GetProbeScheduleRequest
+	(*ProbeScheduleResponse)(nil),         // 10: xray.core.app.observatory.command.ProbeScheduleResponse
+	(*TriggerSentinelsRequest)(nil),       // 11: xray.core.app.observatory.command.TriggerSentinelsRequest
+	(*TriggerSentinelsResponse)(nil),      // 12: xray.core.app.observatory.command.TriggerSentinelsResponse
+	(*GetSentinelProgressRequest)(nil),    // 13: xray.core.app.observatory.command.GetSentinelProgressRequest
+	(*GetSentinelProgressResponse)(nil),   // 14: xray.core.app.observatory.command.GetSentinelProgressResponse
+	(*GetRoundStatusRequest)(nil),         // 15: xray.core.app.observatory.command.GetRoundStatusRequest
+	(*GetRoundStatusResponse)(nil),        // 16: xray.core.app.observatory.command.GetRoundStatusResponse
+	(*Config)(nil),                        // 17: xray.core.app.observatory.command.Config
+	(*observatory.ObservationResult)(nil), // 18: xray.core.app.observatory.ObservationResult
 }
 var file_app_observatory_command_command_proto_depIdxs = []int32{
-	3, // 0: xray.core.app.observatory.command.GetOutboundStatusResponse.status:type_name -> xray.core.app.observatory.ObservationResult
-	0, // 1: xray.core.app.observatory.command.ObservatoryService.GetOutboundStatus:input_type -> xray.core.app.observatory.command.GetOutboundStatusRequest
-	1, // 2: xray.core.app.observatory.command.ObservatoryService.GetOutboundStatus:output_type -> xray.core.app.observatory.command.GetOutboundStatusResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	18, // 0: xray.core.app.observatory.command.GetOutboundStatusResponse.status:type_name -> xray.core.app.observatory.ObservationResult
+	15, // 1: xray.core.app.observatory.command.ObservatoryService.GetRoundStatus:input_type -> xray.core.app.observatory.command.GetRoundStatusRequest
+	11, // 2: xray.core.app.observatory.command.ObservatoryService.TriggerSentinels:input_type -> xray.core.app.observatory.command.TriggerSentinelsRequest
+	13, // 3: xray.core.app.observatory.command.ObservatoryService.GetSentinelProgress:input_type -> xray.core.app.observatory.command.GetSentinelProgressRequest
+	8,  // 4: xray.core.app.observatory.command.ObservatoryService.SetProbeSchedule:input_type -> xray.core.app.observatory.command.SetProbeScheduleRequest
+	9,  // 5: xray.core.app.observatory.command.ObservatoryService.GetProbeSchedule:input_type -> xray.core.app.observatory.command.GetProbeScheduleRequest
+	4,  // 6: xray.core.app.observatory.command.ObservatoryService.TriggerProbeTracked:input_type -> xray.core.app.observatory.command.TriggerProbeTrackedRequest
+	6,  // 7: xray.core.app.observatory.command.ObservatoryService.GetProbeProgress:input_type -> xray.core.app.observatory.command.GetProbeProgressRequest
+	2,  // 8: xray.core.app.observatory.command.ObservatoryService.TriggerProbe:input_type -> xray.core.app.observatory.command.TriggerProbeRequest
+	0,  // 9: xray.core.app.observatory.command.ObservatoryService.GetOutboundStatus:input_type -> xray.core.app.observatory.command.GetOutboundStatusRequest
+	16, // 10: xray.core.app.observatory.command.ObservatoryService.GetRoundStatus:output_type -> xray.core.app.observatory.command.GetRoundStatusResponse
+	12, // 11: xray.core.app.observatory.command.ObservatoryService.TriggerSentinels:output_type -> xray.core.app.observatory.command.TriggerSentinelsResponse
+	14, // 12: xray.core.app.observatory.command.ObservatoryService.GetSentinelProgress:output_type -> xray.core.app.observatory.command.GetSentinelProgressResponse
+	10, // 13: xray.core.app.observatory.command.ObservatoryService.SetProbeSchedule:output_type -> xray.core.app.observatory.command.ProbeScheduleResponse
+	10, // 14: xray.core.app.observatory.command.ObservatoryService.GetProbeSchedule:output_type -> xray.core.app.observatory.command.ProbeScheduleResponse
+	5,  // 15: xray.core.app.observatory.command.ObservatoryService.TriggerProbeTracked:output_type -> xray.core.app.observatory.command.TriggerProbeTrackedResponse
+	7,  // 16: xray.core.app.observatory.command.ObservatoryService.GetProbeProgress:output_type -> xray.core.app.observatory.command.GetProbeProgressResponse
+	3,  // 17: xray.core.app.observatory.command.ObservatoryService.TriggerProbe:output_type -> xray.core.app.observatory.command.TriggerProbeResponse
+	1,  // 18: xray.core.app.observatory.command.ObservatoryService.GetOutboundStatus:output_type -> xray.core.app.observatory.command.GetOutboundStatusResponse
+	10, // [10:19] is the sub-list for method output_type
+	1,  // [1:10] is the sub-list for method input_type
+	1,  // [1:1] is the sub-list for extension type_name
+	1,  // [1:1] is the sub-list for extension extendee
+	0,  // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_app_observatory_command_command_proto_init() }
@@ -192,7 +1006,7 @@ func file_app_observatory_command_command_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_app_observatory_command_command_proto_rawDesc), len(file_app_observatory_command_command_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   3,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

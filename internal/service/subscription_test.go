@@ -230,3 +230,52 @@ func TestPreviewProfileCachedNeverFetchesRemoteSubscription(t *testing.T) {
 		t.Fatalf("expected cache-only preview to reject empty cache, got %v", err)
 	}
 }
+
+func TestFlagEmojiSubscriptionFilters(t *testing.T) {
+	cases := []struct {
+		name, keep, exclude string
+		filtered            bool
+	}{
+		{"PL LTE Poland", "🇵🇱", "", false},
+		{"NO LTE Norway", "🇳🇴", "", false},
+		{"DE LTE Germany", "🇵🇱", "", true},
+		{"RU LTE Moscow", "", "🇷🇺", true},
+		{"PL LTE Poland", "LTE", "🇵🇱", true},
+		{"PL LTE Poland", "🇩🇪", "", true},
+		{"PL LTE Poland", "🇵🇱", "", false},
+	}
+	for _, tc := range cases {
+		if got := serverFiltered(tc.name, tc.keep, tc.exclude, false); got != tc.filtered {
+			t.Errorf("%s keep=%q exclude=%q: got %v want %v", tc.name, tc.keep, tc.exclude, got, tc.filtered)
+		}
+	}
+}
+
+func TestAllCountryFlagFilters(t *testing.T) {
+	cases := []struct {
+		name, flag string
+		matched    bool
+	}{
+		{"BR Sao Paulo Hysteria2", "🇧🇷", true},
+		{"Hysteria2 Norway", "🇳🇴", true},
+		{"Hysteria2 Япония", "🇯🇵", true},
+		{"VLESS CA Toronto", "🇨🇦", true},
+		{"Hysteria2 Brazil", "🇨🇦", false},
+	}
+	for _, c := range cases {
+		if got := !serverFiltered(c.name, c.flag, "", false); got != c.matched {
+			t.Errorf("%q with %s: matched=%v want=%v", c.name, c.flag, got, c.matched)
+		}
+	}
+}
+
+func TestFilterNormalization(t *testing.T) {
+	for _, word := range []string{"Если другие не работают", "⚠ Если другие не работают ⚠", "⚠️  Если другие не работают ⚠️"} {
+		if !serverFiltered("⚠️  Если другие не\u00a0работают ⚠️ ", "", word, false) {
+			t.Errorf("did not match %q", word)
+		}
+	}
+	if serverFiltered("Ordinary server", "", "Если другие не работают", false) {
+		t.Fatal("unrelated server matched")
+	}
+}

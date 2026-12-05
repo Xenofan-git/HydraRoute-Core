@@ -64,3 +64,51 @@ func TestStoreRejectsPermissiveDirectoryAndSymlinkFile(t *testing.T) {
 		t.Fatal("expected symlink rejection")
 	}
 }
+
+func TestSharedParticipationPersistence(t *testing.T) {
+	store := NewStore(filepath.Join(t.TempDir(), "state"))
+	cfg := compiler.RoutingConfig{Rules: []compiler.RoutingRule{{ID: "legacy", Enabled: true}, {ID: "excluded", Enabled: true, SharedDisabled: true}}}
+	if err := store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.Load()
+	if err != nil || !found || len(got.Rules) != 2 || !got.Rules[0].AppliesToShared() || got.Rules[1].AppliesToShared() {
+		t.Fatal(got, found, err)
+	}
+}
+
+func TestTransportConditionsPersistence(t *testing.T) {
+	store := NewStore(filepath.Join(t.TempDir(), "state"))
+	cfg := compiler.RoutingConfig{Rules: []compiler.RoutingRule{{ID: "transport", Enabled: true, MatchType: "transport", DestinationPorts: "53,5353", Network: "udp", Action: "block"}}}
+	if err := store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.Load()
+	if err != nil || !found || len(got.Rules) != 1 || got.Rules[0].DestinationPorts != "53,5353" || got.Rules[0].Network != "udp" {
+		t.Fatal(got, found, err)
+	}
+}
+
+func TestSourceConditionsPersistence(t *testing.T) {
+	store := NewStore(filepath.Join(t.TempDir(), "state"))
+	cfg := compiler.RoutingConfig{Rules: []compiler.RoutingRule{{ID: "source", Enabled: true, MatchType: "transport", SourceIPs: []string{"127.0.0.1", "2001:db8::/32"}, SourcePorts: "1024-65535", Action: "block"}}}
+	if err := store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.Load()
+	if err != nil || !found || len(got.Rules) != 1 || len(got.Rules[0].SourceIPs) != 2 || got.Rules[0].SourceIPs[1] != "2001:db8::/32" || got.Rules[0].SourcePorts != "1024-65535" {
+		t.Fatal(got, found, err)
+	}
+}
+
+func TestL7ConditionsPersistence(t *testing.T) {
+	store := NewStore(filepath.Join(t.TempDir(), "state"))
+	cfg := compiler.RoutingConfig{Rules: []compiler.RoutingRule{{ID: "l7", Enabled: true, MatchType: "transport", Protocols: []string{"http", "quic"}, Action: "block"}}}
+	if err := store.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, found, err := store.Load()
+	if err != nil || !found || len(got.Rules) != 1 || len(got.Rules[0].Protocols) != 2 || got.Rules[0].Protocols[1] != "quic" {
+		t.Fatal(got, found, err)
+	}
+}

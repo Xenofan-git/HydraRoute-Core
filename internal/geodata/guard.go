@@ -44,6 +44,9 @@ func CheckAssetStartupReady(root, assetPath string) error {
 	if err := CheckStartupReady(root); err != nil {
 		return err
 	}
+	if err := CheckLegacyReady(filepath.Dir(root)); err != nil {
+		return err
+	}
 	if assetPath != filepath.Join(root, "current") {
 		return nil
 	}

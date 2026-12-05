@@ -1,6 +1,4 @@
 # HydraRoute Core
- 
-> Historical technical reference for the main branch. For the current release, see the bilingual [README](../README.md) and the [development branch](https://github.com/Xenofan-git/HydraRoute-Core/tree/integration/t6-ui-geodata-20261129).
 
 **ARM64-ready VPN routing and Xray load-balancing core for Debian and Ubuntu.**
 
@@ -25,7 +23,7 @@ The project keeps subscription profiles isolated: each enabled profile receives 
 - **Embedded web dashboard** — responsive Midnight + Violet interface with dark/light themes, profile cards, shared SOCKS5 routing editor, and runtime controls.
 - **Shared SOCKS5 routing** — optional dedicated inbound with ordered domain/IP rules, profile/DIRECT/BLOCK actions, and an explicit default route.
 - **Local REST API** — loopback-only API for health, runtime status, profile management, routing configuration, refresh, selection operations, GeoIP/GeoSite readiness, and Watchlist status.
-- **HRNeo-compatible Watchlist** — Core-owned Unix socket with MATCH/DUMP line protocol, rank-based suffix matching, bounded DUMP streaming, and a read-only status endpoint. GeoSite Domain/Full keys are expanded from the installed data file; non-enumerable patterns are reported as partial coverage.
+- **HRNeo-compatible Watchlist** — Core-owned Unix socket with MATCH/DUMP line protocol, rank-based suffix matching, bounded DUMP streaming, and a read-only status endpoint. GeoSite Domain/Full keys are expanded from the installed data file. Watchlist is an HRNeo-compatible suffix index, not an Xray route evaluator. Status explicitly identifies excluded patterns, IP conditions, Full-to-suffix approximation and possible target-order approximation when targets recur.
 - **Core DNS policy resolver** — disabled by default, loopback-only UDP/TCP listener, Do53/DoT/HTTPS-only DoH upstreams, DHCP DNS discovery, host overrides, explicit rules, HRDNS longest-suffix block/allow lists for A/AAAA/SVCB/HTTPS records, source refresh scheduling, statistics, and managed Xray DNS integration. When SmartDNS is active it is the exclusive upstream; failures do not fall back to public DNS. Managed sources include the seven built-in HRNeo presets (HaGeZi Light/Multi/Pro, OISD small/big, AdGuard DNS Filter, StevenBlack) as well as custom HTTP(S) URLs. Separate persistent custom block and allow text lists are editable in the DNS dashboard and are merged into the same Core policy snapshot.
 - **SmartDNS Release48.4 sidecar** — optional loopback-only DNS data plane with per-profile SOCKS-pinned upstream groups. The Core DNS resolver remains in front to enforce blocklist policy before profile-specific upstream selection.
 - **Health Monitor and event journal** — periodic/manual read-only checks, fail/recovery hysteresis, resource metrics, bounded private event history, and live SSE updates in the dashboard.
@@ -76,13 +74,14 @@ Each profile has an independent loopback SOCKS5 endpoint. The optional shared in
 | VLESS | TCP, WebSocket, gRPC, XHTTP, HTTPUpgrade; TLS and REALITY where compatible |
 | VMess | TCP, WebSocket, gRPC, XHTTP; TLS |
 | Trojan | TCP, WebSocket, gRPC, XHTTP; TLS |
+| Hysteria2 | Xray 26.1.18+ native Hysteria2 outbound, QUIC/TLS |
 | Shadowsocks | SIP002 and legacy links |
 | SOCKS5 | Proxy links |
 | HTTP / HTTPS | Proxy links |
 
 Protocol and transport combinations are validated against the bundled Xray version. REALITY is not accepted with WebSocket or HTTPUpgrade in the current implementation.
 
-**Not currently supported:** Hysteria2 outbound (not supported by the Xray engine used by this project) and IDN hostname normalization.
+**Not currently supported:** IDN hostname normalization. Xray 26.10+ removed `allowInsecure`; imported links retain certificate verification, even when the source requests insecure TLS.
 
 ## Components
 
@@ -135,13 +134,31 @@ The repository CI workflow runs formatting checks, tests, `go vet`, and Linux AR
 
 ## Runtime and deployment
 
-A systemd unit template and deployment notes are provided under `deploy/`. Review the deployment instructions and adapt paths and runtime settings to the target host before installation.
+The release provides a single AMD64/ARM64 Linux installer including the modified Xray engine required by adaptive Observatory. See [deployment instructions](../deploy/README.md) for verification, fresh installation and a manual Xray-only upgrade. The panel Update Agent updates Core only.
 
 The API defaults to `127.0.0.1:17890`. Xray executable and configuration paths must be supplied explicitly. Runtime auto-start and scheduled subscription refresh are opt-in settings.
 
 HydraRoute Core is designed to coexist with other proxy clients. Integrating its SOCKS5 endpoint into a router policy is an explicit, separate network-administration task; the core does not create global routes or alter existing routing policies.
 
 ## Management API
+
+**Startup configuration recovery.** With autostart enabled, the API recovery worker attempts to reconstruct a missing prepared Xray configuration from saved enabled profiles after the API listener and Core DNS startup succeed. It prefers existing provider caches (including expired caches) and uses the usual transactional validation and rollback; absent provider inputs may require a download. Existing unvalidated files are not automatically overwritten. Failures are recorded and retried with a 5-second to 5-minute backoff, independently of subscription refresh scheduling. A manual stop suppresses automatic startup and refresh-triggered starts for the current API service lifetime; a successful manual start clears that suppression. The next service restart retains the configured autostart policy.
+
+**Static rule diagnostics.** The saved routing audit includes rule_diagnostics with structural precedence findings for active shared rules. It checks literal domain suffixes, exact opaque predicates, literal IP/CIDR containment, port ranges, source constraints, network and L7 alternatives. A shadowed finding means all native branches of a later rule are contained by one earlier rule; partial_branch means at least one whole native branch is covered. Different targets are flagged separately. Draft diagnostics additionally expand supported local geosite.dat/geoip.dat categories (including positive GeoSite attributes) with bounded reads and total expansion limits. The saved-config audit remains structural. Supported external domain references ext:<basename>.dat:<tag> are read only from the selected asset directory, with the same file safety checks. Standard assets take priority; at most four custom files, 64 MiB total reads, 24 category attempts, eight per file and 100000 expanded items per request. Missing, reversed, unsupported or over-budget categories are explicitly listed as unresolved and compared as opaque predicates. No arbitrary regex intersection, union of multiple earlier rules, or live traffic evaluation is performed; an empty report is not proof of absence of conflicts. Results and work are bounded, with truncation reported. The normal rule order and configuration are never changed.
+
+**Visible default route.** The Rules table has a fixed final row representing the existing shared default_action/default_profile_id. Its target is editable in the table; Save applies it through the existing routing API. It is not an ordinary rule, cannot be removed or reordered, and does not affect independent profile inbounds. Current list-only rule import/export does not include this default action.
+
+**L7 routing conditions.** Optional `protocols` selects http, tls, quic (any selected protocol matches). Native Xray protocol matching is ANDed with each destination/connection branch. HTTP/TLS require TCP; QUIC requires UDP. Active shared rules require the corresponding L7 sniffing settings; disabling required sniffing is rejected. Detection depends on observable traffic, not port numbers; unrecognized traffic follows subsequent rules/default. DNS and Watchlist cannot infer L7 from domain alone and use conservative connection-dependent handling. Settings apply on the next config build.
+
+**Source conditions.** Optional `source_ips` (literal IPv4/IPv6 addresses and CIDRs) and `source_ports` (1–65535, comma-separated ports/ranges) constrain all native Xray branches using source/sourcePort. Source means the immediate inbound connection peer, not necessarily the original LAN device behind a router or proxy. The common SOCKS5 listener remains loopback-only. Source-only rules use the existing transport match_type. DNS and Watchlist use the same conservative handling as transport-dependent rules.
+
+**Transport conditions.** Optional `destination_ports` (1–65535, comma-separated ports/ranges) and `network` (empty/any, tcp or udp) compile to native Xray port/network fields on every branch. Use `match_type: transport` with no destination values for transport-only rules; at least one condition is required. DNS uses general settings when connection-dependent rules may match; Watchlist omits the first such rule and later entries and reports partial coverage. Existing rules without these fields are unchanged.
+
+**Per-rule common SOCKS5 participation.** Legacy rules participate in the shared inbound when enabled. Set `shared_disabled: true` to omit that rule from shared routing, automatic strategy, DNS rule selection and Watchlist. Dedicated profile SOCKS5 listeners are unaffected and always route independently to their own balancers while the profile is enabled. DIRECT/BLOCKED have no dedicated listener. A shared exclusion does not change the global common listener or its default route.
+
+**Mixed rule operators.** Existing mixed rules use OR (empty or `or` match_operator) and emit adjacent Xray domain/IP entries. An explicit `and` requires both groups and emits one native Xray rule. Values within each group are alternatives. DNS falls back to general settings when an earlier AND rule might match but the destination IP is unknown. Legacy Watchlist publishes only the prefix preceding the first AND rule and reports partial coverage; it cannot attest joint matches.
+
+**Automatic routing domain strategy.** With no manual override, enabled shared SOCKS5 rules containing IP, CIDR or GeoIP select Xray IPOnDemand; domain-only rules select AsIs. Disabled rules do not affect the selection. Explicit native strategies remain available in advanced settings and are preserved. The compiler and prepared-config audit share the same selection logic. A previously saved empty strategy takes effect under the new automatic semantics the next time configuration is prepared; existing running Xray configuration is not silently rewritten on startup. IPIfNonMatch with an explicit catch-all may skip the DNS resolution pass.
 
 The embedded dashboard uses the loopback-only API. The shared routing configuration is persisted in a private `routing.json` file under the configured state directory. Each profile card has a **Серверы** action: it opens the HRNeo-style subscription manager. Selection is stored separately from keep/exclude filters, so changing filters does not destroy manual picks. Direct/manual links bypass subscription filters. URL subscription bodies are cached inside the encrypted profile store; per-profile auto-refresh fetches only due sources and uses cached bodies for the rest. The original two measurement columns are kept distinct: ICMP echo is a host-level reachability test, while proxy delay and `offline` state come from the running Xray Observatory.
 
@@ -167,7 +184,7 @@ Mutating endpoints require a same-origin JSON request. The dashboard does not ex
 
 ## Current limitations
 
-- Hysteria2 is not supported by the current Xray-based engine.
+- Hysteria2 requires Xray 26.1.18 or newer; unsupported Hysteria2 URL options fail validation rather than being silently ignored.
 - IDN hostname normalization is not implemented.
 - Host routing, firewall, DNS, and router-policy integration are intentionally outside the core's scope.
 - Review dependency provenance and licensing before redistribution or public binary releases.
@@ -213,3 +230,12 @@ HydraRoute Core exposes a read-only local Health Monitor and a structured event 
 - `DELETE /v1/events` — clear the local event history.
 
 The journal retains at most 500 records and is stored in the private Core state directory. Event messages deliberately exclude subscription URLs, credentials, raw request bodies and generated configuration contents. Health checks inspect only Core-owned services, GeoIP/GeoSite readiness, Watchlist state, and read-only local disk/memory metrics. They do not change host routes, firewall rules, interfaces, or system DNS.
+
+
+Shared routing domain resolution is a global Xray setting, not a per-rule no-resolve switch. An unset domain_strategy preserves the previous compilation (AsIs without IP rules, IPIfNonMatch with IP rules). Explicit IPOnDemand resolves a hostname when an IP condition is evaluated before the catch-all; AsIs matches IPs already supplied. IPIfNonMatch may not reach its second pass because the shared default always matches. Changing this setting can affect DNS requests and route selection; existing configurations are not migrated automatically.
+
+## Diagnostic journal durability
+
+The bounded asynchronous writer synchronizes every successfully written JSONL record with the filesystem before considering it committed. Directory metadata is synchronized on log rotation, new log creation and diagnostic-mode replacement. Sampling limits and the four-file rotation policy are unchanged. During normal service operation, file synchronization is performed by the writer, not the Health Monitor producer. A slow or failed filesystem can still fill the bounded queue; pending records and errors remain visible.
+
+On startup, Core scans all retained diagnostic JSONL files (up to 4 × 4 MiB), counts invalid UTF-8/JSON or missing record identity, and preserves damaged bytes. Invalid records are skipped by the recent-record API. A partial trailing record is separated from subsequent appends. The diagnostics status reports `startup_scan_complete` and `corrupt_records_at_startup`; the latter is a count in retained files at startup, not a lifetime count or proof of zero data loss. Unexpected reset can still interrupt an in-flight write or discard pending records, and physical media may not honor durability guarantees.

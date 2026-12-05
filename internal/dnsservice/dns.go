@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	mdns "github.com/miekg/dns"
+	"hydraroute.local/core/internal/compiler"
+	"hydraroute.local/core/internal/geodata"
 	"io"
 	"net"
 	"net/http"
@@ -12,11 +14,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	goruntime "runtime"
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -24,6 +24,7 @@ type Server struct {
 	Name      string `json:"name"`
 	Protocol  string `json:"protocol"`
 	Address   string `json:"address"`
+	Interface string `json:"interface,omitempty"`
 	Enabled   bool   `json:"enabled"`
 	LatencyMS int64  `json:"latency_ms,omitempty"`
 	Features  string `json:"features,omitempty"`
@@ -42,22 +43,34 @@ type Rule struct {
 	Domain string `json:"domain"`
 	Action string `json:"action"`
 }
+type DomainGroup struct {
+	Name    string   `json:"name"`
+	Domains []string `json:"domains"`
+	Source  string   `json:"source,omitempty"`
+	Servers []string `json:"servers,omitempty"`
+}
 type Config struct {
-	RuleDNS           map[string][]string `json:"rule_dns,omitempty"`
-	StatisticsEnabled bool                `json:"statistics_enabled"`
-	Enabled           bool                `json:"enabled"`
-	Listen            string              `json:"listen"`
-	Port              int                 `json:"port"`
-	AutoProvider      bool                `json:"auto_provider"`
-	ProviderID        string              `json:"provider_id"`
-	ProviderName      string              `json:"provider_name"`
-	ProviderServers   []string            `json:"provider_servers"`
-	DefaultProvider   string              `json:"default_provider"`
-	Servers           []Server            `json:"servers"`
-	Hosts             []Host              `json:"hosts"`
-	Blocklists        []Blocklist         `json:"blocklists"`
-	Rules             []Rule              `json:"rules"`
-	BlockingEnabled   bool                `json:"blocking_enabled"`
+	DomainGroups           []DomainGroup       `json:"domain_groups,omitempty"`
+	RuleDNS                map[string][]string `json:"rule_dns,omitempty"`
+	RuleDNSExcluded        map[string][]string `json:"rule_dns_excluded,omitempty"`
+	DefaultRuleDNSExcluded []string            `json:"default_rule_dns_excluded,omitempty"`
+	StatisticsEnabled      bool                `json:"statistics_enabled"`
+	StatisticsLogEnabled   bool                `json:"statistics_log_enabled"`
+	StatisticsLimit        int                 `json:"statistics_limit"`
+	Enabled                bool                `json:"enabled"`
+	Listen                 string              `json:"listen"`
+	Port                   int                 `json:"port"`
+	AutoProvider           bool                `json:"auto_provider"`
+	ProviderID             string              `json:"provider_id"`
+	ProviderName           string              `json:"provider_name"`
+	ProviderServers        []string            `json:"provider_servers"`
+	DefaultProvider        string              `json:"default_provider"`
+	Servers                []Server            `json:"servers"`
+	Hosts                  []Host              `json:"hosts"`
+	Blocklists             []Blocklist         `json:"blocklists"`
+	Rules                  []Rule              `json:"rules"`
+	BlockingEnabled        bool                `json:"blocking_enabled"`
+	BlocklistInitialized   bool                `json:"blocklist_initialized"`
 }
 type Stats struct {
 	MemoryMB     float64 `json:"memory_mb"`
@@ -69,23 +82,29 @@ type Stats struct {
 	Provider     string  `json:"provider"`
 }
 type Manager struct {
-	mu                                              sync.RWMutex
-	path                                            string
-	cfg                                             Config
-	udp, tcp                                        *mdns.Server
-	serveDone                                       chan struct{}
-	generation                                      uint64
-	running                                         bool
-	total, blocked, success, errors, latency, count atomic.Uint64
-	hosts                                           map[string]net.IP
-	blocklistBlocked                                map[string]struct{}
-	blocklistAllowed                                map[string]struct{}
-	smartDNSForwardAddr                             string
-	client                                          *http.Client
+	mu                  sync.RWMutex
+	path                string
+	cfg                 Config
+	udp, tcp            *mdns.Server
+	serveDone           chan struct{}
+	generation          uint64
+	running             bool
+	statistics          statisticsState
+	hosts               map[string]net.IP
+	blocklistBlocked    map[string]struct{}
+	blocklistAllowed    map[string]struct{}
+	smartDNSForwardAddr string
+	routingRules        []compiler.RoutingRule
+	routingEnabled      bool
+	routingGeo          map[string]*geodata.DomainIndex
+	routingGeoMissing   int
+	routingGeoLimited   int
+	routingGeoExcluded  int
+	client              *http.Client
 }
 
 func DefaultConfig() Config {
-	return Config{Listen: "127.0.0.1", Port: 5353, AutoProvider: true, Servers: []Server{{Name: "Yandex DNS · Basic", Protocol: "DoH", Address: "https://common.dot.dns.yandex.net/dns-query", Enabled: true}, {Name: "AdGuard DNS · Default", Protocol: "DoH", Address: "https://dns.adguard-dns.com/dns-query", Enabled: true}, {Name: "Cloudflare · 1.1.1.1", Protocol: "DoH", Address: "https://cloudflare-dns.com/dns-query", Enabled: true}, {Name: "Quad9 · Standard", Protocol: "DoH", Address: "https://dns.quad9.net/dns-query", Enabled: true}}}
+	return Config{Listen: "127.0.0.1", Port: 5353, AutoProvider: true, Hosts: []Host{{Domain: "awgm-dnscheck.test", Address: "192.168.1.1"}}, Servers: []Server{{Name: "Yandex DNS · Basic", Protocol: "DoH", Address: "https://common.dot.dns.yandex.net/dns-query", Enabled: true}, {Name: "AdGuard DNS · Default", Protocol: "DoH", Address: "https://dns.adguard-dns.com/dns-query", Enabled: true}, {Name: "Cloudflare · 1.1.1.1", Protocol: "DoH", Address: "https://cloudflare-dns.com/dns-query", Enabled: true}, {Name: "Quad9 · Standard", Protocol: "DoH", Address: "https://dns.quad9.net/dns-query", Enabled: true}}}
 }
 func New(path string) *Manager {
 	m := &Manager{path: path, client: &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -98,6 +117,7 @@ func New(path string) *Manager {
 		return nil
 	}}, hosts: map[string]net.IP{}, blocklistBlocked: map[string]struct{}{}, blocklistAllowed: map[string]struct{}{}}
 	m.cfg = DefaultConfig()
+	m.statistics.configure(m.cfg)
 	_ = m.Load()
 	return m
 }
@@ -119,8 +139,10 @@ func (m *Manager) Load() error {
 	if c.Port == 0 {
 		c.Port = 5353
 	}
+	migrateRuleDNS(&c)
 	m.mu.Lock()
 	m.cfg = c
+	m.statistics.configure(c)
 	m.hosts = map[string]net.IP{}
 	for _, h := range c.Hosts {
 		if ip := net.ParseIP(h.Address); ip != nil {
@@ -130,8 +152,63 @@ func (m *Manager) Load() error {
 	m.mu.Unlock()
 	return nil
 }
+
+// Old nonempty allowlists are converted to exclusions against the saved
+// server catalog. New servers inherit the default allowed state.
+func migrateRuleDNS(c *Config) {
+	if len(c.RuleDNS) == 0 {
+		return
+	}
+	if c.RuleDNSExcluded == nil {
+		c.RuleDNSExcluded = map[string][]string{}
+	}
+	for id, names := range c.RuleDNS {
+		if _, exists := c.RuleDNSExcluded[id]; exists || len(names) == 0 {
+			continue
+		}
+		allowed := map[string]bool{}
+		for _, n := range names {
+			allowed[n] = true
+		}
+		for _, server := range c.Servers {
+			if !allowed[server.Name] {
+				c.RuleDNSExcluded[id] = append(c.RuleDNSExcluded[id], server.Name)
+			}
+		}
+	}
+	c.RuleDNS = nil
+}
+func excludedRuleCandidates(c Config, id string) ([]Server, bool) {
+	return excludedDNSCandidates(c, c.RuleDNSExcluded[id])
+}
+func excludedDNSCandidates(c Config, names []string) ([]Server, bool) {
+	if len(names) == 0 {
+		return nil, false
+	}
+	excluded := map[string]bool{}
+	for _, n := range names {
+		excluded[n] = true
+	}
+	var result []Server
+	for _, server := range c.Servers {
+		if server.Enabled && !excluded[server.Name] {
+			result = append(result, server)
+		}
+	}
+	for i, s := range result {
+		if s.Name == c.DefaultProvider && i > 0 {
+			copy(result[1:i+1], result[:i])
+			result[0] = s
+			break
+		}
+	}
+	return result, true
+}
 func (m *Manager) Config() Config { m.mu.RLock(); defer m.mu.RUnlock(); return m.cfg }
 func (m *Manager) Save(c Config) error {
+	if c.StatisticsLimit < 0 || c.StatisticsLimit > 5000 {
+		return fmt.Errorf("DNS statistics limit must be 0-5000")
+	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1"
 	}
@@ -157,6 +234,69 @@ func (m *Manager) Save(c Config) error {
 			}
 		}
 	}
+	for _, group := range c.DomainGroups {
+		if strings.TrimSpace(group.Name) == "" {
+			return fmt.Errorf("DNS domain group must have a name")
+		}
+		for _, domain := range group.Domains {
+			if strings.TrimSpace(domain) == "" {
+				return fmt.Errorf("DNS domain group %q has an empty entry", group.Name)
+			}
+		}
+		for _, name := range group.Servers {
+			found := false
+			for _, server := range c.Servers {
+				if server.Name == name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("unknown DNS server %q in group %q", name, group.Name)
+			}
+		}
+	}
+	for _, names := range c.RuleDNS {
+		for _, name := range names {
+			found := false
+			for _, server := range c.Servers {
+				if server.Name == name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("unknown rule DNS server %q", name)
+			}
+		}
+	}
+	for _, names := range c.RuleDNSExcluded {
+		for _, name := range names {
+			found := false
+			for _, server := range c.Servers {
+				if server.Name == name {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("unknown excluded rule DNS server %q", name)
+			}
+		}
+	}
+	for _, name := range c.DefaultRuleDNSExcluded {
+		found := false
+		for _, server := range c.Servers {
+			if server.Name == name {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return fmt.Errorf("unknown excluded default rule DNS server %q", name)
+		}
+	}
+	migrateRuleDNS(&c)
 	b, e := json.MarshalIndent(c, "", "  ")
 	if e != nil {
 		return e
@@ -190,6 +330,7 @@ func (m *Manager) Save(c Config) error {
 	}
 	m.mu.Lock()
 	m.cfg = c
+	m.statistics.configure(c)
 	m.hosts = map[string]net.IP{}
 	for _, h := range c.Hosts {
 		if ip := net.ParseIP(h.Address); ip != nil {
@@ -202,18 +343,7 @@ func (m *Manager) Save(c Config) error {
 func (m *Manager) Status() map[string]any {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return map[string]any{"running": m.running, "listen": m.cfg.Listen, "port": m.cfg.Port, "provider_name": m.cfg.ProviderName, "provider_servers": m.cfg.ProviderServers}
-}
-func (m *Manager) Stats() Stats {
-	c := m.Config()
-	n := m.count.Load()
-	var avg uint64
-	if n > 0 {
-		avg = m.latency.Load() / n
-	}
-	var mem goruntime.MemStats
-	goruntime.ReadMemStats(&mem)
-	return Stats{MemoryMB: float64(mem.Alloc) / (1024 * 1024), Total: m.total.Load(), Blocked: m.blocked.Load(), Success: m.success.Load(), Errors: m.errors.Load(), AvgLatencyMS: int64(avg), Provider: c.ProviderName}
+	return map[string]any{"running": m.running, "listen": m.cfg.Listen, "port": m.cfg.Port, "provider_name": m.cfg.ProviderName, "provider_servers": m.cfg.ProviderServers, "routing_geo_categories": len(m.routingGeo), "routing_geo_missing": m.routingGeoMissing, "routing_geo_limited": m.routingGeoLimited, "routing_geo_excluded": m.routingGeoExcluded}
 }
 func (m *Manager) Start() error {
 	m.mu.Lock()
@@ -334,10 +464,7 @@ func (m *Manager) Stop() error {
 }
 func (m *Manager) handle(w mdns.ResponseWriter, r *mdns.Msg) {
 	start := time.Now()
-	trackStats := m.Config().StatisticsEnabled
-	if trackStats {
-		m.total.Add(1)
-	}
+	epoch, trackStats := m.statistics.begin()
 	reply := new(mdns.Msg)
 	reply.SetReply(r)
 	blocked := false
@@ -363,9 +490,6 @@ func (m *Manager) handle(w mdns.ResponseWriter, r *mdns.Msg) {
 		}
 		if isBlocked, source := m.blockDecision(host, q.Qtype); isBlocked {
 			blocked = true
-			if trackStats {
-				m.blocked.Add(1)
-			}
 			if source == blockSourceManagedList {
 				reply.Ns = append(reply.Ns, blocklistSOA(q.Name))
 			} else if q.Qtype == mdns.TypeA {
@@ -377,20 +501,13 @@ func (m *Manager) handle(w mdns.ResponseWriter, r *mdns.Msg) {
 	if !blocked && len(reply.Answer) == 0 {
 		if e := m.forward(r, reply); e != nil {
 			reply.Rcode = mdns.RcodeServerFailure
-			if trackStats {
-				m.errors.Add(1)
-			}
-		} else {
-			if trackStats {
-				m.success.Add(1)
-			}
 		}
 	}
+	writeErr := w.WriteMsg(reply)
 	if trackStats {
-		m.latency.Add(uint64(time.Since(start).Milliseconds()))
-		m.count.Add(1)
+		m.statistics.record(epoch, r, reply, blocked, writeErr, time.Since(start))
 	}
-	_ = w.WriteMsg(reply)
+
 }
 func (m *Manager) SetBlocklistDomains(blocked, allowed []string) {
 	blockedSet := make(map[string]struct{}, len(blocked))
@@ -578,6 +695,237 @@ func (m *Manager) SetSmartDNSForwarder(address string) error {
 	return nil
 }
 
+// SetRoutingRules synchronizes the DNS matcher with the saved routing order.
+func (m *Manager) SetRoutingRules(rules []compiler.RoutingRule) {
+	m.publishRouting(rules, nil, 0, 0, 0, true)
+}
+func (m *Manager) publishRouting(rules []compiler.RoutingRule, geo map[string]*geodata.DomainIndex, missing, limited, excluded int, enabled bool) {
+	snapshot := make([]compiler.RoutingRule, len(rules))
+	for i, rule := range rules {
+		snapshot[i] = rule
+		snapshot[i].Values = append([]string(nil), rule.Values...)
+		snapshot[i].SourceIPs = append([]string(nil), rule.SourceIPs...)
+		snapshot[i].Protocols = append([]string(nil), rule.Protocols...)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.routingRules = snapshot
+	m.routingEnabled = enabled
+	m.routingGeo = geo
+	m.routingGeoMissing = missing
+	m.routingGeoLimited = limited
+	m.routingGeoExcluded = excluded
+}
+
+// SetRoutingConfig keeps DNS assignments dormant when shared routing is disabled.
+func (m *Manager) SetRoutingConfig(cfg compiler.RoutingConfig) {
+	m.SetRoutingConfigWithGeoData(cfg, nil)
+}
+
+// SetRoutingConfigWithGeoData builds an immutable, bounded index from the
+// current local asset. No DNS request reads an asset or calls Xray RoutingService.
+func (m *Manager) SetRoutingConfigWithGeoData(cfg compiler.RoutingConfig, data []byte) {
+	if !cfg.Enabled {
+		m.publishRouting(nil, nil, 0, 0, 0, false)
+		return
+	}
+	seen := map[string]bool{}
+	var selectors []string
+	for _, rule := range cfg.Rules {
+		if !rule.AppliesToShared() {
+			continue
+		}
+		for _, value := range compiler.DomainMatchValues(rule) {
+			if !strings.HasPrefix(value, "geosite:") {
+				continue
+			}
+			selector := strings.TrimPrefix(value, "geosite:")
+			if seen[selector] {
+				continue
+			}
+			seen[selector] = true
+			selectors = append(selectors, selector)
+		}
+	}
+	indexes, missing, limited, excluded := geodata.BuildDomainIndexes(data, selectors, 256, 100000)
+	m.publishRouting(cfg.Rules, indexes, missing, limited, excluded, true)
+}
+func dnsRuleMatches(host string, rule compiler.RoutingRule) bool {
+	if !rule.AppliesToShared() {
+		return false
+	}
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for _, raw := range compiler.DomainMatchValues(rule) {
+		raw = strings.ToLower(strings.TrimSpace(raw))
+		switch {
+		case strings.HasPrefix(raw, "domain:"):
+			key := strings.TrimSuffix(strings.TrimPrefix(raw, "domain:"), ".")
+			if key != "" && (host == key || strings.HasSuffix(host, "."+key)) {
+				return true
+			}
+		case strings.HasPrefix(raw, "full:"):
+			key := strings.TrimSuffix(strings.TrimPrefix(raw, "full:"), ".")
+			if key != "" && host == key {
+				return true
+			}
+		case strings.HasPrefix(raw, "keyword:"):
+			key := strings.TrimPrefix(raw, "keyword:")
+			if key != "" && strings.Contains(host, key) {
+				return true
+			}
+		case !strings.Contains(raw, ":"):
+			key := strings.TrimSuffix(raw, ".")
+			if key != "" && (host == key || strings.HasSuffix(host, "."+key)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+func (m *Manager) ruleUpstreams(req *mdns.Msg, c Config) ([]Server, bool) {
+	candidates, matched, _ := m.ruleUpstreamsWithDefault(req, c)
+	return candidates, matched
+}
+
+// Third result identifies a known fallthrough, not a match with inherited DNS
+// or a domain projection that cannot be resolved at DNS time.
+func (m *Manager) ruleUpstreamsWithDefault(req *mdns.Msg, c Config) ([]Server, bool, bool) {
+	if len(req.Question) == 0 {
+		return nil, false, false
+	}
+	host := strings.TrimSuffix(strings.ToLower(req.Question[0].Name), ".")
+	m.mu.RLock()
+	rules := m.routingRules
+	geo := m.routingGeo
+	defaultEligible := m.routingEnabled
+	m.mu.RUnlock()
+	for _, rule := range rules {
+		if !rule.AppliesToShared() {
+			continue
+		}
+		matched := dnsRuleMatches(host, rule)
+		if rule.MatchType == "ip" || rule.MatchType == "mixed" {
+			_, ips, err := compiler.RuleMatchValues(rule)
+			if err != nil || len(ips) > 0 {
+				defaultEligible = false
+			}
+		}
+		for _, value := range compiler.DomainMatchValues(rule) {
+			if strings.HasPrefix(value, "regexp:") || strings.HasPrefix(value, "ext:") {
+				defaultEligible = false
+			}
+		}
+		uncertain := false
+		for _, value := range compiler.DomainMatchValues(rule) {
+			if !strings.HasPrefix(value, "geosite:") {
+				continue
+			}
+			idx := geo[strings.TrimPrefix(value, "geosite:")]
+			if idx == nil {
+				uncertain = true
+				continue
+			}
+			if idx.Match(host) {
+				matched = true
+				break
+			}
+			if idx.Excluded > 0 {
+				uncertain = true
+			}
+		}
+		// DNS has no resolved destination IP at this stage. An earlier
+		// AND rule that might match must not select a rule-specific upstream,
+		// or allow a lower-priority rule to do so.
+		if rule.MatchOperator == "and" || rule.HasTransportConditions() {
+			for _, value := range compiler.DomainMatchValues(rule) {
+				if strings.HasPrefix(value, "regexp:") || strings.HasPrefix(value, "ext:") {
+					uncertain = true
+				}
+			}
+			// A connection-only or IP alternative could match despite no domain match.
+			if rule.HasTransportConditions() && rule.MatchOperator != "and" {
+				_, ips, err := compiler.RuleMatchValues(rule)
+				if err != nil || rule.MatchType == "transport" || len(ips) > 0 {
+					uncertain = true
+				}
+			}
+			if matched || uncertain {
+				return nil, false, false
+			}
+			continue
+		}
+		if !matched {
+			// An incomplete earlier GeoSite must not silently select a later
+			// rule-specific upstream. Keep the existing general DNS fallback.
+			if uncertain {
+				return nil, false, false
+			}
+			continue
+		}
+		if candidates, restricted := excludedRuleCandidates(c, rule.ID); restricted {
+			return candidates, true, false
+		}
+		names, exists := c.RuleDNS[rule.ID]
+		if !exists || len(names) == 0 {
+			return nil, false, false
+		}
+		candidates := make([]Server, 0, len(names))
+		for _, name := range names {
+			for _, server := range c.Servers {
+				if server.Enabled && server.Name == name {
+					candidates = append(candidates, server)
+					break
+				}
+			}
+		}
+		return candidates, true, false
+	}
+	return nil, false, defaultEligible
+}
+
+// domainGroupUpstreams chooses the first matching configured group with explicit
+// upstreams. Unassigned groups do not alter default DNS routing.
+func domainGroupUpstreams(req *mdns.Msg, c Config) ([]Server, bool) {
+	if len(req.Question) == 0 {
+		return nil, false
+	}
+	host := strings.TrimSuffix(strings.ToLower(req.Question[0].Name), ".")
+	for _, group := range c.DomainGroups {
+		if len(group.Servers) == 0 {
+			continue
+		}
+		matched := false
+		for _, raw := range group.Domains {
+			domain := strings.ToLower(strings.TrimSpace(raw))
+			exact := strings.HasPrefix(domain, "full:")
+			domain = strings.TrimPrefix(strings.TrimPrefix(domain, "full:"), "domain:")
+			domain = strings.TrimPrefix(domain, "*.")
+			domain = strings.TrimSuffix(domain, ".")
+			if domain == "" || strings.ContainsAny(domain, "/: ") {
+				continue
+			}
+			if host == domain || (!exact && strings.HasSuffix(host, "."+domain)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		candidates := make([]Server, 0, len(group.Servers))
+		for _, name := range group.Servers {
+			for _, server := range c.Servers {
+				if server.Name == name && server.Enabled {
+					candidates = append(candidates, server)
+					break
+				}
+			}
+		}
+		return candidates, true
+	}
+	return nil, false
+}
+
 func (m *Manager) forward(req, resp *mdns.Msg) error {
 	m.mu.RLock()
 	smartDNSForwardAddr := m.smartDNSForwardAddr
@@ -586,6 +934,52 @@ func (m *Manager) forward(req, resp *mdns.Msg) error {
 		return m.exchange(req, resp, Server{Name: "HydraRoute SmartDNS", Protocol: "Do53", Address: smartDNSForwardAddr, Enabled: true})
 	}
 	c := m.Config()
+	ruleCandidates, matchedRule, useDefault := m.ruleUpstreamsWithDefault(req, c)
+	if matchedRule {
+		if len(ruleCandidates) == 0 {
+			return fmt.Errorf("no enabled DNS upstream for matched routing rule")
+		}
+		var last error
+		for _, server := range ruleCandidates {
+			if err := m.exchange(req, resp, server); err == nil {
+				return nil
+			} else {
+				last = err
+			}
+		}
+		return fmt.Errorf("rule DNS upstreams failed: %w", last)
+	}
+	groupCandidates, matchedGroup := domainGroupUpstreams(req, c)
+	if matchedGroup {
+		if len(groupCandidates) == 0 {
+			return fmt.Errorf("no enabled DNS upstream for matched domain group")
+		}
+		var last error
+		for _, server := range groupCandidates {
+			if err := m.exchange(req, resp, server); err == nil {
+				return nil
+			} else {
+				last = err
+			}
+		}
+		return fmt.Errorf("domain group DNS upstreams failed: %w", last)
+	}
+	if useDefault {
+		if candidates, restricted := excludedDNSCandidates(c, c.DefaultRuleDNSExcluded); restricted {
+			if len(candidates) == 0 {
+				return fmt.Errorf("no enabled DNS upstream for default routing rule")
+			}
+			var last error
+			for _, server := range candidates {
+				if err := m.exchange(req, resp, server); err == nil {
+					return nil
+				} else {
+					last = err
+				}
+			}
+			return fmt.Errorf("default rule DNS upstreams failed: %w", last)
+		}
+	}
 	var candidates []Server
 	if c.AutoProvider {
 		for _, ip := range DetectProviderDNS() {

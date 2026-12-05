@@ -39,6 +39,8 @@ type DPIBypass struct {
 }
 
 type RoutingConfig struct {
+	// Empty selects the automatic strategy. Explicit modes apply globally.
+	DomainStrategy   string        `json:"domain_strategy,omitempty"`
 	Enabled          bool          `json:"enabled"`
 	Listen           string        `json:"listen,omitempty"`
 	Port             uint16        `json:"port"`
@@ -48,16 +50,27 @@ type RoutingConfig struct {
 }
 
 // RoutingRule is evaluated in slice order; the first matching rule wins.
-// MatchType is domain or ip. Values use Xray domain/IP syntax.
+// MatchType is domain, ip, mixed, or transport (no destination values). MatchOperator defaults to OR; AND requires both domain/IP groups. Additional connection conditions further constrain every branch.
 type RoutingRule struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name"`
-	Enabled   bool     `json:"enabled"`
-	MatchType string   `json:"match_type"`
-	Values    []string `json:"values"`
-	Action    string   `json:"action"`
-	ProfileID string   `json:"profile_id,omitempty"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Enabled       bool   `json:"enabled"`
+	MatchType     string `json:"match_type"`
+	MatchOperator string `json:"match_operator,omitempty"`
+	// SharedDisabled excludes this rule from the common inbound only. The zero value preserves old configurations.
+	SharedDisabled   bool     `json:"shared_disabled,omitempty"`
+	DestinationPorts string   `json:"destination_ports,omitempty"`
+	SourceIPs        []string `json:"source_ips,omitempty"`
+	SourcePorts      string   `json:"source_ports,omitempty"`
+	Network          string   `json:"network,omitempty"`
+	Protocols        []string `json:"protocols,omitempty"`
+	Values           []string `json:"values"`
+	Action           string   `json:"action"`
+	ProfileID        string   `json:"profile_id,omitempty"`
 }
+
+// AppliesToShared reports whether the rule participates in the common SOCKS5 table.
+func (r RoutingRule) AppliesToShared() bool { return r.Enabled && !r.SharedDisabled }
 
 // DNSConfig connects only the managed HydraRoute Xray process to the local
 // Core DNS service. It never changes the host resolver configuration.

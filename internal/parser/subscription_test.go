@@ -45,3 +45,23 @@ func TestParseSubscriptionBase64WhitespaceAndErrors(t *testing.T) {
 		t.Fatal("expected empty source error")
 	}
 }
+
+func TestProviderSubscriptionKeepsSupportedLinks(t *testing.T) {
+	a := "vless://" + uuid1 + "@edge.example:443#same"
+	b := "socks5://proxy.example:1080#same"
+	bad := "hysteria2://test@edge.example:443?unknown_option=1#unsupported"
+	body := a + "\n" + bad + "\n" + b
+	nodes, skipped, err := ParseProviderSubscription("source", body)
+	if err != nil || len(nodes) != 2 || skipped != 1 || nodes[0].Key.Nth != 0 || nodes[1].Key.Nth != 1 {
+		t.Fatal(len(nodes), skipped, err)
+	}
+	if _, err := ParseSubscription("source", body); err == nil {
+		t.Fatal("manual input accepted invalid entry")
+	}
+	if _, _, err := ParseProviderSubscription("source", bad); err == nil {
+		t.Fatal("all invalid source accepted")
+	}
+	if _, _, err := ParseProviderSubscription("source", a+"\nnot a link"); err == nil {
+		t.Fatal("malformed response accepted")
+	}
+}

@@ -1,0 +1,113 @@
+name: Installer unprivileged LXC acceptance
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - deploy/**
+      - cmd/**
+      - internal/**
+      - go.mod
+      - go.sum
+      - tests/installer/**
+      - .github/workflows/installer-lxc.yml
+permissions:
+  contents: read
+jobs:
+  bundle:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build unpublished candidate
+        env:
+          LAB_ARCH: ${{ matrix.arch }}
+        run: bash tests/installer/build-candidate.sh "$RUNNER_TEMP/hrcore-bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hrcore-candidate-${{ matrix.arch }}
+          path: ${{ runner.temp }}/hrcore-bundle
+          retention-days: 7
+  lxc:
+    needs: bundle
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            dist: debian
+            release: bookworm
+            mode: online
+          - arch: amd64
+            runner: ubuntu-24.04
+            dist: debian
+            release: bookworm
+            mode: offline
+          - arch: amd64
+            runner: ubuntu-24.04
+            dist: ubuntu
+            release: noble
+            mode: online
+          - arch: amd64
+            runner: ubuntu-24.04
+            dist: ubuntu
+            release: noble
+            mode: offline
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            dist: debian
+            release: bookworm
+            mode: online
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            dist: debian
+            release: bookworm
+            mode: offline
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            dist: ubuntu
+            release: noble
+            mode: online
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            dist: ubuntu
+            release: noble
+            mode: offline
+    name: Unprivileged LXC ${{ matrix.arch }} ${{ matrix.dist }} ${{ matrix.release }} ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hrcore-candidate-${{ matrix.arch }}
+          path: ${{ runner.temp }}/hrcore-bundle
+      - name: Install unpublished candidate, reboot, uninstall and reinstall
+        env:
+          LAB_ARCH: ${{ matrix.arch }}
+          LAB_DIST: ${{ matrix.dist }}
+          LAB_RELEASE: ${{ matrix.release }}
+          LAB_MODE: ${{ matrix.mode }}
+          LAB_BUNDLE: ${{ runner.temp }}/hrcore-bundle
+        run: bash tests/installer/lxc-smoke.sh
+      - name: Upload LXC start diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lxc-start-${{ matrix.arch }}-${{ matrix.dist }}-${{ matrix.release }}-${{ matrix.mode }}
+          path: |
+            /tmp/hrcore-lxc-start.log
+            /tmp/hrcore-lxc-console.log
+          if-no-files-found: ignore

@@ -39,6 +39,8 @@ jobs:
           fi
       - name: Check dashboard JavaScript
         run: node --check internal/ui/static/app.js
+      - name: Verify uninstaller preflight isolation
+        run: python3 tests/installer/uninstall-preflight.py -v
       - name: Run tests
         run: go test -count=1 ./...
       - name: Validate generated Xray routing config
@@ -95,6 +97,8 @@ jobs:
         run: |
           npm install --no-save --no-package-lock --no-audit --no-fund playwright@1.56.1
           npx --no-install playwright install --with-deps chromium
+      - name: Run GeoData install state regression tests
+        run: node --test tests/browser/geodata-install-status.test.cjs
       - name: Run dashboard browser interaction tests
         run: node --test tests/browser/dashboard.test.cjs
 

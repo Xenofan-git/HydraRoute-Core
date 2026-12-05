@@ -19,13 +19,29 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ObservatoryService_GetOutboundStatus_FullMethodName = "/xray.core.app.observatory.command.ObservatoryService/GetOutboundStatus"
+	ObservatoryService_GetRoundStatus_FullMethodName      = "/xray.core.app.observatory.command.ObservatoryService/GetRoundStatus"
+	ObservatoryService_TriggerSentinels_FullMethodName    = "/xray.core.app.observatory.command.ObservatoryService/TriggerSentinels"
+	ObservatoryService_GetSentinelProgress_FullMethodName = "/xray.core.app.observatory.command.ObservatoryService/GetSentinelProgress"
+	ObservatoryService_SetProbeSchedule_FullMethodName    = "/xray.core.app.observatory.command.ObservatoryService/SetProbeSchedule"
+	ObservatoryService_GetProbeSchedule_FullMethodName    = "/xray.core.app.observatory.command.ObservatoryService/GetProbeSchedule"
+	ObservatoryService_TriggerProbeTracked_FullMethodName = "/xray.core.app.observatory.command.ObservatoryService/TriggerProbeTracked"
+	ObservatoryService_GetProbeProgress_FullMethodName    = "/xray.core.app.observatory.command.ObservatoryService/GetProbeProgress"
+	ObservatoryService_TriggerProbe_FullMethodName        = "/xray.core.app.observatory.command.ObservatoryService/TriggerProbe"
+	ObservatoryService_GetOutboundStatus_FullMethodName   = "/xray.core.app.observatory.command.ObservatoryService/GetOutboundStatus"
 )
 
 // ObservatoryServiceClient is the client API for ObservatoryService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ObservatoryServiceClient interface {
+	GetRoundStatus(ctx context.Context, in *GetRoundStatusRequest, opts ...grpc.CallOption) (*GetRoundStatusResponse, error)
+	TriggerSentinels(ctx context.Context, in *TriggerSentinelsRequest, opts ...grpc.CallOption) (*TriggerSentinelsResponse, error)
+	GetSentinelProgress(ctx context.Context, in *GetSentinelProgressRequest, opts ...grpc.CallOption) (*GetSentinelProgressResponse, error)
+	SetProbeSchedule(ctx context.Context, in *SetProbeScheduleRequest, opts ...grpc.CallOption) (*ProbeScheduleResponse, error)
+	GetProbeSchedule(ctx context.Context, in *GetProbeScheduleRequest, opts ...grpc.CallOption) (*ProbeScheduleResponse, error)
+	TriggerProbeTracked(ctx context.Context, in *TriggerProbeTrackedRequest, opts ...grpc.CallOption) (*TriggerProbeTrackedResponse, error)
+	GetProbeProgress(ctx context.Context, in *GetProbeProgressRequest, opts ...grpc.CallOption) (*GetProbeProgressResponse, error)
+	TriggerProbe(ctx context.Context, in *TriggerProbeRequest, opts ...grpc.CallOption) (*TriggerProbeResponse, error)
 	GetOutboundStatus(ctx context.Context, in *GetOutboundStatusRequest, opts ...grpc.CallOption) (*GetOutboundStatusResponse, error)
 }
 
@@ -35,6 +51,86 @@ type observatoryServiceClient struct {
 
 func NewObservatoryServiceClient(cc grpc.ClientConnInterface) ObservatoryServiceClient {
 	return &observatoryServiceClient{cc}
+}
+
+func (c *observatoryServiceClient) GetRoundStatus(ctx context.Context, in *GetRoundStatusRequest, opts ...grpc.CallOption) (*GetRoundStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetRoundStatusResponse)
+	err := c.cc.Invoke(ctx, ObservatoryService_GetRoundStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *observatoryServiceClient) TriggerSentinels(ctx context.Context, in *TriggerSentinelsRequest, opts ...grpc.CallOption) (*TriggerSentinelsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TriggerSentinelsResponse)
+	err := c.cc.Invoke(ctx, ObservatoryService_TriggerSentinels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *observatoryServiceClient) GetSentinelProgress(ctx context.Context, in *GetSentinelProgressRequest, opts ...grpc.CallOption) (*GetSentinelProgressResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetSentinelProgressResponse)
+	err := c.cc.Invoke(ctx, ObservatoryService_GetSentinelProgress_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *observatoryServiceClient) SetProbeSchedule(ctx context.Context, in *SetProbeScheduleRequest, opts ...grpc.CallOption) (*ProbeScheduleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProbeScheduleResponse)
+	err := c.cc.Invoke(ctx, ObservatoryService_SetProbeSchedule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *observatoryServiceClient) GetProbeSchedule(ctx context.Context, in *GetProbeScheduleRequest, opts ...grpc.CallOption) (*ProbeScheduleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProbeScheduleResponse)
+	err := c.cc.Invoke(ctx, ObservatoryService_GetProbeSchedule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *observatoryServiceClient) TriggerProbeTracked(ctx context.Context, in *TriggerProbeTrackedRequest, opts ...grpc.CallOption) (*TriggerProbeTrackedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TriggerProbeTrackedResponse)
+	err := c.cc.Invoke(ctx, ObservatoryService_TriggerProbeTracked_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *observatoryServiceClient) GetProbeProgress(ctx context.Context, in *GetProbeProgressRequest, opts ...grpc.CallOption) (*GetProbeProgressResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetProbeProgressResponse)
+	err := c.cc.Invoke(ctx, ObservatoryService_GetProbeProgress_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *observatoryServiceClient) TriggerProbe(ctx context.Context, in *TriggerProbeRequest, opts ...grpc.CallOption) (*TriggerProbeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TriggerProbeResponse)
+	err := c.cc.Invoke(ctx, ObservatoryService_TriggerProbe_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (c *observatoryServiceClient) GetOutboundStatus(ctx context.Context, in *GetOutboundStatusRequest, opts ...grpc.CallOption) (*GetOutboundStatusResponse, error) {
@@ -51,6 +147,14 @@ func (c *observatoryServiceClient) GetOutboundStatus(ctx context.Context, in *Ge
 // All implementations must embed UnimplementedObservatoryServiceServer
 // for forward compatibility.
 type ObservatoryServiceServer interface {
+	GetRoundStatus(context.Context, *GetRoundStatusRequest) (*GetRoundStatusResponse, error)
+	TriggerSentinels(context.Context, *TriggerSentinelsRequest) (*TriggerSentinelsResponse, error)
+	GetSentinelProgress(context.Context, *GetSentinelProgressRequest) (*GetSentinelProgressResponse, error)
+	SetProbeSchedule(context.Context, *SetProbeScheduleRequest) (*ProbeScheduleResponse, error)
+	GetProbeSchedule(context.Context, *GetProbeScheduleRequest) (*ProbeScheduleResponse, error)
+	TriggerProbeTracked(context.Context, *TriggerProbeTrackedRequest) (*TriggerProbeTrackedResponse, error)
+	GetProbeProgress(context.Context, *GetProbeProgressRequest) (*GetProbeProgressResponse, error)
+	TriggerProbe(context.Context, *TriggerProbeRequest) (*TriggerProbeResponse, error)
 	GetOutboundStatus(context.Context, *GetOutboundStatusRequest) (*GetOutboundStatusResponse, error)
 	mustEmbedUnimplementedObservatoryServiceServer()
 }
@@ -62,6 +166,30 @@ type ObservatoryServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedObservatoryServiceServer struct{}
 
+func (UnimplementedObservatoryServiceServer) GetRoundStatus(context.Context, *GetRoundStatusRequest) (*GetRoundStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRoundStatus not implemented")
+}
+func (UnimplementedObservatoryServiceServer) TriggerSentinels(context.Context, *TriggerSentinelsRequest) (*TriggerSentinelsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TriggerSentinels not implemented")
+}
+func (UnimplementedObservatoryServiceServer) GetSentinelProgress(context.Context, *GetSentinelProgressRequest) (*GetSentinelProgressResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetSentinelProgress not implemented")
+}
+func (UnimplementedObservatoryServiceServer) SetProbeSchedule(context.Context, *SetProbeScheduleRequest) (*ProbeScheduleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetProbeSchedule not implemented")
+}
+func (UnimplementedObservatoryServiceServer) GetProbeSchedule(context.Context, *GetProbeScheduleRequest) (*ProbeScheduleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetProbeSchedule not implemented")
+}
+func (UnimplementedObservatoryServiceServer) TriggerProbeTracked(context.Context, *TriggerProbeTrackedRequest) (*TriggerProbeTrackedResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TriggerProbeTracked not implemented")
+}
+func (UnimplementedObservatoryServiceServer) GetProbeProgress(context.Context, *GetProbeProgressRequest) (*GetProbeProgressResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetProbeProgress not implemented")
+}
+func (UnimplementedObservatoryServiceServer) TriggerProbe(context.Context, *TriggerProbeRequest) (*TriggerProbeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TriggerProbe not implemented")
+}
 func (UnimplementedObservatoryServiceServer) GetOutboundStatus(context.Context, *GetOutboundStatusRequest) (*GetOutboundStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetOutboundStatus not implemented")
 }
@@ -84,6 +212,150 @@ func RegisterObservatoryServiceServer(s grpc.ServiceRegistrar, srv ObservatorySe
 		t.testEmbeddedByValue()
 	}
 	s.RegisterService(&ObservatoryService_ServiceDesc, srv)
+}
+
+func _ObservatoryService_GetRoundStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRoundStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ObservatoryServiceServer).GetRoundStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ObservatoryService_GetRoundStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ObservatoryServiceServer).GetRoundStatus(ctx, req.(*GetRoundStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ObservatoryService_TriggerSentinels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TriggerSentinelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ObservatoryServiceServer).TriggerSentinels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ObservatoryService_TriggerSentinels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ObservatoryServiceServer).TriggerSentinels(ctx, req.(*TriggerSentinelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ObservatoryService_GetSentinelProgress_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetSentinelProgressRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ObservatoryServiceServer).GetSentinelProgress(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ObservatoryService_GetSentinelProgress_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ObservatoryServiceServer).GetSentinelProgress(ctx, req.(*GetSentinelProgressRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ObservatoryService_SetProbeSchedule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetProbeScheduleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ObservatoryServiceServer).SetProbeSchedule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ObservatoryService_SetProbeSchedule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ObservatoryServiceServer).SetProbeSchedule(ctx, req.(*SetProbeScheduleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ObservatoryService_GetProbeSchedule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetProbeScheduleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ObservatoryServiceServer).GetProbeSchedule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ObservatoryService_GetProbeSchedule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ObservatoryServiceServer).GetProbeSchedule(ctx, req.(*GetProbeScheduleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ObservatoryService_TriggerProbeTracked_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TriggerProbeTrackedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ObservatoryServiceServer).TriggerProbeTracked(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ObservatoryService_TriggerProbeTracked_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ObservatoryServiceServer).TriggerProbeTracked(ctx, req.(*TriggerProbeTrackedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ObservatoryService_GetProbeProgress_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetProbeProgressRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ObservatoryServiceServer).GetProbeProgress(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ObservatoryService_GetProbeProgress_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ObservatoryServiceServer).GetProbeProgress(ctx, req.(*GetProbeProgressRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ObservatoryService_TriggerProbe_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TriggerProbeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ObservatoryServiceServer).TriggerProbe(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ObservatoryService_TriggerProbe_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ObservatoryServiceServer).TriggerProbe(ctx, req.(*TriggerProbeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
 }
 
 func _ObservatoryService_GetOutboundStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
@@ -111,6 +383,38 @@ var ObservatoryService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "xray.core.app.observatory.command.ObservatoryService",
 	HandlerType: (*ObservatoryServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetRoundStatus",
+			Handler:    _ObservatoryService_GetRoundStatus_Handler,
+		},
+		{
+			MethodName: "TriggerSentinels",
+			Handler:    _ObservatoryService_TriggerSentinels_Handler,
+		},
+		{
+			MethodName: "GetSentinelProgress",
+			Handler:    _ObservatoryService_GetSentinelProgress_Handler,
+		},
+		{
+			MethodName: "SetProbeSchedule",
+			Handler:    _ObservatoryService_SetProbeSchedule_Handler,
+		},
+		{
+			MethodName: "GetProbeSchedule",
+			Handler:    _ObservatoryService_GetProbeSchedule_Handler,
+		},
+		{
+			MethodName: "TriggerProbeTracked",
+			Handler:    _ObservatoryService_TriggerProbeTracked_Handler,
+		},
+		{
+			MethodName: "GetProbeProgress",
+			Handler:    _ObservatoryService_GetProbeProgress_Handler,
+		},
+		{
+			MethodName: "TriggerProbe",
+			Handler:    _ObservatoryService_TriggerProbe_Handler,
+		},
 		{
 			MethodName: "GetOutboundStatus",
 			Handler:    _ObservatoryService_GetOutboundStatus_Handler,

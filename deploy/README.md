@@ -5,7 +5,7 @@ This directory contains deployment templates only. Nothing here has been install
 - `systemd/hydraroute-core.service`: hardened systemd unit. It runs as an unprivileged `hydraroute` user, binds the API to loopback, validates/restores config at startup, uses explicit autostart, and schedules refresh every six hours with capped retries.
 - `sysusers/hydraroute-core.conf`: system user declaration.
 
-The unit has no host network capabilities and does not modify routes, firewall, DNS or interfaces. It needs ordinary outbound network access for subscription fetch and Xray proxy connections. Administer the loopback API only through an authenticated SSH/Tailscale tunnel.
+The unit has no host network capabilities and does not modify routes, firewall, DNS or interfaces. It needs ordinary outbound network access for subscription fetch and Xray proxy connections. Fresh installations offer a specific private IPv4 address for the built-in authenticated HTTPS listener on port 17890, using a local self-signed certificate. The installer prints its fingerprint and verifies login access and the unauthenticated API rejection. For loopback-only mode select local or pass --local-only; use SSH forwarding. Existing installations are not changed. The certificate is valid for 365 days and the selected IP must remain assigned. See [panel authentication](../docs/PANEL-AUTH.md).
 
 Before installing, review `ExecStart`. It includes `-autostart`: Xray starts after a validated saved config is restored, and after successful scheduled/manual refresh. On a first install with no saved config the service remains up; add one or more profiles and call `POST /v1/profiles/refresh` to prepare the first config. If automatic Xray start is not desired, remove `-autostart`.
 
@@ -25,3 +25,48 @@ sudo systemctl enable --now hydraroute-core.service
 The unit uses `Restart=on-failure` with a five-second delay and no start-rate lockout. Its `-autostart` option restores the last validated Xray configuration and starts Xray. When SmartDNS is enabled in the saved configuration, Core starts its sidecar after the Core DNS policy resolver is ready. Core supervises unexpected Xray and SmartDNS exits with bounded exponential retry delays (5 seconds up to 5 minutes); an explicit Stop action disables recovery for that component until it is started again. Health Monitor probes SmartDNS DNS readiness as well as process state.
 
 A first-install system with no saved Xray configuration remains safely unconfigured; add profiles and prepare a valid configuration before expecting Xray to start. SmartDNS remains off unless its saved configuration is enabled.
+
+## Optional panel updater (Linux ARM64 / AMD64)
+
+The top-bar cloud button checks the latest stable release of Xenofan-git/HydraRoute-Core. The ordinary Core service remains unprivileged. A separate root-owned update agent communicates through a group-restricted local Unix socket; no TCP listener or sudo rule is added. The agent downloads only fixed asset names from this repository, validates SHA256 and ELF architecture, atomically replaces the Core executable, and verifies the new version and previous Xray running state via the local health endpoint. Failed readiness triggers binary rollback; a durable pending marker allows interrupted installs to be recovered at agent startup. Application data is not overwritten by the installer. This is binary rollback, not a rollback of application data migrations. The checksum is release integrity verification, not an independent cryptographic signature.
+
+One-time bootstrap after transferring the architecture-appropriate versioned binary and the unit to the device (run as administrator, using the actual downloaded filenames):
+
+```sh
+sudo install -m 0755 hrapi-linux-arm64 /usr/local/libexec/hydraroute/hrapi-update-agent
+sudo cp -a /usr/local/libexec/hydraroute/hrapi /usr/local/libexec/hydraroute/hrapi.before-updater
+sudo install -m 0755 hrapi-linux-arm64 /usr/local/libexec/hydraroute/hrapi
+sudo install -m 0644 hydraroute-update.service /etc/systemd/system/hydraroute-update.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now hydraroute-update.service
+sudo systemctl restart hydraroute-core.service
+```
+
+The updater assumes the documented binary path, systemd service name, local health API at 127.0.0.1:17890, and service group hydraroute. The root helper is a separate executable so replacing or failing to start Core cannot prevent its recovery. Future helper revisions require an administrator to update that separate executable and restart the helper. Avoid changing configuration or starting other administrative operations during a binary installation. Core/Xray can be briefly unavailable during restart. An unrecoverable pending update blocks further installs until an administrator repairs it.
+
+The first official release is v1.0.0; v0.1.0 was a technical preview.
+
+For future releases from a reviewed clean checkout:
+```sh
+deploy/build-panel-release.sh v1.0.1 /tmp/hrcore-release
+# Only after tests pass and the version is approved:
+gh release create v1.0.1 --target "$(git rev-parse HEAD)" /tmp/hrcore-release/hrapi-linux-amd64 /tmp/hrcore-release/hrapi-linux-arm64 /tmp/hrcore-release/SHA256SUMS --title "HydraRoute Core v1.0.1" --notes "Release notes"
+```
+
+## Release installer (AMD64 / ARM64)
+
+Download the installer from the v1.0.1 release, inspect it, then run:
+```sh
+curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh
+bash install.sh --verify-only
+sudo bash install.sh
+```
+The installer selects Linux x86_64 (AMD64) or aarch64 (ARM64), checks release SHA256 and ELF machine type, and verifies the Core version and modified Xray revision 4e91203. 32-bit ARM is not supported. Required tools: bash, curl, coreutils, awk, Python 3, util-linux, systemd/systemd-sysusers; iproute2 and openssl for LAN mode. Fresh installs create a private GeoData directory, install both executables and the update agent, and enable the two systemd services. Download the GeoData preset and add profiles in the panel before preparing routes. Existing installations/state are refused rather than overwritten. For offline verification/installation, place the required release assets and SHA256SUMS in a directory and use --bundle DIR.
+
+For a standard existing installation with Xray running:
+```sh
+sudo bash install.sh --xray-only
+```
+The script validates the candidate against the saved config as the service user, saves the previous executable, swaps Xray, restarts only the Core service, and checks health; a failed readiness check restores the old binary. Existing Core, updater, GeoData, subscriptions, routing and unit files are untouched. This is a manual dependency update; the panel Update Agent still updates Core only. Do not run during profile refresh or other administrative changes. A reboot/power cut during the manual swap is not an automatic rollback scenario; the saved backup remains available. Nonstandard installations need manual deployment. Checksums are release integrity checks, not independent signatures.
+
+The release's modified Xray source archive is the full corresponding source at 4e9120373ccc9f1ebae7dffeffaee012703c00f1, under MPL-2.0. See its included LICENSE and build manifest. The v1.0.1 tag identifies the Core source; the Xray revision is unchanged.

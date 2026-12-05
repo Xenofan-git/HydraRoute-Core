@@ -1,3 +1,10 @@
+# v1.0.1 — 2026-12-05
+
+- XDrive client integration for Google Drive and Yandex Disk using Xray 26.11.9 (4e91203): native encrypted VLESS multiplex, private link import and credential replacement.
+- Two connection tabs, themed provider picker and scrollbars.
+- Native panel authentication and optional direct LAN HTTPS; fresh installer offers a private IPv4 address, retains loopback health API, checks login and authorization, and prints the final setup summary without passwords.
+- Builds target AMD64 and ARM64. Xray configuration and authentication tests pass; live cloud and clean Proxmox LXC acceptance are not yet established.
+
 
 ## 2026-11-11 — DNS blocklist and SmartDNS policy parity
 

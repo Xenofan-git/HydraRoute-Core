@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/text/unicode/norm"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,11 +35,13 @@ type ProfileInput struct {
 }
 
 type ProfileRequest struct {
-	Source          string       `json:"source"`
-	Profile         ProfileInput `json:"profile"`
-	Links           []string     `json:"links,omitempty"`
-	Subscription    string       `json:"subscription,omitempty"`
-	SubscriptionURL string       `json:"subscription_url,omitempty"`
+	Source               string         `json:"source"`
+	Profile              ProfileInput   `json:"profile"`
+	Links                []string       `json:"links,omitempty"`
+	Subscription         string         `json:"subscription,omitempty"`
+	SubscriptionURL      string         `json:"subscription_url,omitempty"`
+	ProviderSubscription bool           `json:"-"`
+	SelectionOverride    *state.Profile `json:"-"`
 }
 
 type SubscriptionRequest struct {
@@ -64,6 +67,7 @@ type PreviewNode struct {
 	Key          parser.ServerKey `json:"key"`
 	Name         string           `json:"name"`
 	Protocol     string           `json:"protocol"`
+	Transport    string           `json:"transport,omitempty"`
 	Host         string           `json:"host,omitempty"`
 	Picked       bool             `json:"picked"`
 	Excluded     bool             `json:"excluded"`
@@ -83,34 +87,103 @@ type ProfilePreview struct {
 	FilterAvailable     bool               `json:"filter_available"`
 	MuxCompatible       bool               `json:"mux_compatible"`
 	Nodes               []PreviewNode      `json:"nodes"`
+	SkippedLinks        int                `json:"skipped_links,omitempty"`
 	MissingPicked       []parser.ServerKey `json:"missing_picked,omitempty"`
 	MissingExcluded     []parser.ServerKey `json:"missing_excluded,omitempty"`
 }
 
 // filterWords mirrors HRweb 1.68.0: LF/CRLF-delimited, trimmed, case-insensitive
 // substring terms; blank lines and # comments are ignored.
+// Normalize only comparisons; stored labels and selection identities remain exact.
+func normalizeFilterText(value string) string {
+	value = norm.NFC.String(strings.ToLower(value))
+	value = strings.Map(func(r rune) rune {
+		switch r {
+		case '\uFE0E', '\uFE0F', '\u200B', '\uFEFF':
+			return -1
+		}
+		return r
+	}, value)
+	return strings.Join(strings.Fields(value), " ")
+}
+
 func filterWords(raw string) []string {
 	var out []string
 	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
-		word := strings.TrimSpace(line)
+		word := normalizeFilterText(line)
 		if word == "" || strings.HasPrefix(word, "#") {
 			continue
 		}
-		out = append(out, strings.ToLower(word))
+		out = append(out, word)
 	}
 	return out
+}
+
+// Flag emoji filter terms also match the country code or country name in a node label.
+// Ordinary text terms retain the original substring matching semantics.
+func filterTermMatches(name, term string) bool {
+	if strings.Contains(name, term) {
+		return true
+	}
+	// ISO 3166-1 flags work for every proxy protocol and every country.
+	for code, names := range allCountryNames {
+		if term != countryEmoji(code) {
+			continue
+		}
+		for _, alias := range names {
+			alias = strings.ToLower(alias)
+			if strings.Contains(alias, " ") {
+				if strings.Contains(name, alias) {
+					return true
+				}
+			} else {
+				for _, token := range strings.FieldsFunc(name, func(r rune) bool { return !((r >= 'a' && r <= 'z') || (r >= 'а' && r <= 'я') || r == 'ё') }) {
+					if token == alias {
+						return true
+					}
+				}
+			}
+		}
+		for _, token := range strings.FieldsFunc(name, func(r rune) bool { return !(r >= 'a' && r <= 'z') }) {
+			if token == code {
+				return true
+			}
+		}
+		return false
+	}
+	aliases := map[string][]string{
+		"🇷🇺": {"ru", "russia", "россия", "москва", "moscow"}, "🇩🇪": {"de", "germany", "германия"}, "🇵🇱": {"pl", "poland", "польша"}, "🇳🇴": {"no", "norway", "норвегия"}, "🇳🇱": {"nl", "netherlands", "нидерланды", "голландия", "амстердам"}, "🇫🇮": {"fi", "finland", "финляндия"}, "🇸🇪": {"se", "sweden", "швеция"}, "🇱🇻": {"lv", "latvia", "латвия"}, "🇪🇪": {"ee", "estonia", "эстония"}, "🇫🇷": {"fr", "france", "франция"}, "🇪🇸": {"es", "spain", "испания"}, "🇮🇹": {"it", "italy", "италия"}, "🇹🇷": {"tr", "turkey", "турция"}, "🇺🇸": {"us", "usa", "сша"}, "🇯🇵": {"jp", "japan", "япония"}, "🇬🇧": {"gb", "uk", "britain", "великобритания"}, "🇸🇬": {"sg", "singapore", "сингапур"}, "🇰🇿": {"kz", "kazakhstan", "казахстан"}, "🇨🇿": {"cz", "czechia", "чехия"}, "🇨🇭": {"ch", "switzerland", "швейцария"}, "🇦🇹": {"at", "austria", "австрия"},
+	}
+	for flag, words := range aliases {
+		if term != flag {
+			continue
+		}
+		for _, word := range words {
+			if len([]rune(word)) <= 2 {
+				for _, token := range strings.FieldsFunc(name, func(r rune) bool { return !(r >= 'a' && r <= 'z') }) {
+					if token == word {
+						return true
+					}
+				}
+			} else if strings.Contains(name, word) {
+				return true
+			}
+		}
+		return false
+	}
+	return false
 }
 
 func serverFiltered(name string, keep, exclude string, direct bool) bool {
 	if direct {
 		return false
 	}
-	lower := strings.ToLower(name)
+	lower := normalizeFilterText(name)
 	keeps, excludes := filterWords(keep), filterWords(exclude)
 	if len(keeps) > 0 {
 		matched := false
 		for _, word := range keeps {
-			if strings.Contains(lower, word) {
+			if filterTermMatches(lower, word) {
 				matched = true
 				break
 			}
@@ -120,7 +193,7 @@ func serverFiltered(name string, keep, exclude string, direct bool) bool {
 		}
 	}
 	for _, word := range excludes {
-		if strings.Contains(lower, word) {
+		if filterTermMatches(lower, word) {
 			return true
 		}
 	}
@@ -146,6 +219,7 @@ func previewProfile(ctx context.Context, profile profiles.Profile, stateDir stri
 		return ProfilePreview{}, fmt.Errorf("invalid stored profile")
 	}
 	var servers []parser.ParsedServer
+	skippedLinks := 0
 	var err error
 	switch {
 	case profile.SubscriptionURL != "":
@@ -157,7 +231,7 @@ func previewProfile(ctx context.Context, profile profiles.Profile, stateDir stri
 			body, err = parser.FetchSubscription(ctx, profile.SubscriptionURL)
 		}
 		if err == nil {
-			servers, err = parser.ParseSubscription(profile.SourceID, body)
+			servers, skippedLinks, err = parser.ParseProviderSubscription(profile.SourceID, body)
 		}
 	case profile.Subscription != "":
 		servers, err = parser.ParseSubscription(profile.SourceID, profile.Subscription)
@@ -206,7 +280,10 @@ func previewProfile(ctx context.Context, profile profiles.Profile, stateDir stri
 		directSource := len(profile.Links) > 0 && profile.Subscription == "" && profile.SubscriptionURL == ""
 		filtered := serverFiltered(server.Name, profile.FilterKeep, profile.FilterExclude, directSource || server.Key.Source == "direct")
 		var outbound struct {
-			Protocol string `json:"protocol"`
+			Protocol       string `json:"protocol"`
+			StreamSettings struct {
+				Network string `json:"network"`
+			} `json:"streamSettings"`
 			Settings struct {
 				VNext []struct {
 					Address string `json:"address"`
@@ -224,9 +301,14 @@ func previewProfile(ctx context.Context, profile profiles.Profile, stateDir stri
 		if host == "" && len(outbound.Settings.Servers) > 0 {
 			host = outbound.Settings.Servers[0].Address
 		}
-		out.Nodes = append(out.Nodes, PreviewNode{Key: server.Key, Name: server.Name, Protocol: outbound.Protocol, Host: host, Picked: picked[key] || (selection.PickMode == "auto" && !excluded[key]), Excluded: excluded[key], Filtered: filtered, ReferenceURI: server.ReferenceURI})
+		// XDrive has no directly dialled server; do not report the URI placeholder as an ICMP target.
+		if outbound.StreamSettings.Network == "xdrive" {
+			host = ""
+		}
+		out.Nodes = append(out.Nodes, PreviewNode{Key: server.Key, Name: server.Name, Protocol: outbound.Protocol, Transport: outbound.StreamSettings.Network, Host: host, Picked: picked[key] || (selection.PickMode == "auto" && !excluded[key]), Excluded: excluded[key], Filtered: filtered, ReferenceURI: server.ReferenceURI})
 	}
 	out.MuxCompatible = muxNodeCount > 0 && muxCompatible
+	out.SkippedLinks = skippedLinks
 	return out, nil
 }
 
@@ -296,7 +378,9 @@ func CompileSubscriptions(ctx context.Context, req SubscriptionRequest, stateDir
 				fail("subscription fetch failed")
 				continue
 			}
-			servers, parseErr = parser.ParseSubscription(input.Source, body)
+			servers, _, parseErr = parser.ParseProviderSubscription(input.Source, body)
+		case input.Subscription != "" && input.ProviderSubscription:
+			servers, _, parseErr = parser.ParseProviderSubscription(input.Source, input.Subscription)
 		case input.Subscription != "":
 			servers, parseErr = parser.ParseSubscription(input.Source, input.Subscription)
 		default:
@@ -316,7 +400,14 @@ func CompileSubscriptions(ctx context.Context, req SubscriptionRequest, stateDir
 				fail("cannot inspect selection state directory")
 				continue
 			}
-			stored, loadErr := state.Load(filepath.Join(stateDir, id+".json"))
+			var stored state.State
+			var loadErr error
+			if input.SelectionOverride != nil {
+				stored = state.State{Version: state.CurrentVersion, Profiles: []state.Profile{*input.SelectionOverride}}
+				loadErr = state.Validate(stored)
+			} else {
+				stored, loadErr = state.Load(filepath.Join(stateDir, id+".json"))
+			}
 			if loadErr == nil {
 				var saved *state.Profile
 				for j := range stored.Profiles {
@@ -340,6 +431,30 @@ func CompileSubscriptions(ctx context.Context, req SubscriptionRequest, stateDir
 				fail("cannot load saved selection state")
 				continue
 			}
+		}
+		// Keep the persisted manual selection intact. The compiler receives
+		// only identities that survive the subscription filters.
+		allowed := make(map[string]bool, len(servers))
+		for _, server := range servers {
+			if !serverFiltered(server.Name, input.Profile.FilterKeep, input.Profile.FilterExclude, len(input.Links) > 0 || server.Key.Source == "direct") {
+				allowed[server.CompilerKey()] = true
+			}
+		}
+		hadPicked := len(profile.Picked) > 0
+		restrict := func(keys []string) []string {
+			result := make([]string, 0, len(keys))
+			for _, key := range keys {
+				if allowed[key] {
+					result = append(result, key)
+				}
+			}
+			return result
+		}
+		profile.Picked = restrict(profile.Picked)
+		profile.Excluded = restrict(profile.Excluded)
+		if (hadPicked && len(profile.Picked) == 0) || (len(servers) > 0 && len(allowed) == 0) {
+			fail("filters leave no selected servers; previous configuration retained")
+			continue
 		}
 		profile.FallbackKey = chooseFallbackKey(servers, input.Profile, profile, len(input.Links) > 0)
 		for _, server := range servers {

@@ -157,3 +157,142 @@ func TestMatchTrailingDotAndEmptySnapshot(t *testing.T) {
 		t.Fatal("empty normalized name must return error")
 	}
 }
+
+func TestMixedRuleWatchlistDomainProjection(t *testing.T) {
+	cfg := compiler.RoutingConfig{Enabled: true, Rules: []compiler.RoutingRule{{Enabled: true, MatchType: "mixed", Values: []string{"domain:example.com", "192.0.2.0/24", "geoip:private"}, Action: "direct"}}}
+	s, err := Build(cfg, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.Match("www.example.com")
+	if err != nil || !ok || got.Target != "DIRECT" || !s.Partial() || s.ExcludedPatterns != 2 {
+		t.Fatalf("%+v %v %v", got, ok, err)
+	}
+}
+
+func TestLegacyProjectionDisclosesExactAndOrderLimitations(t *testing.T) {
+	dir := t.TempDir()
+	writeGeoSiteFile(t, dir, "geosite.dat", appendGeoSite("TEST", appendDomain("exact.example", 3)))
+	cfg := compiler.RoutingConfig{Enabled: true, Rules: []compiler.RoutingRule{
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:first.example"}, Action: "direct"},
+		{Enabled: true, MatchType: "domain", Values: []string{"geosite:TEST"}, Action: "block"},
+		{Enabled: true, MatchType: "domain", Values: []string{"full:third.example"}, Action: "direct"},
+		{Enabled: true, MatchType: "ip", Values: []string{"192.0.2.0/24"}, Action: "block"},
+	}}
+	s, err := Build(cfg, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Partial() || !s.ExactApproximation || !s.OrderApproximation || s.IPConditions != 1 {
+		t.Fatalf("missing projection warnings: %+v", s)
+	}
+	// Keep the recovered HRNeo suffix protocol behavior unchanged.
+	if got, ok, _ := s.Match("sub.exact.example"); !ok || got.Target != "BLOCK" {
+		t.Fatal("legacy MATCH changed")
+	}
+	var dump bytes.Buffer
+	if err := s.Dump(&dump); err != nil || !strings.Contains(dump.String(), "T 0 DIRECT\nT 1 BLOCK\n") {
+		t.Fatal("legacy DUMP changed")
+	}
+}
+
+func TestConjunctionWatchlistKeepsOnlyCertainPrefix(t *testing.T) {
+	cfg := compiler.RoutingConfig{Enabled: true, Rules: []compiler.RoutingRule{
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:first.test"}, Action: "direct"},
+		{Enabled: true, MatchType: "mixed", MatchOperator: "and", Values: []string{"domain:combined.test", "192.0.2.1"}, Action: "direct"},
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:combined.test", "domain:later.test"}, Action: "block"},
+	}}
+	s, err := Build(cfg, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Partial() || s.IPConditions != 1 || s.ExcludedPatterns != 4 {
+		t.Fatalf("%+v", s)
+	}
+	if _, ok, err := s.Match("first.test"); err != nil || !ok {
+		t.Fatal("prefix lost", err)
+	}
+	for _, host := range []string{"combined.test", "later.test"} {
+		if _, ok, err := s.Match(host); err != nil || ok {
+			t.Fatal("uncertain match", host, err)
+		}
+	}
+}
+
+func TestSharedDisabledRuleNotPublished(t *testing.T) {
+	cfg := compiler.RoutingConfig{Enabled: true, Rules: []compiler.RoutingRule{
+		{Enabled: true, SharedDisabled: true, MatchType: "mixed", MatchOperator: "and", Values: []string{"domain:example.test", "192.0.2.1"}, Action: "direct"},
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:example.test"}, Action: "block"},
+	}}
+	s, err := Build(cfg, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := s.Match("example.test")
+	if err != nil || !ok || got.Target != "BLOCK" || s.Partial() {
+		t.Fatal(got, ok, err, s.Partial())
+	}
+}
+
+func TestTransportRuleWatchlistPartial(t *testing.T) {
+	cfg := compiler.RoutingConfig{Enabled: true, Rules: []compiler.RoutingRule{
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:first.test"}, Action: "direct"},
+		{Enabled: true, MatchType: "transport", Network: "udp", Action: "block"},
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:later.test"}, Action: "direct"},
+	}}
+	s, err := Build(cfg, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Partial() || s.ExcludedPatterns != 2 {
+		t.Fatalf("%+v", s)
+	}
+	if _, ok, err := s.Match("first.test"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok, err := s.Match("later.test"); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+}
+
+func TestSourceRuleWatchlistPartial(t *testing.T) {
+	cfg := compiler.RoutingConfig{Enabled: true, Rules: []compiler.RoutingRule{
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:first.test"}, Action: "direct"},
+		{Enabled: true, MatchType: "transport", SourceIPs: []string{"127.0.0.1"}, Action: "block"},
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:later.test"}, Action: "direct"},
+	}}
+	s, err := Build(cfg, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Partial() || s.ExcludedPatterns != 2 {
+		t.Fatalf("%+v", s)
+	}
+	if _, ok, err := s.Match("first.test"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok, err := s.Match("later.test"); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+}
+
+func TestL7RuleWatchlistPartial(t *testing.T) {
+	cfg := compiler.RoutingConfig{Enabled: true, Rules: []compiler.RoutingRule{
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:first.test"}, Action: "direct"},
+		{Enabled: true, MatchType: "transport", Protocols: []string{"tls"}, Action: "block"},
+		{Enabled: true, MatchType: "domain", Values: []string{"domain:later.test"}, Action: "direct"},
+	}}
+	s, err := Build(cfg, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Partial() || s.ExcludedPatterns != 2 {
+		t.Fatalf("%+v", s)
+	}
+	if _, ok, err := s.Match("first.test"); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok, err := s.Match("later.test"); err != nil || ok {
+		t.Fatal(ok, err)
+	}
+}

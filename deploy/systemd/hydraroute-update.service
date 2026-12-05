@@ -1,0 +1,28 @@
+[Unit]
+Description=HydraRoute Core local update agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=hydraroute
+RuntimeDirectory=hydraroute-update
+RuntimeDirectoryMode=0750
+ExecStart=/usr/local/libexec/hydraroute/hrapi-update-agent -update-agent
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths=/usr/local/libexec/hydraroute /run/hydraroute-update
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

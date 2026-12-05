@@ -175,6 +175,13 @@ func parseVLESS(raw string) (parsedVLESS, error) {
 			xhttp["extra"] = value
 		}
 		stream["xhttpSettings"] = xhttp
+	case "xdrive":
+		xd, err := parseXDrive(q)
+		if err != nil {
+			return parsedVLESS{}, err
+		}
+		stream["xdriveSettings"] = xd
+		outbound["settings"].(map[string]any)["multiplex"] = map[string]any{"concurrency": 8, "xudpConcurrency": 1, "xudpProxyUDP443": "reject"}
 	case "httpupgrade":
 		upgrade := map[string]any{}
 		if path != "" {
@@ -192,6 +199,9 @@ func parseVLESS(raw string) (parsedVLESS, error) {
 	if security == "" {
 		security = "none"
 	}
+	if network == "xdrive" {
+		security = "tls"
+	}
 	stream["security"] = security
 	sni := get("sni")
 	if sni == "" {
@@ -201,6 +211,9 @@ func parseVLESS(raw string) (parsedVLESS, error) {
 	case "none":
 	case "tls":
 		tls := map[string]any{"serverName": sni}
+		if network == "xdrive" {
+			delete(tls, "serverName")
+		}
 		if fp := get("fp"); fp != "" {
 			tls["fingerprint"] = fp
 		}
@@ -212,7 +225,8 @@ func parseVLESS(raw string) (parsedVLESS, error) {
 			if err != nil {
 				return parsedVLESS{}, fmt.Errorf("allowInsecure must be a boolean")
 			}
-			tls["allowInsecure"] = b
+			// Removed in Xray 26.10+: preserve TLS certificate verification.
+			_ = b
 		}
 		stream["tlsSettings"] = tls
 	case "reality":

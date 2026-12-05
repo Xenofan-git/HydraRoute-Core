@@ -35,29 +35,8 @@ func Fetch(ctx context.Context, source Source) ([]byte, error) {
 	if err != nil || len(want) != sha256.Size {
 		return nil, errors.New("geodata source requires SHA-256 digest")
 	}
-	dialer := &net.Dialer{Timeout: 8 * time.Second}
-	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxIdleConns: 0}
-	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(address)
-		if err != nil {
-			return nil, err
-		}
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-		if err != nil {
-			return nil, err
-		}
-		for _, ip := range ips {
-			if !ip.IP.IsGlobalUnicast() || ip.IP.IsPrivate() || ip.IP.IsLoopback() || ip.IP.IsLinkLocalUnicast() || ip.IP.IsLinkLocalMulticast() {
-				return nil, errors.New("non-public geodata source address")
-			}
-		}
-		if len(ips) == 0 {
-			return nil, errors.New("geodata source has no addresses")
-		}
-		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
-	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("geodata redirects are disabled") }}
+	client := publicGeoClient(func(*http.Request, []*http.Request) error { return errors.New("geodata redirects are disabled") })
+	defer client.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, source.URL, nil)
 	if err != nil {
 		return nil, err
@@ -85,4 +64,30 @@ func Fetch(ctx context.Context, source Source) ([]byte, error) {
 		return nil, errors.New("geodata SHA-256 mismatch")
 	}
 	return data, nil
+}
+
+func publicGeoClient(redirect func(*http.Request, []*http.Request) error) *http.Client {
+	dialer := &net.Dialer{Timeout: 8 * time.Second}
+	transport := &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, DisableKeepAlives: true, MaxIdleConns: 0}
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+		if err != nil {
+			return nil, err
+		}
+		for _, ip := range ips {
+			if !ip.IP.IsGlobalUnicast() || ip.IP.IsPrivate() || ip.IP.IsLoopback() || ip.IP.IsLinkLocalUnicast() || ip.IP.IsLinkLocalMulticast() {
+				return nil, errors.New("non-public geodata source address")
+			}
+		}
+		if len(ips) == 0 {
+			return nil, errors.New("geodata source has no addresses")
+		}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+	}
+	client := &http.Client{Transport: transport, Timeout: 45 * time.Second, CheckRedirect: redirect}
+	return client
 }

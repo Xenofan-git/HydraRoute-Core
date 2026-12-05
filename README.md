@@ -70,7 +70,7 @@ curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/
 
 **Шаг 3. Ответьте на вопросы установщика.**
 
-В текущей v1.0.0 задаются три вопроса:
+В текущей опубликованной v1.0.0 задаются три вопроса. Уже созданные учётные записи не изменяются. Варианты для неопубликованной v1.0.1 описаны отдельно ниже.
 
 | Запрос в терминале | Что вводить |
 |---|---|
@@ -78,9 +78,7 @@ curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/
 | `Administrator password (at least 12 bytes):` | Придумайте уникальный пароль, желательно от 12 латинских букв, цифр и спецсимволов. Введите его и нажмите Enter. |
 | `Confirm password:` | Повторите тот же пароль и нажмите Enter. |
 
-Пароль при вводе не отображается. Запишите логин и пароль в безопасном месте: они понадобятся при входе в панель, установщик их не печатает. Пароль панели не обязан совпадать с паролем Linux. Если пароли не совпали, установщик завершится ошибкой — запустите команду установки повторно. При ошибке после записи файлов сначала изучите диагностику; не удаляйте данные вслепую.
-
-В будущей версии с прямым LAN HTTPS может дополнительно появиться выбор IP панели. Если есть один предлагаемый частный IP, Enter выбирает его; при нескольких адресах введите нужный из списка, либо `local` для локального режима. Эта возможность ещё проходит приёмку и не входит в текущий стабильный установщик v1.0.0.
+Пароль при вводе не отображается. Сохраните логин и пароль в безопасном месте: они понадобятся для входа. Установщик не печатает пароль. Пароль панели не обязан совпадать с паролем Linux. Если пароли не совпали, установщик завершится ошибкой — запустите команду установки повторно. При ошибке после записи файлов сначала изучите диагностику; не удаляйте данные вслепую.
 
 После трёх запросов в v1.0.0 дополнительных подтверждений не требуется. Установка завершена успешно, если появилось:
 
@@ -146,7 +144,7 @@ ssh -N -L 17890:127.0.0.1:17890 pi@192.168.1.50
 
 Замените пример своим адресом и пользователем. Если SSH спросит о ключе хоста, сначала проверьте отпечаток ключа. Введите пароль SSH, если требуется. Отсутствие нового приглашения после подключения нормально: туннель работает. Не закрывайте терминал. В браузере **своего компьютера** откройте [http://127.0.0.1:17890/](http://127.0.0.1:17890/) и войдите с учётными данными панели. Для отключения туннеля нажмите Ctrl+C.
 
-Если в новой принятой версии установщик выводит прямой LAN HTTPS-адрес, используйте именно показанную ссылку и проверьте SHA256-отпечаток самоподписанного сертификата перед входом. В текущей v1.0.0 автоматический LAN-режим ещё не опубликован. Не открывайте порт 17890 напрямую в интернет.
+Не открывайте порт 17890 напрямую в интернет. Панель не требует Tailscale или MagicDNS: для SSH-туннеля достаточно доступного адреса целевого сервера или контейнера.
 
 ### 4. Первоначальная настройка
 
@@ -261,7 +259,23 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 
 Если появилось сообщение `HydraRoute Core standard installation not found.`, штатной установки не обнаружено. При сообщении `ERROR:` сохраните ошибку и не удаляйте каталоги вручную до выяснения причины.
 
-Скрипт прошёл проверки на имитации systemd; полная приёмка удаления в реальном Linux/LXC ещё продолжается.
+### Приёмка неопубликованного кандидата v1.0.1
+
+Команда из раздела 1 устанавливает опубликованный стабильный релиз, а не пакет кандидата. Для испытания кандидата `e6344ca` используйте проверенный комплект нужной архитектуры из [CI](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47515499815). В режиме `--bundle` недостающие зависимости нужно установить заранее; сетевой сценарий CI использует тестовое HTTPS-зеркало артефактов и проверяет установку `curl` до загрузки установщика. Для локального комплекта положите [`deploy/install.sh`](https://github.com/Xenofan-git/HydraRoute-Core/blob/e6344ca0141f0204c54f1614719ede3ae1de1216/deploy/install.sh) из этого же коммита рядом с распакованными файлами: в архиве CI самого скрипта нет. Выполните в каталоге комплекта:
+
+```bash
+sha256sum -c SHA256SUMS
+bash install.sh --bundle "$PWD"       # root в LXC
+sudo bash install.sh --bundle "$PWD"  # обычный Linux с sudo
+```
+
+Выберите только одну команду установки. Используйте `uninstall.sh` из того же проверенного исходного коммита: сначала `bash uninstall.sh --check` (с `sudo`, если не root), затем ту же команду без `--check` для запроса подтверждения.
+
+- Запускайте в интерактивном терминале: в LXC откройте консоль гостя и войдите как root; на обычном Linux можно использовать `sudo`. На хосте Proxmox установщик запускать не нужно.
+- Если на активных интерфейсах есть частные IPv4, установщик предложит выбрать один для панели: Enter подтверждает единственный адрес, при нескольких выберите адрес из списка. Введите `local` или используйте `--local-only`, если нужен только localhost; при отсутствии подходящего адреса этот режим включается автоматически.
+- При запросе `Administrator login [hydraroutecore]:` нажмите Enter или введите свой логин. Введите уникальный пароль длиной 12–1024 байта и подтвердите его. Пароль не отображается и не выводится в итоговом блоке. Существующие учётные записи не меняются.
+- Итоговый блок показывает версию и архитектуру, среду, URL панели, логин, режим доступа, статус обеих служб и автозапуска. Для LAN он также показывает путь к публичному сертификату и его SHA256-отпечаток. В HTTPS-режиме откройте указанный `https://<IP>:17890/` на другом устройстве в доверенной локальной сети и подтвердите сертификат по отпечатку до ввода пароля. Закрепите выбранный IP и следите за сроком сертификата (365 дней). Доступ к API без сессии должен возвращать 401. Локальный HTTP `/healthz` остаётся доступен службам.
+- На `e6344ca` GitHub Actions проверил установку, HTTPS-страницу входа и отказ API (401) с независимого клиента, перезапуск контейнера, удаление и повторную установку в непривилегированных LXC Debian 12 и Ubuntu 24.04 на AMD64 и ARM64. Это результаты LXC CI, не результаты работы на Proxmox или на Debian 13. Своё облачное подключение не используйте для проверки базовой установки; готовность панели не подтверждает работу XDrive.
 
 ### Статус и исходники
 
@@ -335,7 +349,7 @@ This automatically selects the latest stable GitHub release (currently v1.0.0), 
 
 **Step 3. Answer the installer prompts.**
 
-The current v1.0.0 asks three questions:
+The published v1.0.0 asks three questions. Existing accounts are unchanged. Options in the unpublished v1.0.1 candidate are described separately below.
 
 | Terminal prompt | What to enter |
 |---|---|
@@ -344,8 +358,6 @@ The current v1.0.0 asks three questions:
 | `Confirm password:` | Enter the same password again and press Enter. |
 
 Password characters are hidden. Keep the username and password somewhere secure: you need them to sign in, and the installer does not print the password. The dashboard password can differ from your Linux password. If passwords do not match, rerun the installer. If installation fails after writing files, inspect diagnostics rather than deleting data blindly.
-
-A future release with direct LAN HTTPS may also offer a panel IP selection. Press Enter to accept a single suggested private IP, select a listed address if there are several, or type `local` for local-only mode. This feature is still under acceptance and is not included in the current stable v1.0.0 installer.
 
 After these three prompts, v1.0.0 requires no additional confirmation. Successful installation prints:
 
@@ -411,7 +423,7 @@ ssh -N -L 17890:127.0.0.1:17890 pi@192.168.1.50
 
 Replace the example with your own user and address. Verify the SSH host key fingerprint if prompted, then enter your SSH password if requested. No new shell prompt is expected while the tunnel is running. Keep the terminal open, visit [http://127.0.0.1:17890/](http://127.0.0.1:17890/) in your computer's browser and sign in using the dashboard credentials. Press Ctrl+C to close the tunnel.
 
-If a future accepted installer prints a direct LAN HTTPS URL, open that exact URL and verify the self-signed certificate SHA256 fingerprint before signing in. Automatic LAN mode is not published in the current stable v1.0.0. Do not expose port 17890 directly to the internet.
+Do not expose port 17890 directly to the internet. The dashboard does not require Tailscale or MagicDNS: the SSH tunnel only needs a reachable address for the target server or container.
 
 ### 4. Initial configuration
 
@@ -526,7 +538,23 @@ Both services should be inactive and their standard unit definitions absent. The
 
 If you see `HydraRoute Core standard installation not found.`, there is no standard installation to remove. If you see `ERROR:`, retain the error and do not manually delete directories until the cause is understood.
 
-The script has passed simulated systemd tests; full uninstall acceptance on actual Linux/LXC is still pending.
+### Acceptance of the unpublished v1.0.1 candidate
+
+The command in section 1 installs the published stable release, not the candidate. To test `e6344ca`, use the verified bundle for your architecture from [CI](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47515499815). In `--bundle` mode, install any dependencies beforehand. The CI online scenario uses a test HTTPS mirror for candidate artifacts and verifies that `curl` is installed before downloading the installer. For a local bundle, place [`deploy/install.sh`](https://github.com/Xenofan-git/HydraRoute-Core/blob/e6344ca0141f0204c54f1614719ede3ae1de1216/deploy/install.sh) from the same commit next to the unpacked files; the CI archive does not contain the script. From that directory, run:
+
+```bash
+sha256sum -c SHA256SUMS
+bash install.sh --bundle "$PWD"       # root in LXC
+sudo bash install.sh --bundle "$PWD"  # regular Linux with sudo
+```
+
+Choose only one install command. Use `uninstall.sh` from the same verified source commit: run `bash uninstall.sh --check` first (with `sudo` if not root), then omit `--check` for the interactive confirmation.
+
+- Use an interactive terminal. In LXC, open the guest console and sign in as root; on a regular Linux installation you can use `sudo`. Do not run the installer on the Proxmox host.
+- If active interfaces have private IPv4 addresses, the installer offers them for the dashboard. Press Enter to accept the only address or choose one from the list when there are several. Enter `local` or use `--local-only` to bind only to localhost; if no address qualifies, localhost is selected automatically.
+- At `Administrator login [hydraroutecore]:`, press Enter or enter your own username. Choose a unique password of 12–1024 bytes and confirm it. The password is hidden during entry and never printed in the summary. Existing accounts are unchanged.
+- The completion block shows the version and architecture, environment, dashboard URL, username, access mode, service status and autostart. For LAN access it also prints the public certificate path and its SHA256 fingerprint. Open the printed `https://<IP>:17890/` from another device on a trusted LAN and verify the certificate fingerprint before entering your password. Reserve the selected IP and monitor certificate expiry (365 days). Unauthenticated API requests should return 401. Local HTTP `/healthz` remains available to the services.
+- GitHub Actions verified installation, the HTTPS login page and API rejection (401) from an independent network client, a container reboot, uninstall and reinstall for `e6344ca` on unprivileged Debian 12 and Ubuntu 24.04 LXC on AMD64 and ARM64. This is LXC CI coverage, not a result on Proxmox or Debian 13. Do not use a production cloud profile for a basic installation test; dashboard readiness does not establish that XDrive works.
 
 ### Status and source
 
