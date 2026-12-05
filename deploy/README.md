@@ -46,12 +46,7 @@ The updater assumes the documented binary path, systemd service name, local heal
 
 The first official release is v1.0.0; v0.1.0 was a technical preview.
 
-For future releases from a reviewed clean checkout:
-```sh
-deploy/build-panel-release.sh v1.0.1 /tmp/hrcore-release
-# Only after tests pass and the version is approved:
-gh release create v1.0.1 --target "$(git rev-parse HEAD)" /tmp/hrcore-release/hrapi-linux-amd64 /tmp/hrcore-release/hrapi-linux-arm64 /tmp/hrcore-release/SHA256SUMS --title "HydraRoute Core v1.0.1" --notes "Release notes"
-```
+The release package must contain both Core and Xray architectures, the exact tested installer/uninstaller/bootstrap, both systemd units, the sysusers declaration, corresponding Xray source and license, build manifest, and SHA256SUMS. Use the accepted artifacts, not an untested replacement build. Publishing requires explicit approval and a separate public-download verification. The local build helper builds Core binaries only and is not a complete release packaging or publication command.
 
 ## Release installer (AMD64 / ARM64)
 
@@ -61,7 +56,7 @@ curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1
 bash install.sh --verify-only
 sudo bash install.sh
 ```
-The installer selects Linux x86_64 (AMD64) or aarch64 (ARM64), checks release SHA256 and ELF machine type, and verifies the Core version and modified Xray revision 4e91203. 32-bit ARM is not supported. Required tools: bash, curl, coreutils, awk, Python 3, util-linux, systemd/systemd-sysusers; iproute2 and openssl for LAN mode. Fresh installs create a private GeoData directory, install both executables and the update agent, and enable the two systemd services. Download the GeoData preset and add profiles in the panel before preparing routes. Existing installations/state are refused rather than overwritten. For offline verification/installation, place the required release assets and SHA256SUMS in a directory and use --bundle DIR.
+For installation without preinstalled curl, use the self-contained command in the bilingual root README. Run as root inside LXC or via sudo on ordinary Linux; no Tailscale is required. The installer selects Linux x86_64 (AMD64) or aarch64 (ARM64), checks release SHA256 and ELF machine type, and verifies the Core version and modified Xray revision 4e91203. 32-bit ARM is not supported. Required tools: bash, curl, coreutils, awk, Python 3, util-linux, systemd/systemd-sysusers; iproute2 and openssl for LAN mode. Fresh installs create a private GeoData directory, install both executables and the update agent, and enable the two systemd services. Download the GeoData preset and add profiles in the panel before preparing routes. Existing installations/state are refused rather than overwritten. For offline verification/installation, place the required release assets and SHA256SUMS in a directory and use --bundle DIR.
 
 For a standard existing installation with Xray running:
 ```sh

@@ -3,7 +3,9 @@
 - XDrive client integration for Google Drive and Yandex Disk using Xray 26.11.9 (4e91203): native encrypted VLESS multiplex, private link import and credential replacement.
 - Two connection tabs, themed provider picker and scrollbars.
 - Native panel authentication and optional direct LAN HTTPS; fresh installer offers a private IPv4 address, retains loopback health API, checks login and authorization, and prints the final setup summary without passwords.
-- Builds target AMD64 and ARM64. Xray configuration and authentication tests pass; live cloud and clean Proxmox LXC acceptance are not yet established.
+- Self-contained APT dependency bootstrap; default panel administrator hydraroutecore (custom usernames supported; no default password).
+- Guarded standard uninstaller with private backup, nested-mount/symlink/unknown-unit checks and preservation of the known stock LXC compatibility drop-in.
+- AMD64/ARM64 clean Debian 13 and native LXC matrix, plus official Proxmox VE 9.3 ARM64 Debian 13 lifecycle and Ubuntu 24.04 smoke, passed. Final Core CI 3/3, LXC CI 10/10, focused uninstall tests 19/19. XDrive is experimental: real cloud traffic was not tested. Public release download must be checked after publication.
 
 
 ## 2026-11-11 — DNS blocklist and SmartDNS policy parity

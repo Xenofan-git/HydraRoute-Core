@@ -1,5 +1,7 @@
 # XDrive (Google Drive / Яндекс Диск)
 
+> Experimental in v1.0.1: real cloud traffic has not been accepted. Do not treat successful configuration validation as a working cloud session.
+
 HRCore client integration for the existing Xray 26.11.9 revision 4e91203.
 The server must already be configured for encrypted VLESS over the same XDrive
 storage account/folder. HRCore does not provision server or cloud accounts.

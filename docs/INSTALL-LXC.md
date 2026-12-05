@@ -1,6 +1,6 @@
 # Установка на Debian / Ubuntu и в LXC (Proxmox)
 
-> Статус: инструкция для проверяемой ветки улучшений v1.0.1. Опубликованный релиз пока не заменён. Чистые Debian ARM64 KVM LAN/localhost уже испытаны; отдельная приёмка LXC обязательна.
+> v1.0.1: пройдены чистые Debian 13 AMD64/ARM64, нативная LXC-матрица Debian 12/Ubuntu 24.04 на обеих архитектурах и официальный Proxmox VE 9.3 ARM64 (Debian 13 полный цикл, Ubuntu 24.04 базовый цикл). Не требуется Tailscale. Это не гарантия совместимости с произвольной политикой контейнера.
 
 ## Требования
 
@@ -17,7 +17,7 @@
 
 ## Порядок установки
 
-Откройте консоль целевой системы/контейнера, а не хоста Proxmox. Выполните команду из раздела Quick installation в README. При выборе LAN установщик предложит частный адрес целевой системы или контейнера. Введите логин и пароль администратора. После успешной проверки служб появится итоговый блок с URL, логином и состоянием автозапуска.
+Откройте консоль целевой системы/контейнера, а не хоста Proxmox. Выполните команду из раздела 1 README. При выборе LAN установщик предложит частный адрес целевой системы или контейнера. Введите логин администратора (Enter — hydraroutecore) и задайте пароль с подтверждением. После успешной проверки служб появится итоговый блок с URL, логином и состоянием автозапуска.
 
 Для LAN используется HTTPS на выбранном IP:17890, а HTTP остаётся только на 127.0.0.1:17890. Сверьте SHA256-отпечаток самоподписанного сертификата перед входом. Режим localhost требует SSH-туннеля для удалённого входа. Не открывайте порт в интернет. Закрепите IP, чтобы сертификат и адрес не менялись при перезагрузке.
 
@@ -46,6 +46,6 @@ Test clean Debian and Ubuntu hosts and ordinary unprivileged LXC containers, wit
 
 ## CI acceptance of unpublished candidates
 
-The LXC workflow builds the Core from the current commit, downloads the stable release's custom Xray only after checking its pinned digest, and passes the verified bundle as a short-lived GitHub Actions artifact. The withdrawn v1.0.1 release is not required. Online-mode tests use a private TLS-verified mirror in the disposable runner (not a public GitHub release); local-bundle mode copies the same candidate into the guest after dependencies are installed. Both exercise restart, external HTTPS, unauthenticated API rejection, the actual interactive uninstaller, backup preservation and a fresh reinstall. The disposable LXC lab creates the veth on the host; guest systemd-networkd alone configures the static IPv4 and gateway. The test verifies network-online.target and the wait-online journal without changing shipped service dependencies, and requires panel recovery within 45 seconds after restart. A previous 120-second delay is treated as a regression. Actual Proxmox and both architecture/platform acceptance remain separate requirements.
+The LXC workflow builds the Core from the current commit, downloads the stable release's custom Xray only after checking its pinned digest, and passes the verified bundle as a short-lived GitHub Actions artifact. The withdrawn v1.0.1 release is not required. Online-mode tests use a private TLS-verified mirror in the disposable runner (not a public GitHub release); local-bundle mode copies the same candidate into the guest after dependencies are installed. Both exercise restart, external HTTPS, unauthenticated API rejection, the actual interactive uninstaller, backup preservation and a fresh reinstall. The disposable LXC lab creates the veth on the host; guest systemd-networkd alone configures the static IPv4 and gateway. The test verifies network-online.target and the wait-online journal without changing shipped service dependencies, and requires panel recovery within 45 seconds after restart. A previous 120-second delay is treated as a regression. Separate actual Proxmox and clean Linux acceptance passed in the documented matrix; public v1.0.1 download remains a post-publication check.
 
 The online lifecycle now starts from a disposable guest without curl, executes the exact public bootstrap body with only its URL redirected to the private TLS fixture, and verifies that curl was installed automatically before the installer ran. APT repositories are required for online dependency installation.
