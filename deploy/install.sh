@@ -227,14 +227,50 @@ if [[ -n "$lan_ip" ]]; then
   systemctl start "$unit" && health false || die "LAN readiness failed; local recovery failed; inspect journal"
   die "LAN HTTPS readiness/authentication failed; local panel restored at http://127.0.0.1:17890/"
  fi
- echo "Installed. LAN panel: https://$lan_ip:17890/"
- echo "Self-signed certificate: verify the SHA256 fingerprint or import the public certificate before login."
- openssl x509 -in "$tls_dir/panel.crt" -noout -fingerprint -sha256
- echo "Public certificate: $tls_dir/panel.crt (never share panel.key)"
- echo "Use a fixed IP or DHCP reservation; certificate expires after 365 days. Do not forward this port to the internet."
 else
- echo "Installed. Local panel: http://127.0.0.1:17890/"
- echo "From another computer: ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP"
+ if ! curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:17890/login >/dev/null ||
+    [[ $(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:17890/v1/runtime) != 401 ]]; then
+  die "Local panel readiness/authentication check failed; inspect journal"
+ fi
 fi
-echo "Internal health API: http://127.0.0.1:17890/healthz"
-echo "Add GeoData and subscription profiles in the panel before preparing routes."
+
+# Print one final summary only after successful service and access checks.
+# Never accept or print the administrator password here.
+print_install_summary() {
+ local panel_ip="$1" login="$2" architecture="$3" cert_path="${4:-}" fingerprint="${5:-}"
+ local panel_url access_mode
+ if [[ -n "$panel_ip" ]]; then
+  panel_url="https://$panel_ip:17890/"
+  access_mode="Локальная сеть (HTTPS)"
+ else
+  panel_url="http://127.0.0.1:17890/"
+  access_mode="Только localhost"
+ fi
+ printf '\n%s\n' '============================================================'
+ printf '%s\n' '       HydraRoute Core успешно установлен'
+ printf '%s\n' '------------------------------------------------------------'
+ printf 'Версия:         v1.0.0 (%s)\n' "$architecture"
+ printf 'Веб-панель:     %s\n' "$panel_url"
+ printf 'Логин:          %s\n' "$login"
+ printf '%s\n' 'Пароль:         Заданный вами при установке'
+ printf 'Режим доступа:  %s\n' "$access_mode"
+ printf '%s\n' '------------------------------------------------------------'
+ printf '%s\n' 'HydraRoute Core: работает' 'Агент обновления: работает' 'Автозапуск:      включён' 'Xray:            требуется первоначальная настройка'
+ printf '%s\n' '------------------------------------------------------------'
+ if [[ -n "$panel_ip" ]]; then
+  printf '%s\n' 'HTTPS: самоподписанный сертификат, срок действия 365 дней.' 'Перед входом проверьте отпечаток или импортируйте сертификат.'
+  printf 'SHA256: %s\n' "$fingerprint"
+  printf 'Публичный сертификат: %s\n' "$cert_path"
+  printf '%s\n' 'Закрепите IP в DHCP. Не пробрасывайте порт в интернет.'
+ else
+  printf '%s\n' 'Для входа с другого устройства используйте SSH-туннель:' 'ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP'
+ fi
+ printf '%s\n' 'Для начала работы добавьте GeoData и подключения в панели.' '============================================================'
+}
+
+if [[ -n "$lan_ip" ]]; then
+ fingerprint=$(openssl x509 -in "$tls_dir/panel.crt" -noout -fingerprint -sha256)
+ print_install_summary "$lan_ip" "$auth_user" "$arch" "$tls_dir/panel.crt" "${fingerprint#*=}"
+else
+ print_install_summary "" "$auth_user" "$arch"
+fi
