@@ -146,6 +146,7 @@ if [[ "$LAB_MODE" = offline ]]; then
  attach mkdir -m 0700 /root/hrcore-bundle
  tar -C "$LAB_BUNDLE" -cf - . | attach tar -C /root/hrcore-bundle -xf -
  attach sh -c 'cat > /root/hrcore-install.sh' < deploy/install.sh
+ install_script=/root/hrcore-install.sh
  install_args=(--bundle /root/hrcore-bundle)
 else
  # Exercise the unchanged download, checksum and dependency code against a
@@ -158,24 +159,39 @@ else
  openssl x509 -req -in "$mirror_dir/server.csr" -CA "$mirror_dir/ca.crt" -CAkey "$mirror_dir/ca.key" -CAcreateserial -days 1 -extfile "$mirror_dir/extensions" -out "$mirror_dir/server.crt" >/dev/null 2>&1
  attach sh -c 'cat > /usr/local/share/ca-certificates/hrcore-ci-temporary.crt' < "$mirror_dir/ca.crt"
  attach update-ca-certificates
- python3 tests/installer/https-bundle.py "$LAB_BUNDLE" "$mirror_dir/server.crt" "$mirror_dir/server.key" >"$mirror_dir/https.log" 2>&1 &
+ mkdir "$mirror_dir/files"
+ cp -a "$LAB_BUNDLE/." "$mirror_dir/files/"
+ sed 's@^release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1$@release=https://10.0.3.1:18443@' deploy/install.sh > "$mirror_dir/files/install.sh"
+ test "$(diff -u deploy/install.sh "$mirror_dir/files/install.sh" | grep -c '^[+-]release=')" -eq 2
+ python3 tests/installer/https-bundle.py "$mirror_dir/files" "$mirror_dir/server.crt" "$mirror_dir/server.key" >"$mirror_dir/https.log" 2>&1 &
  mirror_pid=$!
  for i in $(seq 1 20); do
   if curl --noproxy '*' --cacert "$mirror_dir/ca.crt" -fsS https://10.0.3.1:18443/SHA256SUMS >/dev/null 2>&1; then break; fi
   sleep 1
  done
  attach curl --noproxy '*' -fsS https://10.0.3.1:18443/SHA256SUMS >/dev/null
- sed 's@^release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1$@release=https://10.0.3.1:18443@' deploy/install.sh > "$mirror_dir/install.sh"
- test "$(diff -u deploy/install.sh "$mirror_dir/install.sh" | grep -c '^[+-]release=')" -eq 2
- attach sh -c 'cat > /root/hrcore-install.sh' < "$mirror_dir/install.sh"
+ # Test the exact public bootstrap body (only the download URL is substituted
+ # for the private fixture). Remove curl in this disposable guest, then prove
+ # the one-command launcher really installs it before fetching the installer.
+ sed 's@https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh@https://10.0.3.1:18443/install.sh@' deploy/bootstrap-install.sh > "$mirror_dir/bootstrap.sh"
+ test "$(diff -u deploy/bootstrap-install.sh "$mirror_dir/bootstrap.sh" | grep -c '^[+-]curl ')" -eq 2
+ attach sh -c 'cat > /root/hrcore-bootstrap.sh' < "$mirror_dir/bootstrap.sh"
+ attach apt-get remove -y curl
+ if attach sh -c 'command -v curl >/dev/null'; then echo 'curl fixture was not removed' >&2; exit 1; fi
+ echo LXC_BOOTSTRAP_NO_CURL_PRECONDITION_PASS
+ install_script=/root/hrcore-bootstrap.sh
  install_args=()
 fi
 run_install() {
- python3 tests/installer/interactive-install.py sudo lxc-attach -n "$name" -- bash /root/hrcore-install.sh "${install_args[@]}"
+ python3 tests/installer/interactive-install.py sudo lxc-attach -n "$name" -- bash "$install_script" "${install_args[@]}"
 }
 install_started=$SECONDS
 run_install
 echo "LXC_INITIAL_INSTALL_DURATION=$((SECONDS-install_started))s"
+if [[ "$LAB_MODE" = online ]]; then
+ attach curl --version >/dev/null
+ echo LXC_BOOTSTRAP_RESTORED_CURL_PASS
+fi
 attach systemctl is-active hydraroute-core
 attach systemctl is-active hydraroute-update
 attach systemctl is-enabled hydraroute-core
