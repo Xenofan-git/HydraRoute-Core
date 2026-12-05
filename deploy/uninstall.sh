@@ -26,7 +26,7 @@ esac
 [[ $EUID = 0 ]] || die "Run as root or use sudo"
 [[ $(cat /proc/1/comm) = systemd ]] || die "A running systemd system is required"
 systemctl show -p Version --value >/dev/null || die "Cannot connect to systemd"
-for c in systemctl flock findmnt readlink cmp install mktemp mv; do command -v "$c" >/dev/null || die "Required command missing: $c"; done
+for c in systemctl flock findmnt readlink cmp grep install mktemp mv; do command -v "$c" >/dev/null || die "Required command missing: $c"; done
 lib=/usr/local/libexec/hydraroute
 state=/var/lib/hydraroute
 units=(hydraroute-core.service hydraroute-update.service)
@@ -34,6 +34,7 @@ paths=("$lib" "$state" /etc/systemd/system/hydraroute-core.service /etc/systemd/
 present=()
 loaded=()
 managed_lan=/etc/systemd/system/hydraroute-core.service.d/80-lan-panel.conf
+lxc_service=/run/systemd/system/service.d/zzz-lxc-service.conf
 base=/var/backups/hydraroute
 verify_backup_destination() {
  local path="$base"
@@ -54,8 +55,25 @@ ExecStart=
 ExecStart=$lib/hrapi -listen 127.0.0.1:17890 -xray $lib/xray -config $state/config/xray.json -state-dir $state/state -restore-config=true -autostart -refresh-interval=6h -retry-min=30s -retry-max=15m -https-listen $ip:17890 -https-authority $ip:17890 -https-cert $state/panel-tls/panel.crt -https-key $state/panel-tls/panel.key"
  cmp -s -- "$path" <(printf '%s\n' "$expected") || die "Modified LAN drop-in: $path"
 }
+verify_lxc_service_dropin() {
+ local grep_status=0
+ command -v systemd-detect-virt >/dev/null &&
+  [[ $(systemd-detect-virt --container) = lxc ]] ||
+  die "LXC service drop-in outside LXC: $lxc_service"
+ [[ -f "$lxc_service" && ! -L "$lxc_service" &&
+    $(readlink -f -- "$lxc_service") = "$lxc_service" ]] ||
+  die "Unexpected LXC service drop-in: $lxc_service"
+ LC_ALL=C grep -aFxq -- '[Service]' "$lxc_service" ||
+  die "Unexpected LXC service drop-in: $lxc_service"
+ # Distrobuilder's global compatibility drop-in varies by systemd version.
+ # Permit only known unprivileged-image directives, never hooks/dependencies,
+ # extra sections, or continuations. Leave the generator's file untouched.
+ LC_ALL=C grep -aExv -- '(\[Service\]|# This file was created by distrobuilder|ProcSubset=all|ProtectProc=default|ProtectControlGroups=no|ProtectKernelTunables=no|NoNewPrivileges=no|LoadCredential=|PrivateNetwork=no|ImportCredential=|[[:blank:]]*)' "$lxc_service" >/dev/null || grep_status=$?
+ [[ "$grep_status" = 1 ]] || die "Unexpected LXC service drop-in directives: $lxc_service"
+}
 preflight() {
  local path target mount_targets dir entry unit status fragment commandline expected dropins prop value
+ local -a dropin_files
  present=()
  loaded=()
  verify_backup_destination
@@ -89,10 +107,17 @@ preflight() {
   esac
   [[ "$commandline" == *"path=$expected ;"* ]] || die "Nonstandard executable: $unit; inspect manually"
   dropins=$(systemctl show "$unit" -p DropInPaths --value) || die "Cannot inspect effective drop-ins: $unit"
-  if [[ -n "$dropins" ]]; then
-   [[ "$unit" = hydraroute-core.service && "$dropins" = "$managed_lan" ]] || die "Custom effective drop-in: $unit; manual review required"
-   verify_managed_lan "$managed_lan"
-  fi
+  [[ "$dropins" != *$'\n'* ]] || die "Unexpected effective drop-in listing: $unit"
+  IFS=' ' read -r -a dropin_files <<< "$dropins"
+  for path in "${dropin_files[@]}"; do
+   if [[ "$unit" = hydraroute-core.service && "$path" = "$managed_lan" ]]; then
+    verify_managed_lan "$managed_lan"
+   elif [[ "$path" = "$lxc_service" ]]; then
+    verify_lxc_service_dropin
+   else
+    die "Custom effective drop-in: $unit; manual review required"
+   fi
+  done
   # Stopping a customized unit must not execute foreign stop hooks or stop dependents.
   for prop in ExecStop ExecStopPost PropagatesStopTo ConsistsOf BoundBy RequiredBy RequisiteOf; do
    value=$(systemctl show "$unit" -p "$prop" --value) || die "Cannot inspect $prop: $unit"

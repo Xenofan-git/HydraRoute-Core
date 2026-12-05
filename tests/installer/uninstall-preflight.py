@@ -12,6 +12,18 @@ LIB = "/usr/local/libexec/hydraroute"
 STATE = "/var/lib/hydraroute"
 UNITS = "/etc/systemd/system"
 MANAGED = f"{UNITS}/{CORE}.d/80-lan-panel.conf"
+LXC_SERVICE = "/run/systemd/system/service.d/zzz-lxc-service.conf"
+MOCK_DISTROBUILDER = """[Service]
+ProcSubset=all
+ProtectProc=default
+ProtectControlGroups=no
+ProtectKernelTunables=no
+NoNewPrivileges=no
+LoadCredential=
+PrivateNetwork=no
+ImportCredential=
+"""
+
 
 MOCK_SYSTEMCTL = r"""#!/bin/bash
 set -eu
@@ -31,7 +43,7 @@ case "$4" in
     LoadState) if [[ -f "$p" ]]; then echo loaded; else echo not-found; fi ;;
     FragmentPath) echo "$p" ;;
     ExecStart) echo "{ path=$ROOT/usr/local/libexec/hydraroute/$bin ; }" ;;
-    DropInPaths) if [[ "$unit" = hydraroute-core.service ]]; then printf '%s\n' "${DROPINS-}"; fi ;;
+    DropInPaths) if [[ "$unit" = hydraroute-core.service ]]; then printf '%s\n' "${DROPINS-}"; else printf '%s\n' "${UPDATER_DROPINS-}"; fi ;;
     ExecStop|ExecStopPost|PropagatesStopTo|ConsistsOf|BoundBy|RequiredBy|RequisiteOf)
         if [[ "$unit" = hydraroute-core.service && "$4" = "${CUSTOM_PROP-}" ]]; then printf '%s\n' "${CUSTOM_VALUE-}"; fi ;;
     *) exit 97 ;;
@@ -58,12 +70,13 @@ class Preflight(unittest.TestCase):
             self.write(path, "systemd\n" if path == "/proc/1/comm" else "unchanged")
         self.write("/bin/systemctl", MOCK_SYSTEMCTL).chmod(0o755)
         self.write("/bin/findmnt", MOCK_FINDMNT).chmod(0o755)
+        self.write("/bin/systemd-detect-virt", '#!/bin/sh\nprintf "%s\\n" "${CONTAINER:-none}"\n').chmod(0o755)
         self.path("/run/lock").mkdir(parents=True)
         # Isolate all real filesystem operations. Only the UID and owner flags
         # are adjusted so the fixture can also run without sudo.
         script = SOURCE.read_text()
         for prefix in ("/usr/local/libexec", "/var/lib", "/etc/systemd/system",
-                       "/etc/sysusers.d", "/run/lock", "/var/backups", "/proc/1/comm"):
+                       "/etc/sysusers.d", "/run/lock", "/run/systemd", "/var/backups", "/proc/1/comm"):
             script = script.replace(prefix, str(self.root) + prefix)
         script = script.replace("[[ $EUID = 0 ]]", "[[ $EUID = $EUID ]]").replace(" -o root -g root ", " ")
         self.script = self.write("/uninstall.sh", script)
@@ -137,6 +150,32 @@ class Preflight(unittest.TestCase):
 
     def test_effective_runtime_dropin(self):
         self.rejects("Custom effective drop-in", DROPINS="/run/systemd/system/hydraroute-core.service.d/90-fixture.conf")
+
+    def test_lxc_distrobuilder_with_managed_lan(self):
+        lxc = str(self.write(LXC_SERVICE, MOCK_DISTROBUILDER))
+        lan = str(self.managed())
+        result = self.command("--check", CONTAINER="lxc", DROPINS=f"{lan} {lxc}", UPDATER_DROPINS=lxc)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.unchanged()
+
+    def test_lxc_distrobuilder_not_moved_on_removal(self):
+        lxc = self.write(LXC_SERVICE, "# This file was created by distrobuilder\n" + MOCK_DISTROBUILDER)
+        result = self.command("--yes", CONTAINER="lxc", DROPINS=str(lxc), UPDATER_DROPINS=str(lxc))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HydraRoute Core removed", result.stdout)
+        self.assertEqual(lxc.read_text(), "# This file was created by distrobuilder\n" + MOCK_DISTROBUILDER)
+
+    def test_lxc_distrobuilder_rejected_outside_lxc(self):
+        lxc = str(self.write(LXC_SERVICE, MOCK_DISTROBUILDER))
+        self.rejects("LXC service drop-in outside LXC", DROPINS=lxc)
+
+    def test_lxc_distrobuilder_modified(self):
+        lxc = str(self.write(LXC_SERVICE, MOCK_DISTROBUILDER + "TimeoutStopSec=42s\n"))
+        self.rejects("Unexpected LXC service drop-in directives", CONTAINER="lxc", DROPINS=lxc)
+
+    def test_lxc_distrobuilder_with_arbitrary_extra_dropin(self):
+        lxc = str(self.write(LXC_SERVICE, MOCK_DISTROBUILDER))
+        self.rejects("Custom effective drop-in", CONTAINER="lxc", DROPINS=f"{lxc} /run/example.conf")
 
     def test_modified_managed_lan(self):
         dropin = self.managed(extra="TimeoutStopSec=42s\n")
