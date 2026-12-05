@@ -34,31 +34,41 @@ Core не меняет системные маршруты, сетевые ин�
 
 Откройте терминал на целевом Linux или подключитесь к нему по SSH. Все команды установки выполняются именно там. Не вводите символы приглашения терминала (например, `$` или `#`), копируйте только саму команду.
 
-**Шаг 2. Установите необходимые системные утилиты.**
+**Шаг 2. Установите HydraRoute Core одной командой.**
 
-Если вы вошли обычным пользователем с правами sudo:
-
-```bash
-sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd iproute2 openssl
-```
-
-Если вы уже вошли как root (часто так бывает в консоли LXC), выполните вместо этого:
+Скопируйте весь блок целиком в терминал Linux и нажмите Enter. Это одна команда, разбитая на строки для удобства чтения. Она работает как от root, так и от обычного пользователя с правами sudo. Отдельно устанавливать curl и другие утилиты не нужно: команда проверяет зависимости и автоматически устанавливает недостающие пакеты через APT.
 
 ```bash
-apt update && apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd iproute2 openssl
+bash -c '
+set -eu
+export PATH="$PATH:/usr/sbin:/sbin"
+admin=()
+if (( EUID != 0 )); then admin=(sudo); fi
+if [[ $(cat /proc/1/comm) != systemd ]]; then
+  echo "ERROR: A running Debian/Ubuntu system with systemd is required." >&2
+  exit 1
+fi
+missing=()
+for item in curl:curl python3:python3 flock:util-linux runuser:util-linux awk:mawk sha256sum:coreutils od:coreutils tr:coreutils mktemp:coreutils install:coreutils ip:iproute2 openssl:openssl; do
+  command -v "${item%%:*}" >/dev/null || missing+=("${item#*:}")
+done
+[[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates)
+if (( ${#missing[@]} )); then
+  "${admin[@]}" apt-get update
+  "${admin[@]}" apt-get install -y --no-install-recommends "${missing[@]}"
+fi
+f=$(mktemp)
+trap "rm -f -- $(printf %q "$f")" EXIT
+curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o "$f"
+"${admin[@]}" bash "$f"
+'
 ```
 
-Выберите только один вариант. При запросе sudo вводится пароль вашего пользователя Linux, а не пароль веб-панели. При наборе пароля символы обычно не отображаются — это нормально. Дождитесь окончания команды. Если возникла ошибка, устраните её перед продолжением.
+Если sudo запросит пароль, введите пароль пользователя Linux, а не пароль панели. Символы пароля обычно не отображаются. Для root sudo не нужен. Требуется доступ к репозиториям Debian/Ubuntu и GitHub. Если APT или загрузка завершится ошибкой, установка остановится; устраните причину и повторите команду.
 
-**Шаг 3. Установите HydraRoute Core одной командой.**
+Команда автоматически выбирает последний стабильный релиз GitHub (сейчас v1.0.0), а не тестовую ветку. Номер версии в команде менять не нужно. Установщик сам определит архитектуру, загрузит Core, модифицированный Xray и файлы служб, проверит контрольные суммы и включит автозапуск. Установка не перезаписывает существующие данные; для обновления предназначен раздел 6.
 
-```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh && { if [ "$(id -u)" -eq 0 ]; then bash install.sh; else sudo bash install.sh; fi; }
-```
-
-Команда автоматически выбирает последний стабильный релиз GitHub (сейчас v1.0.0), а не тестовую ветку. Номер версии в команде менять не нужно. Установщик сам определит архитектуру, загрузит Core, модифицированный Xray 26.11.9 и файлы служб, проверит контрольные суммы и включит автозапуск. Установка не перезаписывает существующие данные; для обновления предназначен раздел 6.
-
-**Шаг 4. Ответьте на вопросы установщика.**
+**Шаг 3. Ответьте на вопросы установщика.**
 
 В текущей v1.0.0 задаются три вопроса:
 
@@ -118,7 +128,7 @@ sudo journalctl -u hydraroute-core -u hydraroute-update -b -n 80 --no-pager
 
 ### 3. Первый вход в веб-панель
 
-**На компьютере, где установлен Core и есть браузер:** откройте [http://127.0.0.1:17890/](http://127.0.0.1:17890/) и введите логин и пароль из шага 4.
+**На компьютере, где установлен Core и есть браузер:** откройте [http://127.0.0.1:17890/](http://127.0.0.1:17890/) и введите логин и пароль из шага 3.
 
 **На удалённом сервере или в LXC:** v1.0.0 по умолчанию слушает только 127.0.0.1. Этот адрес на вашем компьютере не является адресом сервера. Для входа с другого компьютера нужен SSH-туннель. SSH-сервер должен быть доступен на целевом Linux, а у вас должны быть рабочие реквизиты SSH.
 
@@ -289,31 +299,41 @@ For Proxmox LXC, open the **container's own console**, not the Proxmox host shel
 
 Open a terminal on the target Linux system or connect over SSH. Run installation commands there. Copy only the commands, not shell prompt characters such as `$` or `#`.
 
-**Step 2. Install required system utilities.**
+**Step 2. Install HydraRoute Core with one command.**
 
-For a regular user with sudo privileges:
-
-```bash
-sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd iproute2 openssl
-```
-
-If already logged in as root (common in LXC consoles), use this instead:
+Copy the entire block into your Linux terminal and press Enter. It is one command formatted across several lines for readability. It works as root or as a regular user with sudo privileges. There is no separate curl or dependency installation step: missing utilities are detected and installed automatically through APT.
 
 ```bash
-apt update && apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd iproute2 openssl
+bash -c '
+set -eu
+export PATH="$PATH:/usr/sbin:/sbin"
+admin=()
+if (( EUID != 0 )); then admin=(sudo); fi
+if [[ $(cat /proc/1/comm) != systemd ]]; then
+  echo "ERROR: A running Debian/Ubuntu system with systemd is required." >&2
+  exit 1
+fi
+missing=()
+for item in curl:curl python3:python3 flock:util-linux runuser:util-linux awk:mawk sha256sum:coreutils od:coreutils tr:coreutils mktemp:coreutils install:coreutils ip:iproute2 openssl:openssl; do
+  command -v "${item%%:*}" >/dev/null || missing+=("${item#*:}")
+done
+[[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates)
+if (( ${#missing[@]} )); then
+  "${admin[@]}" apt-get update
+  "${admin[@]}" apt-get install -y --no-install-recommends "${missing[@]}"
+fi
+f=$(mktemp)
+trap "rm -f -- $(printf %q "$f")" EXIT
+curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o "$f"
+"${admin[@]}" bash "$f"
+'
 ```
 
-Choose only one command. A sudo password prompt asks for your Linux user's password, not the dashboard password. Password characters are normally hidden. Wait for the command to finish; resolve errors before continuing.
+If sudo requests a password, enter your Linux user's password, not the dashboard password. Password characters are normally hidden. Root does not need sudo. Access to Debian/Ubuntu repositories and GitHub is required. If APT or the download fails, installation stops; fix the problem and rerun the command.
 
-**Step 3. Install HydraRoute Core with one command.**
+This automatically selects the latest stable GitHub release (currently v1.0.0), not a development branch. You do not need to change the version number. The installer detects architecture, downloads Core, modified Xray and service files, checks hashes and enables autostart. Existing installations are not overwritten; see section 6 for updates.
 
-```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh && { if [ "$(id -u)" -eq 0 ]; then bash install.sh; else sudo bash install.sh; fi; }
-```
-
-This automatically selects the latest stable GitHub release (currently v1.0.0), not a development branch. You do not need to change the version number. The installer detects architecture, downloads Core, modified Xray 26.11.9 and service files, checks hashes and enables autostart. Existing installations are not overwritten; see section 6 for updates.
-
-**Step 4. Answer the installer prompts.**
+**Step 3. Answer the installer prompts.**
 
 The current v1.0.0 asks three questions:
 
@@ -373,7 +393,7 @@ Omit sudo when logged in as root. To check Core version, run `/usr/local/libexec
 
 ### 3. First dashboard sign-in
 
-**On the device where Core is installed, if it has a browser:** open [http://127.0.0.1:17890/](http://127.0.0.1:17890/) and enter the dashboard username and password chosen in step 4.
+**On the device where Core is installed, if it has a browser:** open [http://127.0.0.1:17890/](http://127.0.0.1:17890/) and enter the dashboard username and password chosen in step 3.
 
 **For a remote server or LXC:** v1.0.0 listens on 127.0.0.1 by default. Your computer's loopback address is not the remote server's address. Use SSH port forwarding from a different computer. The target must have a reachable SSH server and working SSH credentials.
 
