@@ -18,21 +18,30 @@ jobs:
         include:
           - dist: debian
             release: bookworm
+            mode: online
+          - dist: debian
+            release: bookworm
+            mode: offline
           - dist: ubuntu
             release: noble
-    name: Unprivileged LXC ${{ matrix.dist }} ${{ matrix.release }}
+            mode: online
+          - dist: ubuntu
+            release: noble
+            mode: offline
+    name: Unprivileged LXC ${{ matrix.dist }} ${{ matrix.release }} ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
       - name: Install published v1.0.1 binaries using candidate installer
         env:
           LAB_DIST: ${{ matrix.dist }}
           LAB_RELEASE: ${{ matrix.release }}
+          LAB_MODE: ${{ matrix.mode }}
         run: bash tests/installer/lxc-smoke.sh
       - name: Upload LXC start diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lxc-start-${{ matrix.dist }}-${{ matrix.release }}
+          name: lxc-start-${{ matrix.dist }}-${{ matrix.release }}-${{ matrix.mode }}
           path: |
             /tmp/hrcore-lxc-start.log
             /tmp/hrcore-lxc-console.log
