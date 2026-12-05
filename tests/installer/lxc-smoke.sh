@@ -3,6 +3,8 @@
 set -euo pipefail
 : "${GITHUB_ACTIONS:?Use a disposable GitHub Actions runner}"
 : "${LAB_DIST:?}"
+: "${LAB_ARCH:?}"
+case "$(uname -m):$LAB_ARCH" in x86_64:amd64|aarch64:arm64|arm64:arm64) ;; *) echo "Native architecture mismatch" >&2; exit 1;; esac
 : "${LAB_RELEASE:?}"
 : "${LAB_MODE:?}"
 : "${LAB_BUNDLE:?}"
@@ -65,7 +67,7 @@ lxc.net.0.flags = up
 lxc.idmap = u 0 1000000 65536
 lxc.idmap = g 0 1000000 65536
 EOF
-sudo lxc-create -n "$name" -f /tmp/hrcore-lxc.conf -t download -- -d "$LAB_DIST" -r "$LAB_RELEASE" -a amd64
+sudo lxc-create -n "$name" -f /tmp/hrcore-lxc.conf -t download -- -d "$LAB_DIST" -r "$LAB_RELEASE" -a "$LAB_ARCH"
 # Use LXC's standard generated AppArmor profile for systemd system containers.
 # Nesting is a documented platform option, not an installer-side modification.
 # This is a disposable lab, with an unprivileged user mapping and AppArmor retained.
@@ -133,6 +135,8 @@ resolver=$(awk '$1=="nameserver" && $2 !~ /^127\./ && $2 ~ /^[0-9.]+$/ {print $2
 [[ -n "$resolver" ]] || { echo "No usable runner upstream DNS resolver" >&2; exit 1; }
 attach sh -c 'rm -f /etc/resolv.conf; printf "nameserver %s\n" "$1" > /etc/resolv.conf' sh "$resolver"
 test "$(attach systemd-detect-virt)" = lxc
+test "$(attach uname -m)" = "$(uname -m)"
+echo "LXC_NATIVE_ARCH_PASS arch=$LAB_ARCH"
 sudo grep -Eq '^lxc.idmap = u 0 1000000 65536' "/var/lib/lxc/$name/config"
 # Minimal bootstrap. Separate the dependency/bootstrap failure from the release download.
 attach getent ahostsv4 github.com >/dev/null || { echo "LAB_NETWORK_DNS_FAILED" >&2; exit 1; }
