@@ -289,7 +289,11 @@ import socket, sys
 for address in ["127.0.0.1"] + ([sys.argv[1]] if sys.argv[1] else []):
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            # Match the Core/Go TCP listener: a previously accepted connection
+            # in TIME_WAIT is not a listening application on this port.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind((address, 17890))
+            listener.listen(1)
     except OSError as exc:
         print(f"Cannot bind {address}:17890: {exc}", file=sys.stderr)
         sys.exit(1)
@@ -325,6 +329,8 @@ if [[ "$reinstall" = true ]]; then
  printf '%s\n' 'A clean reinstall creates new settings. Old settings are retained only in the private backup.'
  read -r -p 'Confirm clean reinstall? Type yes: ' confirm_reinstall </dev/tty || die "Cancelled"
  [[ "$confirm_reinstall" = yes ]] || { echo 'Cancelled. Existing installation unchanged.'; exit 0; }
+ # A different application may start while the confirmation prompt is open.
+ check_existing_ports
  # Use the same held lock, including throughout removal; the uninstaller
  # repeats its own fail-closed checks before touching any installed path.
  bash "$work/uninstall.sh" --yes --inherit-install-lock || die "Removal failed; inspect the backup before retrying"

@@ -37,6 +37,8 @@ jobs:
             done <<< "$files"
             exit 1
           fi
+      - name: Check panel TCP port preflight
+        run: python3 tests/installer/panel-port.py -v
       - name: Check dashboard JavaScript
         run: node --check internal/ui/static/app.js
       - name: Verify uninstaller preflight isolation
