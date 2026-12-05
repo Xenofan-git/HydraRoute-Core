@@ -83,6 +83,17 @@ curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/
 
 При успешном завершении появится единый информационный блок **HydraRoute Core успешно установлен**: версия, архитектура, среда, адрес панели, логин, режим доступа, состояние служб и автозапуска. Для LAN также выводится SHA256-отпечаток сертификата. Сам пароль не выводится.
 
+**Шаг 4. Автоматическая настройка HTTPS.**
+
+После выбора адреса и ввода реквизитов ничего дополнительно устанавливать или подтверждать не нужно. Если выбран частный IPv4, установщик автоматически:
+
+1. Создаёт индивидуальный самоподписанный TLS-сертификат (RSA 2048, SHA256) на 365 дней с выбранным IP в SAN.
+2. Сохраняет сертификат в `/var/lib/hydraroute/panel-tls/panel.crt`, а закрытый ключ — в `/var/lib/hydraroute/panel-tls/panel.key` с ограниченными правами доступа. Закрытый ключ нельзя передавать другим устройствам.
+3. Настраивает встроенный HTTPS панели на выбранном IP и порту 17890, оставляя внутренний HTTP только на 127.0.0.1.
+4. Запускает обе службы, проверяет HTTPS с созданным сертификатом, доступность страницы входа и отказ API без авторизации (401). Выводит адрес панели, логин и SHA256-отпечаток сертификата.
+
+Nginx, Certbot, Let's Encrypt, доменное имя, Tailscale и внешние службы авторизации не требуются. OpenSSL устанавливается автоматически при необходимости. При выборе `local` или отсутствии подходящего частного IPv4 сертификат не создаётся: панель доступна по HTTP только на localhost. Для удалённого входа в этом режиме используйте SSH-туннель (раздел 3).
+
 Если появилась ошибка `ERROR:`, не считайте установку завершённой. Перейдите к диагностике в следующем разделе.
 
 <details>
@@ -122,7 +133,20 @@ sudo journalctl -u hydraroute-core -u hydraroute-update -b -n 80 --no-pager
 
 ### 3. Первый вход в веб-панель
 
-**В режиме LAN HTTPS:** откройте на устройстве в доверенной локальной сети точную ссылку из итогового блока, например `https://192.168.1.50:17890/`. Введите выбранный логин и пароль только после проверки SHA256-отпечатка самоподписанного сертификата. Публичный сертификат: `/var/lib/hydraroute/panel-tls/panel.crt`. Срок действия — 365 дней; закрепите IP в DHCP. Никакой Tailscale, MagicDNS или сторонний шлюз авторизации не требуется.
+**В режиме LAN HTTPS — первый вход с другого устройства:**
+
+1. Подключитесь к доверенной локальной сети, из которой доступен IP сервера или контейнера.
+2. Откройте точную ссылку из итогового блока установщика, например `https://192.168.1.50:17890/`. В браузере может появиться предупреждение: сертификат самоподписанный, а не выданный общедоверенным центром сертификации.
+3. До ввода пароля откройте сведения о сертификате в браузере и сравните SHA256-отпечаток с отпечатком в консоли установщика. Если браузер не позволяет проверить сертификат, не обходите предупреждение: используйте доверенное подключение SSH для получения публичного сертификата или входа в локальном режиме. Не принимайте сертификат с несовпадающим отпечатком.
+4. После проверки примите исключение только для этой панели (если браузер поддерживает такую возможность) или импортируйте проверенный публичный сертификат в доверенные сертификаты клиента. Введите логин и пароль, заданные при установке.
+
+Если нужно повторно посмотреть отпечаток и срок действия, выполните **на сервере или в консоли контейнера**:
+
+```bash
+sudo openssl x509 -in /var/lib/hydraroute/panel-tls/panel.crt -noout -fingerprint -sha256 -dates
+```
+
+От root уберите `sudo`. Сертификат действителен 365 дней. Автоматического продления в v1.0.1 нет. До истечения срока или при изменении выбранного IP необходимо вручную заменить сертификат и при необходимости изменить адрес HTTPS-слушателя согласно [документации авторизации](docs/PANEL-AUTH.md). Закрепите IP в DHCP, чтобы адрес панели оставался прежним. Не открывайте порт 17890 в интернет.
 
 **В режиме localhost или для ранее установленной v1.0.0:** на самом устройстве откройте [http://127.0.0.1:17890/](http://127.0.0.1:17890/). Для удалённого входа используйте SSH-туннель к целевому Linux или контейнеру с доступным SSH-сервером. Адрес 127.0.0.1 на вашем компьютере сам по себе не является адресом удалённого сервера.
 
@@ -344,6 +368,17 @@ Password characters are hidden. Keep the credentials secure; they need not match
 
 On success the installer prints a single summary (HydraRoute Core успешно установлен) with version, architecture, environment, dashboard URL, username, access mode, service and autostart status. LAN mode also shows the certificate SHA256 fingerprint. The actual password is never printed.
 
+**Step 4. Automatic HTTPS setup.**
+
+After selecting the address and entering credentials, there is nothing else to install or confirm. When a private IPv4 address is selected, the installer automatically:
+
+1. Generates a unique self-signed TLS certificate (RSA 2048, SHA256), valid for 365 days, with the selected IP in its SAN.
+2. Saves the certificate at `/var/lib/hydraroute/panel-tls/panel.crt` and the private key at `/var/lib/hydraroute/panel-tls/panel.key` with restricted access. Never copy the private key to other devices.
+3. Configures built-in HTTPS on the selected IP and port 17890, keeping internal HTTP on 127.0.0.1 only.
+4. Starts both services, verifies HTTPS using the generated certificate, checks the login page and unauthenticated API rejection (401), and prints the dashboard URL, username and certificate SHA256 fingerprint.
+
+Nginx, Certbot, Let's Encrypt, a domain name, Tailscale and external authentication services are not required. OpenSSL is installed automatically when needed. If `local` is selected or no eligible private IPv4 exists, no certificate is generated: HTTP remains localhost-only. Use an SSH tunnel for remote access in this mode (section 3).
+
 If you see `ERROR:`, installation is not complete. Follow the diagnostics in the next section.
 
 <details>
@@ -383,7 +418,20 @@ Omit sudo when logged in as root. To check Core version, run `/usr/local/libexec
 
 ### 3. First dashboard sign-in
 
-**LAN HTTPS mode:** from a device on your trusted LAN, open the exact URL shown in the summary, for example `https://192.168.1.50:17890/`. Verify the self-signed certificate SHA256 fingerprint before entering your credentials. Public certificate: `/var/lib/hydraroute/panel-tls/panel.crt`. It is valid for 365 days; reserve the IP in DHCP. No Tailscale, MagicDNS or external login gateway is required.
+**LAN HTTPS mode — first sign-in from another device:**
+
+1. Connect to a trusted local network from which the server or container IP is reachable.
+2. Open the exact URL printed by the installer, for example `https://192.168.1.50:17890/`. Your browser may warn that the certificate is self-signed rather than issued by a publicly trusted CA.
+3. Before entering your password, inspect the browser's certificate details and compare its SHA256 fingerprint with the fingerprint printed in the installer console. If your browser cannot display the certificate, do not bypass the warning: use a trusted SSH connection to retrieve the public certificate or use local-only access. Never accept a mismatched fingerprint.
+4. After verification, accept an exception for this dashboard only (if supported by your browser), or import the verified public certificate into the client's trust store. Sign in with the username and password chosen during installation.
+
+To display the fingerprint and validity dates again, run **on the server or inside the container console**:
+
+```bash
+sudo openssl x509 -in /var/lib/hydraroute/panel-tls/panel.crt -noout -fingerprint -sha256 -dates
+```
+
+Omit `sudo` as root. The certificate is valid for 365 days. Automatic renewal is not implemented in v1.0.1. Before expiry or when changing the selected IP, manually replace the certificate and, if necessary, adjust the HTTPS listener address according to the [authentication documentation](docs/PANEL-AUTH.md). Reserve the IP in DHCP to keep the dashboard address stable. Do not expose port 17890 to the internet.
 
 **Localhost-only mode or an existing v1.0.0 installation:** open [http://127.0.0.1:17890/](http://127.0.0.1:17890/) on the target device itself. For remote access, use an SSH tunnel to the target Linux host or container with a reachable SSH server. Your computer's loopback address is not the remote server's address.
 
