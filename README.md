@@ -66,7 +66,7 @@ curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/
 
 Если sudo запросит пароль, введите пароль пользователя Linux, а не пароль панели. Символы пароля обычно не отображаются. Для root sudo не нужен. Требуется доступ к репозиториям Debian/Ubuntu и GitHub. Если APT или загрузка завершится ошибкой, установка остановится; устраните причину и повторите команду.
 
-Команда автоматически выбирает последний стабильный релиз GitHub (v1.0.1 после публикации), а не тестовую ветку. Номер версии в команде менять не нужно. Установщик сам определит архитектуру, загрузит Core, модифицированный Xray и файлы служб, проверит контрольные суммы и включит автозапуск. Установка не перезаписывает существующие данные; для обновления предназначен раздел 6.
+Команда автоматически выбирает последний стабильный релиз GitHub, а не тестовую ветку. Номер версии в команде менять не нужно. Установщик сам определит архитектуру, загрузит Core, модифицированный Xray и файлы служб, проверит контрольные суммы и включит автозапуск. Установка не перезаписывает существующие данные; для обновления предназначен раздел 6.
 
 **Шаг 3. Ответьте на вопросы установщика.**
 
@@ -173,7 +173,7 @@ sudo systemctl restart hydraroute-core
 
 ### 6. Обновление и резервное копирование
 
-Кнопка обновления в панели проверяет новые стабильные версии **Core**, проверяет хеш и архитектуру, сохраняет прежний бинарник и выполняет проверку работоспособности с откатом при неудаче. Установленная версия не обновляется повторно только из-за замены файлов в релизе с тем же номером.
+Кнопка обновления в панели проверяет новые стабильные версии **Core**, проверяет хеш и архитектуру, сохраняет прежний бинарник и выполняет проверку работоспособности с откатом при неудаче. Установленная версия не обновляется повторно только из-за замены файлов в релизе с тем же номером. Обновление Core с v1.0.0 не меняет существующие реквизиты администратора и не включает LAN HTTPS автоматически.
 
 Для уже работающей стандартной установки, где запущен Xray, доступно отдельное обновление **только Xray**:
 
@@ -327,7 +327,7 @@ curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/
 
 If sudo requests a password, enter your Linux user's password, not the dashboard password. Password characters are normally hidden. Root does not need sudo. Access to Debian/Ubuntu repositories and GitHub is required. If APT or the download fails, installation stops; fix the problem and rerun the command.
 
-This automatically selects the latest stable GitHub release (v1.0.1 after publication), not a development branch. You do not need to change the version number. The installer detects architecture, downloads Core, modified Xray and service files, checks hashes and enables autostart. Existing installations are not overwritten; see section 6 for updates.
+This automatically selects the latest stable GitHub release, not a development branch. You do not need to change the version number. The installer detects architecture, downloads Core, modified Xray and service files, checks hashes and enables autostart. Existing installations are not overwritten; see section 6 for updates.
 
 **Step 3. Answer the installer prompts.**
 
@@ -434,7 +434,7 @@ This can briefly interrupt traffic. Core restores Xray from a saved, valid confi
 
 ### 6. Updates and backups
 
-The panel update button checks newer stable **Core** releases, verifies checksum and architecture, backs up the previous executable and performs readiness checks with rollback on failure. Replacing assets under the same release version does not automatically trigger a reinstall.
+The panel update button checks newer stable **Core** releases, verifies checksum and architecture, backs up the previous executable and performs readiness checks with rollback on failure. Replacing assets under the same release version does not automatically trigger a reinstall. Updating Core from v1.0.0 preserves existing administrator credentials and does not automatically enable LAN HTTPS.
 
 For an existing standard installation with Xray running, use the separate **Xray-only** update:
 
