@@ -7,9 +7,9 @@
 package command
 
 import (
-	observatory "hydraroute.local/core/internal/xrayapi/observatory"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	observatory "hydraroute.local/core/internal/xrayapi/observatory"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
