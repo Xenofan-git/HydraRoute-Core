@@ -130,7 +130,7 @@ systemctl is-enabled hydraroute-core hydraroute-update
 curl -fsS http://127.0.0.1:17890/healthz
 ```
 
-Ожидаются два ответа `active`, два ответа `enabled` и JSON со статусом `ok`. На чистой установке Xray ещё может не работать (`runtime.configured=false`, `runtime.running=false`): сначала нужно добавить подключения и подготовить конфигурацию.
+Ожидаются два ответа `active`, два ответа `enabled` и JSON со статусом `ok`. На чистой установке Xray ещё не запущен (`runtime.configured=false`, `runtime.running=false`): это нормальное состояние, а не ошибка установки. Веб-панель уже доступна. При добавлении первого действующего подключения панель автоматически подготавливает конфигурацию и запускает Xray после её успешной проверки. Если используются правила GeoIP/GeoSite, предварительно загрузите необходимые базы.
 
 Если установка завершилась ошибкой или панель не открывается, проверьте:
 
@@ -181,7 +181,7 @@ ssh -N -L 17890:127.0.0.1:17890 pi@192.168.1.50
 
 1. В разделе «Hydra» / GeoData загрузите необходимые базы GeoIP и GeoSite. Готовые источники доступны в панели. Проверяйте наличие нужных категорий; дополнительные базы могут отображаться отдельно от стандартных файлов.
 2. В «Подключения» добавьте подписку или поддерживаемые ссылки. Выберите серверы, фильтры, стратегию балансировки и параметры обновления.
-3. Подготовьте конфигурацию и запустите Xray, если он ещё не запущен. В «Монитор» убедитесь, что первый полный опрос завершился.
+3. После добавления первого действующего подключения Xray запустится автоматически, когда конфигурация будет успешно подготовлена и проверена. Отдельно запускать его вручную не требуется. Если запуск не состоялся, проверьте параметры подключения, необходимые GeoData и журнал событий; при ручной остановке используйте кнопку запуска. В «Монитор» убедитесь, что первый полный опрос завершился.
 4. При необходимости включите общий SOCKS5 и создайте правила маршрутизации. Учитывайте порядок правил и последнее правило «По умолчанию».
 5. При необходимости включите службу DNS, настройте DNS-серверы и блокировку рекламы.
 6. В Smart Health Monitor проверьте адаптивное управление Observatory. При использовании модифицированного Xray и включённом адаптивном режиме управление должно быть доступно после начального опроса.
@@ -426,7 +426,7 @@ systemctl is-enabled hydraroute-core hydraroute-update
 curl -fsS http://127.0.0.1:17890/healthz
 ```
 
-Expect two `active` responses, two `enabled` responses and JSON status `ok`. Xray may not be running on a fresh install (`runtime.configured=false`, `runtime.running=false`) until connections and configuration are prepared.
+Expect two `active` responses, two `enabled` responses and JSON status `ok`. On a fresh install, Xray is not running yet (`runtime.configured=false`, `runtime.running=false`): this is normal, not an installation error. The dashboard is already available. Adding the first valid connection automatically triggers configuration preparation and starts Xray once validation succeeds. Download any required GeoIP/GeoSite databases first if your rules use them.
 
 If installation fails or the dashboard does not open:
 
@@ -477,7 +477,7 @@ Do not expose port 17890 directly to the internet. The dashboard does not requir
 
 1. In the Hydra / GeoData section, download the GeoIP and GeoSite databases you need. Built-in providers are available. Check the required categories; additional databases can appear separately from standard files.
 2. In Connections, add a subscription or supported links. Select nodes, filters, balancing strategy and refresh settings.
-3. Prepare the configuration and start Xray if it is not running. In Monitor, confirm completion of the first full probe round.
+3. After the first valid connection is added, Xray starts automatically once configuration preparation and validation succeed. No manual start is needed. If startup fails, check the connection settings, required GeoData and event log; if Xray was manually stopped, use the start button. In Monitor, confirm completion of the first full probe round.
 4. If needed, enable the shared SOCKS5 listener and configure routing rules. Respect rule order and the final default rule.
 5. Optionally enable the DNS service and configure resolvers and ad blocking.
 6. Check Smart Health Monitor for adaptive Observatory management. With the modified Xray and adaptive mode enabled, management should become available after initial probing.
