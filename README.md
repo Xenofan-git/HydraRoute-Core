@@ -29,8 +29,10 @@ Core не меняет системные маршруты, сетевые ин�
 **Одна команда для Debian / Ubuntu (ARM64 и AMD64):**
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh && { if [ "$(id -u)" -eq 0 ]; then bash install.sh; else sudo bash install.sh; fi; }
 ```
+
+Команда автоматически выбирает последний стабильный релиз GitHub (сейчас v1.0.0), а не тестовую ветку. Выпускаемая версия установщика сама фиксирует версию своего комплекта. Поддержка чистой установки в LXC ещё проверяется.
 
 Установщик сам скачает HydraRoute Core, **наш модифицированный Xray 26.11.9 (`4e91203`)** и необходимые файлы служб, проверит контрольные суммы и архитектуру, установит агент обновления и включит автозапуск. Вручную скачивать отдельные бинарники не нужно.
 
@@ -48,7 +50,7 @@ sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk 
 Если хотите проверить скрипт и пакет до запуска с правами root:
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh
 less install.sh
 bash install.sh --verify-only
 sudo bash install.sh
@@ -116,7 +118,7 @@ sudo systemctl restart hydraroute-core
 Для уже работающей стандартной установки, где запущен Xray, доступно отдельное обновление **только Xray**:
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh --xray-only
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh && { if [ "$(id -u)" -eq 0 ]; then bash install.sh --xray-only; else sudo bash install.sh --xray-only; fi; }
 ```
 
 Скрипт проверяет сохранённую конфигурацию новым Xray, сохраняет старый бинарник, заменяет его и проверяет запуск Core. При неудачной проверке запуска восстанавливается предыдущий бинарник. Профили, правила, DNS, GeoData и службы не перезаписываются. Не выполняйте во время других административных операций. При аварийном отключении питания в момент ручной замены автоматический откат не гарантирован; резервная копия остаётся. Нестандартные установки обновляйте вручную.
@@ -174,8 +176,10 @@ Core does not change host routes, interfaces, firewall or system DNS. Router/app
 **One command for Debian / Ubuntu (ARM64 and AMD64):**
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh && { if [ "$(id -u)" -eq 0 ]; then bash install.sh; else sudo bash install.sh; fi; }
 ```
+
+The command automatically selects the latest stable GitHub release (currently v1.0.0), not a development branch. Each published installer pins its own matching bundle version. Fresh LXC installation acceptance is still pending.
 
 The installer automatically downloads HydraRoute Core, **our modified Xray 26.11.9 (`4e91203`)** and the required service files, verifies checksums and architecture, installs the update agent, and enables autostart. No separate binary downloads are necessary.
 
@@ -193,7 +197,7 @@ Existing installations and saved settings are not overwritten. For updates, see 
 To review the script and verify the package before running it as root:
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh
 less install.sh
 bash install.sh --verify-only
 sudo bash install.sh
@@ -261,7 +265,7 @@ The panel update button checks newer stable **Core** releases, verifies checksum
 For an existing standard installation with Xray running, use the separate **Xray-only** update:
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh --xray-only
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh && { if [ "$(id -u)" -eq 0 ]; then bash install.sh --xray-only; else sudo bash install.sh --xray-only; fi; }
 ```
 
 The script validates the saved configuration using the candidate Xray, backs up the old executable, replaces it and checks Core readiness. Failed readiness restores the old binary. Profiles, routing, DNS, GeoData and installed service files are not overwritten. Avoid concurrent administrative changes. Automatic rollback is not guaranteed if power is lost during the manual swap; the backup remains. Nonstandard deployments require manual updates.
