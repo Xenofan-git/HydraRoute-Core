@@ -3,15 +3,36 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - deploy/install.sh
+      - deploy/**
+      - cmd/**
+      - internal/**
+      - go.mod
+      - go.sum
       - tests/installer/**
       - .github/workflows/installer-lxc.yml
 permissions:
   contents: read
 jobs:
-  lxc:
+  bundle:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build unpublished candidate
+        run: bash tests/installer/build-candidate.sh "$RUNNER_TEMP/hrcore-bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hrcore-candidate-amd64
+          path: ${{ runner.temp }}/hrcore-bundle
+          retention-days: 7
+  lxc:
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -31,11 +52,16 @@ jobs:
     name: Unprivileged LXC ${{ matrix.dist }} ${{ matrix.release }} ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install published v1.0.1 binaries using candidate installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: hrcore-candidate-amd64
+          path: ${{ runner.temp }}/hrcore-bundle
+      - name: Install unpublished candidate, reboot, uninstall and reinstall
         env:
           LAB_DIST: ${{ matrix.dist }}
           LAB_RELEASE: ${{ matrix.release }}
           LAB_MODE: ${{ matrix.mode }}
+          LAB_BUNDLE: ${{ runner.temp }}/hrcore-bundle
         run: bash tests/installer/lxc-smoke.sh
       - name: Upload LXC start diagnostics
         if: always()

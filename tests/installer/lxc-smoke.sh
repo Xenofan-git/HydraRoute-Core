@@ -5,6 +5,9 @@ set -euo pipefail
 : "${LAB_DIST:?}"
 : "${LAB_RELEASE:?}"
 : "${LAB_MODE:?}"
+: "${LAB_BUNDLE:?}"
+LAB_BUNDLE=$(realpath "$LAB_BUNDLE")
+(cd "$LAB_BUNDLE"; sha256sum -c SHA256SUMS)
 [[ "$LAB_MODE" = online || "$LAB_MODE" = offline ]]
 name=hrcore-installer-lab
 cleanup() {
@@ -14,6 +17,11 @@ cleanup() {
   sudo iptables -vnL FORWARD || true
   sudo iptables -t nat -vnL POSTROUTING || true
   sudo lxc-attach -n "$name" -- ip -4 route show || true
+  sudo lxc-attach -n "$name" -- ip -4 addr show || true
+  sudo lxc-attach -n "$name" -- systemctl status hydraroute-core hydraroute-update systemd-networkd-wait-online --no-pager || true
+  sudo lxc-attach -n "$name" -- systemctl list-jobs --no-pager || true
+  sudo lxc-attach -n "$name" -- ss -lntp || true
+  sudo lxc-attach -n "$name" -- journalctl -b -u hydraroute-core -u hydraroute-update --no-pager -n 100 || true
   sudo journalctl -k -b --no-pager -n 250 | grep -Ei 'apparmor|denied|audit' | tail -60 || true
   sudo lxc-attach -n "$name" -- systemctl --failed --no-pager || true
   sudo lxc-attach -n "$name" -- journalctl -b -u systemd-networkd -u systemd-resolved --no-pager -n 80 || true
@@ -22,6 +30,8 @@ cleanup() {
  fi
  sudo lxc-stop -n "$name" -k 2>/dev/null || true
  sudo lxc-destroy -n "$name" 2>/dev/null || true
+ if [[ -n ${mirror_pid:-} ]]; then kill "$mirror_pid" 2>/dev/null || true; wait "$mirror_pid" 2>/dev/null || true; fi
+ if [[ -n ${mirror_dir:-} ]]; then rm -rf -- "$mirror_dir"; fi
  for log in /tmp/hrcore-lxc-start.log /tmp/hrcore-lxc-console.log; do
   if sudo test -f "$log"; then sudo chown "$(id -u):$(id -g)" "$log"; chmod 0600 "$log"; fi
  done
@@ -62,17 +72,15 @@ sudo lxc-create -n "$name" -f /tmp/hrcore-lxc.conf -t download -- -d "$LAB_DIST"
 printf '%s\n' 'lxc.apparmor.profile = generated' 'lxc.apparmor.allow_nesting = 1' | sudo tee -a "/var/lib/lxc/$name/config" >/dev/null
 sudo grep -E '^lxc\.(idmap|apparmor|net\.0\.ipv4)' "/var/lib/lxc/$name/config"
 sudo aa-status --enabled
-# Set the guest's own networkd configuration to match the LXC address;
-# the first matching .network file wins. Do not mix DHCP and static IP.
+# LXC alone owns the static address and default route. Prevent the guest
+# networkd from configuring the same interface a second time.
 rootfs="/var/lib/lxc/$name/rootfs"
 sudo install -d -o 1000000 -g 1000000 "$rootfs/etc/systemd/network"
 cat <<'EOF' | sudo tee "$rootfs/etc/systemd/network/00-hrcore-lab.network" >/dev/null
 [Match]
 Name=eth0
-[Network]
-DHCP=no
-Address=10.0.3.50/24
-Gateway=10.0.3.1
+[Link]
+Unmanaged=yes
 EOF
 sudo chown 1000000:1000000 "$rootfs/etc/systemd/network/00-hrcore-lab.network"
 sudo lxc-start -n "$name" -d -l DEBUG -o /tmp/hrcore-lxc-start.log -L /tmp/hrcore-lxc-console.log
@@ -92,10 +100,14 @@ host_label=$(sudo cat "/proc/$guest_pid/attr/current")
 printf 'Host AppArmor label: %s\n' "$host_label"
 [[ "$host_label" = *lxc-hrcore-installer-lab* && "$host_label" = *'(enforce)'* ]] || { echo "Expected enforced LXC profile" >&2; exit 1; }
 attach cat /proc/1/uid_map
-# Assert the address after networkd has completed configuration.
+# Assert that there is exactly one IPv4 and one default route.
 attach systemctl is-active --quiet systemd-networkd
 attach networkctl status eth0 --no-pager || true
-test "$(attach ip -4 -o addr show dev eth0 scope global | awk '{print $4}')" = 10.0.3.50/24
+check_network() {
+ test "$(attach ip -4 -o addr show dev eth0 scope global | awk '{print $4}')" = 10.0.3.50/24
+ test "$(attach ip -4 route show default | wc -l)" -eq 1
+}
+check_network
 # Test a harmless systemd service with the same filesystem sandbox options as Core.
 # No production service has been installed yet.
 attach systemd-run --wait --collect --unit=hrcore-sandbox-preflight -p User=nobody -p NoNewPrivileges=yes -p PrivateTmp=yes -p PrivateDevices=yes -p ProtectSystem=strict -p ProtectHome=yes -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes -p RestrictNamespaces=yes /usr/bin/true
@@ -110,27 +122,46 @@ sudo grep -Eq '^lxc.idmap = u 0 1000000 65536' "/var/lib/lxc/$name/config"
 attach getent ahostsv4 github.com >/dev/null || { echo "LAB_NETWORK_DNS_FAILED" >&2; exit 1; }
 echo LAB_NETWORK_DNS_PASS
 attach bash -c 'command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && apt-get install -y --no-install-recommends curl ca-certificates)'
-attach sh -c 'cat > /root/hrcore-install.sh' < deploy/install.sh
+# Candidate Core and pinned Xray are built/prepared by an earlier CI job.
+# No v1.0.1 release, draft or public download is needed.
 if [[ "$LAB_MODE" = offline ]]; then
- # Offline acceptance uses official release files fetched on the host,
- # with guest dependencies provisioned before invoking the installer.
- bundle=$(mktemp -d)
- release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1
- for f in SHA256SUMS hrapi-linux-amd64 xray-linux-amd64 hydraroute-core.service hydraroute-update.service hydraroute-core.conf; do
-  curl -fsSL --retry 2 "$release/$f" -o "$bundle/$f"
- done
- bash deploy/install.sh --verify-only --bundle "$bundle"
  attach apt-get update
  attach apt-get install -y --no-install-recommends python3 openssl iproute2 util-linux mawk coreutils
  attach mkdir -m 0700 /root/hrcore-bundle
- tar -C "$bundle" -cf - . | attach tar -C /root/hrcore-bundle -xf -
- rm -rf "$bundle"
- python3 tests/installer/interactive-install.py sudo lxc-attach -n "$name" -- bash /root/hrcore-install.sh --bundle /root/hrcore-bundle
+ tar -C "$LAB_BUNDLE" -cf - . | attach tar -C /root/hrcore-bundle -xf -
+ attach sh -c 'cat > /root/hrcore-install.sh' < deploy/install.sh
+ install_args=(--bundle /root/hrcore-bundle)
 else
- python3 tests/installer/interactive-install.py sudo lxc-attach -n "$name" -- bash /root/hrcore-install.sh
+ # Exercise the unchanged download, checksum and dependency code against a
+ # private HTTPS fixture. Replace only the endpoint in a disposable copy.
+ # The release script itself never accepts arbitrary mirrors or insecure TLS.
+ mirror_dir=$(mktemp -d)
+ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=HRCore CI temporary root' -keyout "$mirror_dir/ca.key" -out "$mirror_dir/ca.crt" >/dev/null 2>&1
+ openssl req -new -newkey rsa:2048 -nodes -subj '/CN=10.0.3.1' -keyout "$mirror_dir/server.key" -out "$mirror_dir/server.csr" >/dev/null 2>&1
+ printf 'subjectAltName=IP:10.0.3.1\nextendedKeyUsage=serverAuth\n' > "$mirror_dir/extensions"
+ openssl x509 -req -in "$mirror_dir/server.csr" -CA "$mirror_dir/ca.crt" -CAkey "$mirror_dir/ca.key" -CAcreateserial -days 1 -extfile "$mirror_dir/extensions" -out "$mirror_dir/server.crt" >/dev/null 2>&1
+ attach sh -c 'cat > /usr/local/share/ca-certificates/hrcore-ci-temporary.crt' < "$mirror_dir/ca.crt"
+ attach update-ca-certificates
+ python3 tests/installer/https-bundle.py "$LAB_BUNDLE" "$mirror_dir/server.crt" "$mirror_dir/server.key" >"$mirror_dir/https.log" 2>&1 &
+ mirror_pid=$!
+ for i in $(seq 1 20); do
+  if curl --noproxy '*' --cacert "$mirror_dir/ca.crt" -fsS https://10.0.3.1:18443/SHA256SUMS >/dev/null 2>&1; then break; fi
+  sleep 1
+ done
+ attach curl --noproxy '*' -fsS https://10.0.3.1:18443/SHA256SUMS >/dev/null
+ sed 's@^release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1$@release=https://10.0.3.1:18443@' deploy/install.sh > "$mirror_dir/install.sh"
+ test "$(diff -u deploy/install.sh "$mirror_dir/install.sh" | grep -c '^[+-]release=')" -eq 2
+ attach sh -c 'cat > /root/hrcore-install.sh' < "$mirror_dir/install.sh"
+ install_args=()
 fi
-attach systemctl is-active hydraroute-core hydraroute-update
-attach systemctl is-enabled hydraroute-core hydraroute-update
+run_install() {
+ python3 tests/installer/interactive-install.py sudo lxc-attach -n "$name" -- bash /root/hrcore-install.sh "${install_args[@]}"
+}
+run_install
+attach systemctl is-active hydraroute-core
+attach systemctl is-active hydraroute-update
+attach systemctl is-enabled hydraroute-core
+attach systemctl is-enabled hydraroute-update
 ipaddr=$(attach ip -j -4 addr show scope global | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["addr_info"][0]["local"])')
 attach cat /var/lib/hydraroute/panel-tls/panel.crt > /tmp/hrcore-lab-cert.crt
 check_peer() {
@@ -138,13 +169,48 @@ check_peer() {
  test "$(curl --noproxy '*' --cacert /tmp/hrcore-lab-cert.crt --max-time 5 -sS -o /dev/null -w '%{http_code}' "https://$ipaddr:17890/v1/runtime")" = 401
 }
 check_peer
+echo LXC_INITIAL_INSTALL_PEER_PASS
 sudo lxc-stop -n "$name" -t 60
 sudo lxc-start -n "$name" -d
 sudo lxc-wait -n "$name" -s RUNNING -t 60
-for i in $(seq 1 60); do
- if attach systemctl is-active --quiet hydraroute-core && check_peer 2>/dev/null; then break; fi
+# Debian may take 120 seconds to reach network-online.target. Do not
+# mistake an unfinished boot for a permanent service failure.
+ready=false
+for i in $(seq 1 180); do
+ if check_network 2>/dev/null && attach systemctl is-active --quiet hydraroute-core 2>/dev/null && attach systemctl is-active --quiet hydraroute-update 2>/dev/null && check_peer 2>/dev/null; then ready=true; break; fi
  sleep 1
 done
+"$ready" || { echo LXC_REBOOT_READINESS_FAILED; exit 1; }
+check_network
 check_peer
-attach systemctl is-active hydraroute-core hydraroute-update
+attach systemctl is-active hydraroute-core
+attach systemctl is-active hydraroute-update
 echo "LXC_INSTALL_REBOOT_PEER_PASS mode=$LAB_MODE"
+# Run the actual user-facing uninstaller in the disposable container.
+attach sh -c 'cat > /root/hrcore-uninstall.sh' < deploy/uninstall.sh
+attach bash /root/hrcore-uninstall.sh --check
+check_peer
+attach sh -c 'mkdir -p /opt/hrcore-unrelated-fixture; echo untouched > /opt/hrcore-unrelated-fixture/xray'
+python3 tests/installer/interactive-install.py --uninstall sudo lxc-attach -n "$name" -- bash /root/hrcore-uninstall.sh
+attach bash -c '
+ set -eu
+ for unit in hydraroute-core.service hydraroute-update.service; do
+  test "$(systemctl show "$unit" -p LoadState --value)" = not-found
+ done
+ test ! -e /usr/local/libexec/hydraroute
+ test ! -e /var/lib/hydraroute
+ test "$(cat /opt/hrcore-unrelated-fixture/xray)" = untouched
+ set -- /var/backups/hydraroute/uninstall.*
+ test "$#" -eq 1
+ test -d "$1/var/lib/hydraroute/state"
+ test -f "$1/usr/local/libexec/hydraroute/hrapi"
+ test "$(stat -c %a "$1")" = 700
+'
+echo LXC_UNINSTALL_BACKUP_PASS
+run_install
+attach systemctl is-active hydraroute-core
+attach systemctl is-active hydraroute-update
+attach cat /var/lib/hydraroute/panel-tls/panel.crt > /tmp/hrcore-lab-cert.crt
+check_peer
+attach bash -c 'set -eu; set -- /var/backups/hydraroute/uninstall.*; test "$#" -eq 1; test -f "$1/usr/local/libexec/hydraroute/hrapi"; test "$(cat /opt/hrcore-unrelated-fixture/xray)" = untouched'
+echo "LXC_REINSTALL_PASS mode=$LAB_MODE"

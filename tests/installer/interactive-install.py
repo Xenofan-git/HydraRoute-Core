@@ -5,7 +5,6 @@ import os
 import pty
 import secrets
 import select
-import subprocess
 import sys
 import time
 
@@ -17,9 +16,13 @@ answers = [
     (b"Administrator password", secret + b"\n"),
     (b"Confirm password", secret + b"\n"),
 ]
+args = sys.argv[1:]
+if args[0] == "--uninstall":
+    args = args[1:]
+    answers = [(b"Type yes:", b"yes\n")]
 pid, fd = pty.fork()
 if pid == 0:
-    os.execvp(sys.argv[1], sys.argv[1:])
+    os.execvp(args[0], args)
 buf = b""
 deadline = time.monotonic() + 600
 try:

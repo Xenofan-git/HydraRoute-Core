@@ -43,3 +43,7 @@ journalctl -u hydraroute-core -u hydraroute-update -b --no-pager -n 80
 ## Acceptance checklist (English)
 
 Test clean Debian and Ubuntu hosts and ordinary unprivileged LXC containers, with systemd, on AMD64 and ARM64 where available. Confirm dependency handling, private-IP HTTPS from a separate client, local-only mode, authenticated session, unauthenticated 401, exact listeners, reboot, duplicate-install protection and no host firewall/routing or security changes. Record the actual platform and do not claim Proxmox acceptance from a KVM test.
+
+## CI acceptance of unpublished candidates
+
+The LXC workflow builds the Core from the current commit, downloads the stable release's custom Xray only after checking its pinned digest, and passes the verified bundle as a short-lived GitHub Actions artifact. The withdrawn v1.0.1 release is not required. Online-mode tests use a private TLS-verified mirror in the disposable runner (not a public GitHub release); local-bundle mode copies the same candidate into the guest after dependencies are installed. Both exercise restart, external HTTPS, unauthenticated API rejection, the actual interactive uninstaller, backup preservation and a fresh reinstall. The lab address and default route are owned by LXC, not configured twice by guest networkd. Actual Proxmox and both architecture/platform acceptance remain separate requirements.
