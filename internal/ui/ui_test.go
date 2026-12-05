@@ -355,7 +355,7 @@ func TestCompactProfileMonitorCards(t *testing.T) {
 
 func TestDashboardPreservesConnectionsOnReadFailure(t *testing.T) {
 	script := string(mustReadStatic(t, "app.js"))
-	for _, needle := range []string{"err.status=r.status", "async function dashboardRead(path)", "err.status!==409", "hasLoadedDashboard", "if(!hasLoadedDashboard)", "generation!==loadDataGeneration", "if(busy&&retry<3)", "Показано последнее загруженное состояние", "state.preview=null;render();await loadData()"} {
+	for _, needle := range []string{"err.status=status", "const status=loginRedirect?401:r.status", "async function dashboardRead(path)", "err.status!==409", "hasLoadedDashboard", "if(!hasLoadedDashboard)", "generation!==loadDataGeneration", "if(busy&&retry<3)", "Показано последнее загруженное состояние", "state.preview=null;render();await loadData()"} {
 		if !strings.Contains(script, needle) {
 			t.Errorf("missing %q", needle)
 		}
