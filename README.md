@@ -37,7 +37,7 @@ curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0
 Требуется 64-битная Debian или Ubuntu с systemd, права sudo и доступ к GitHub. ARMv7 и i386 не поддерживаются. Если системные утилиты ещё не установлены, сначала выполните:
 
 ```bash
-sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd
+sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd iproute2 openssl
 ```
 
 Существующая установка и сохранённые настройки не перезаписываются. Для обновления используйте раздел ниже.
@@ -74,7 +74,9 @@ curl -fsS http://127.0.0.1:17890/healthz
 
 Встроенная авторизация: при новой установке задайте логин и пароль администратора. Для существующих установок и прямого HTTPS без Nginx см. [инструкцию по авторизации](docs/PANEL-AUTH.md).
 
-На самом устройстве откройте **http://127.0.0.1:17890/**. Для удалённого доступа с компьютера используйте SSH-туннель:
+При чистой установке установщик предложит частный IPv4-адрес для панели (единственный найденный адрес выбран по умолчанию) и покажет ссылку **https://IP:17890/**. Используется встроенная авторизация и самоподписанный сертификат: проверьте отпечаток SHA256 или импортируйте публичный сертификат перед входом. Сертификат действует 365 дней; закрепите IP в DHCP. Публичные адреса не выбираются, проброс портов не создаётся. Режим только localhost можно выбрать при установке или указать `--local-only`. Если частного IPv4 нет, используется localhost.
+
+На самом устройстве откройте **http://127.0.0.1:17890/**. Для удалённого доступа к локальному режиму используйте SSH-туннель:
 
 ```bash
 ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP
@@ -184,7 +186,7 @@ The installer automatically downloads HydraRoute Core, **our modified Xray 26.11
 Requires 64-bit Debian or Ubuntu with systemd, sudo privileges and GitHub access. ARMv7 and i386 are unsupported. If the required system utilities are missing, run:
 
 ```bash
-sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd
+sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd iproute2 openssl
 ```
 
 Existing installations and saved settings are not overwritten. For updates, see the section below.
@@ -221,7 +223,9 @@ Expected versions: Core `v1.0.0`, Xray `26.11.9`, revision `4e91203`. A healthy 
 
 Native authentication is integrated into Core. Fresh installations prompt for administrator credentials; existing installations and direct HTTPS access without Nginx are covered in [the authentication guide](docs/PANEL-AUTH.md).
 
-On the device itself, open **http://127.0.0.1:17890/**. For remote access, create an SSH tunnel from your computer:
+Fresh installation offers a private IPv4 address for direct browser access (a single discovered address is the default) and prints **https://IP:17890/**. Native authentication and a self-signed certificate are used: verify the SHA256 fingerprint or import the public certificate before signing in. The certificate is valid for 365 days; reserve the IP in DHCP. Public addresses are not selected and no port forwarding is created. Choose localhost during installation or pass `--local-only`; if no private IPv4 exists, localhost is used.
+
+On the device itself, open **http://127.0.0.1:17890/**. For remote access in local-only mode, create an SSH tunnel from your computer:
 
 ```bash
 ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP

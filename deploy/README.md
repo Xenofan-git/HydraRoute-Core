@@ -5,7 +5,7 @@ This directory contains deployment templates only. Nothing here has been install
 - `systemd/hydraroute-core.service`: hardened systemd unit. It runs as an unprivileged `hydraroute` user, binds the API to loopback, validates/restores config at startup, uses explicit autostart, and schedules refresh every six hours with capped retries.
 - `sysusers/hydraroute-core.conf`: system user declaration.
 
-The unit has no host network capabilities and does not modify routes, firewall, DNS or interfaces. It needs ordinary outbound network access for subscription fetch and Xray proxy connections. Use the native login page via a loopback SSH/Tailscale tunnel, or explicitly configure the built-in HTTPS listener. See [panel authentication](../docs/PANEL-AUTH.md).
+The unit has no host network capabilities and does not modify routes, firewall, DNS or interfaces. It needs ordinary outbound network access for subscription fetch and Xray proxy connections. Fresh installations offer a specific private IPv4 address for the built-in authenticated HTTPS listener on port 17890, using a local self-signed certificate. The installer prints its fingerprint and verifies login access and the unauthenticated API rejection. For loopback-only mode select local or pass --local-only; use SSH forwarding. Existing installations are not changed. The certificate is valid for 365 days and the selected IP must remain assigned. See [panel authentication](../docs/PANEL-AUTH.md).
 
 Before installing, review `ExecStart`. It includes `-autostart`: Xray starts after a validated saved config is restored, and after successful scheduled/manual refresh. On a first install with no saved config the service remains up; add one or more profiles and call `POST /v1/profiles/refresh` to prepare the first config. If automatic Xray start is not desired, remove `-autostart`.
 
@@ -61,7 +61,7 @@ curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0
 bash install.sh --verify-only
 sudo bash install.sh
 ```
-The installer selects Linux x86_64 (AMD64) or aarch64 (ARM64), checks release SHA256 and ELF machine type, and verifies the Core version and modified Xray revision 4e91203. 32-bit ARM is not supported. Required tools: bash, curl, coreutils, awk, Python 3, util-linux, systemd/systemd-sysusers. Fresh installs create a private GeoData directory, install both executables and the update agent, and enable the two systemd services. Download the GeoData preset and add profiles in the panel before preparing routes. Existing installations/state are refused rather than overwritten. For offline verification/installation, place the required release assets and SHA256SUMS in a directory and use --bundle DIR.
+The installer selects Linux x86_64 (AMD64) or aarch64 (ARM64), checks release SHA256 and ELF machine type, and verifies the Core version and modified Xray revision 4e91203. 32-bit ARM is not supported. Required tools: bash, curl, coreutils, awk, Python 3, util-linux, systemd/systemd-sysusers; iproute2 and openssl for LAN mode. Fresh installs create a private GeoData directory, install both executables and the update agent, and enable the two systemd services. Download the GeoData preset and add profiles in the panel before preparing routes. Existing installations/state are refused rather than overwritten. For offline verification/installation, place the required release assets and SHA256SUMS in a directory and use --bundle DIR.
 
 For a standard existing installation with Xray running:
 ```sh

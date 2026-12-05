@@ -6,17 +6,20 @@ release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0
 revision=4e91203
 mode=install
 bundle=
+local_only=false
 die() { echo "ERROR: $*" >&2; exit 1; }
-usage() { echo "Usage: $0 [--verify-only | --xray-only] [--bundle DIR]"; }
+usage() { echo "Usage: $0 [--verify-only | --xray-only] [--bundle DIR] [--local-only]"; }
 while (($#)); do
  case "$1" in
  --verify-only) mode=verify; shift;;
  --xray-only) mode=xray; shift;;
+ --local-only) local_only=true; shift;;
  --bundle) (($# >= 2)) || die "Missing bundle directory"; bundle="$2"; shift 2;;
  -h|--help) usage; exit 0;;
  *) usage; die "Unknown argument: $1";;
  esac
 done
+[[ "$local_only" = false || "$mode" = install ]] || die "--local-only applies to fresh installation only"
 [[ $(uname -s) = Linux ]] || die "Linux required"
 case "$(uname -m)" in
  x86_64) arch=amd64; machine=3e00;;
@@ -117,7 +120,7 @@ if [[ "$mode" = xray ]]; then
  exit 0
 fi
 # Fresh installation only: never silently replace an existing installation.
-for path in "$lib" "$state" /etc/systemd/system/hydraroute-core.service /etc/systemd/system/hydraroute-update.service /etc/sysusers.d/hydraroute-core.conf; do
+for path in "$lib" "$state" /etc/systemd/system/hydraroute-core.service /etc/systemd/system/hydraroute-core.service.d /etc/systemd/system/hydraroute-update.service /etc/sysusers.d/hydraroute-core.conf; do
  [[ ! -e "$path" && ! -L "$path" ]] || die "Existing installation or state: $path. Use --xray-only or manual upgrade."
 done
 for u in hydraroute-core.service hydraroute-update.service; do
@@ -126,6 +129,41 @@ done
 command -v systemd-sysusers >/dev/null || die "systemd-sysusers required"
 # Prompt before making any system changes. Password never appears in argv.
 [[ -r /dev/tty && -w /dev/tty ]] || die "Interactive terminal required to initialize panel credentials"
+# Preserve the loopback HTTP listener for internal health/update checks.
+# Direct browser access uses the existing authenticated native HTTPS listener.
+lan_ip=
+if [[ "$local_only" = false ]]; then
+ command -v ip >/dev/null || die "iproute2 required for LAN detection (or use --local-only)"
+ lan_candidates=$(ip -j -4 addr show scope global | python3 -c '
+import ipaddress,json,sys
+networks=[ipaddress.ip_network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")]
+seen=set()
+for interface in json.load(sys.stdin):
+    if "UP" not in interface.get("flags",[]): continue
+    for a in interface.get("addr_info",[]):
+        ip=ipaddress.ip_address(a["local"])
+        if any(ip in n for n in networks) and ip not in seen:
+            print(ip); seen.add(ip)
+') || die "Cannot enumerate LAN addresses"
+ if [[ -n "$lan_candidates" ]]; then
+  echo "Available private IPv4 addresses:"
+  printf '%s\n' "$lan_candidates"
+  default_ip=
+  if [[ "$lan_candidates" != *$'\n'* ]]; then default_ip=$lan_candidates; fi
+  if [[ -n "$default_ip" ]]; then
+   read -r -p "LAN panel IP [$default_ip]; type local for localhost only: " lan_ip </dev/tty
+   lan_ip=${lan_ip:-$default_ip}
+  else
+   read -r -p "Select LAN panel IP from the list (or type local): " lan_ip </dev/tty
+  fi
+  if [[ "$lan_ip" = local ]]; then lan_ip=; else
+   [[ -n "$lan_ip" ]] && grep -Fxq -- "$lan_ip" <<<"$lan_candidates" || die "Select a listed private IPv4 address or local"
+   command -v openssl >/dev/null || die "openssl required for HTTPS LAN access"
+  fi
+ else
+  echo "No private IPv4 address found; panel will remain local. Use SSH forwarding."
+ fi
+fi
 read -r -p "Administrator login [hydraroute]: " auth_user </dev/tty
 auth_user=${auth_user:-hydraroute}
 [[ "$auth_user" =~ ^[a-zA-Z0-9._-]{1,64}$ ]] || die "Invalid administrator login"
@@ -151,10 +189,52 @@ unset auth_password
 
 install -m 0644 "$work/hydraroute-core.service" /etc/systemd/system/hydraroute-core.service
 install -m 0644 "$work/hydraroute-update.service" /etc/systemd/system/hydraroute-update.service
+if [[ -n "$lan_ip" ]]; then
+ tls_dir="$state/panel-tls"
+ install -d -m 0750 -o root -g hydraroute "$tls_dir"
+ # Self-signed IP certificate, private key never leaves the device.
+ openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 365 \
+  -subj "/CN=$lan_ip" -addext "subjectAltName=IP:$lan_ip" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "extendedKeyUsage=serverAuth" \
+  -keyout "$tls_dir/panel.key" -out "$tls_dir/panel.crt"
+ chown root:hydraroute "$tls_dir/panel.key" "$tls_dir/panel.crt"
+ chmod 0640 "$tls_dir/panel.key"
+ chmod 0644 "$tls_dir/panel.crt"
+ install -d -m 0755 "/etc/systemd/system/$unit.d"
+ # Exact selected LAN IP, never wildcard or a public interface.
+ # Preserve all standard systemd hardening options and loopback API.
+ cat > "/etc/systemd/system/$unit.d/80-lan-panel.conf" <<EOF
+[Service]
+ExecStart=
+ExecStart=$lib/hrapi -listen 127.0.0.1:17890 -xray $lib/xray -config $state/config/xray.json -state-dir $state/state -restore-config=true -autostart -refresh-interval=6h -retry-min=30s -retry-max=15m -https-listen $lan_ip:17890 -https-authority $lan_ip:17890 -https-cert $tls_dir/panel.crt -https-key $tls_dir/panel.key
+EOF
+ chmod 0644 "/etc/systemd/system/$unit.d/80-lan-panel.conf"
+fi
 systemctl daemon-reload
 if ! systemctl enable --now "$unit" hydraroute-update.service || ! health false || ! systemctl is-active --quiet hydraroute-update.service; then
  systemctl disable --now "$unit" hydraroute-update.service || true
  die "Startup failed; new files/state retained for diagnosis; no existing installation overwritten"
 fi
-echo "Installed. Local API: http://127.0.0.1:17890/"
+if [[ -n "$lan_ip" ]]; then
+ if ! curl --noproxy '*' --cacert "$tls_dir/panel.crt" -fsS --max-time 5 "https://$lan_ip:17890/login" >/dev/null ||
+    [[ $(curl --noproxy '*' --cacert "$tls_dir/panel.crt" -sS -o /dev/null -w '%{http_code}' --max-time 5 "https://$lan_ip:17890/v1/runtime") != 401 ]]; then
+  # Fail closed: preserve the generated drop-in for diagnosis, but disable
+  # the external listener and retain the local authenticated panel.
+  systemctl stop "$unit"
+  mv "/etc/systemd/system/$unit.d/80-lan-panel.conf" "/etc/systemd/system/$unit.d/80-lan-panel.conf.disabled"
+  systemctl daemon-reload
+  systemctl start "$unit" && health false || die "LAN readiness failed; local recovery failed; inspect journal"
+  die "LAN HTTPS readiness/authentication failed; local panel restored at http://127.0.0.1:17890/"
+ fi
+ echo "Installed. LAN panel: https://$lan_ip:17890/"
+ echo "Self-signed certificate: verify the SHA256 fingerprint or import the public certificate before login."
+ openssl x509 -in "$tls_dir/panel.crt" -noout -fingerprint -sha256
+ echo "Public certificate: $tls_dir/panel.crt (never share panel.key)"
+ echo "Use a fixed IP or DHCP reservation; certificate expires after 365 days. Do not forward this port to the internet."
+else
+ echo "Installed. Local panel: http://127.0.0.1:17890/"
+ echo "From another computer: ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP"
+fi
+echo "Internal health API: http://127.0.0.1:17890/healthz"
 echo "Add GeoData and subscription profiles in the panel before preparing routes."
