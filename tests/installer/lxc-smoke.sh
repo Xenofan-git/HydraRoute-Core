@@ -6,12 +6,21 @@ set -euo pipefail
 : "${LAB_RELEASE:?}"
 name=hrcore-installer-lab
 cleanup() {
+ rc=$?
+ if (( rc != 0 )); then
+  sudo lxc-info -n "$name" || true
+  sudo tail -100 /tmp/hrcore-lxc-start.log 2>/dev/null || true
+  sudo tail -80 /tmp/hrcore-lxc-console.log 2>/dev/null || true
+ fi
  sudo lxc-stop -n "$name" -k 2>/dev/null || true
  sudo lxc-destroy -n "$name" 2>/dev/null || true
+ for log in /tmp/hrcore-lxc-start.log /tmp/hrcore-lxc-console.log; do
+  if sudo test -f "$log"; then sudo chown "$(id -u):$(id -g)" "$log"; chmod 0600 "$log"; fi
+ done
 }
 trap cleanup EXIT
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends lxc lxc-templates uidmap dnsmasq-base
+sudo apt-get install -y --no-install-recommends lxc lxc-templates lxcfs uidmap dnsmasq-base
 # Configure only the disposable runner's standard LXC bridge.
 sudo sed -i '/^USE_LXC_BRIDGE=/d' /etc/default/lxc-net
 echo 'USE_LXC_BRIDGE="true"' | sudo tee -a /etc/default/lxc-net >/dev/null
@@ -27,13 +36,25 @@ lxc.idmap = u 0 1000000 65536
 lxc.idmap = g 0 1000000 65536
 EOF
 sudo lxc-create -n "$name" -f /tmp/hrcore-lxc.conf -t download -- -d "$LAB_DIST" -r "$LAB_RELEASE" -a amd64
-sudo lxc-start -n "$name" -d -l DEBUG -o /tmp/hrcore-lxc-start.log
+sudo lxc-start -n "$name" -d -l DEBUG -o /tmp/hrcore-lxc-start.log -L /tmp/hrcore-lxc-console.log
 sudo lxc-wait -n "$name" -s RUNNING -t 60
 attach() { sudo lxc-attach -n "$name" -- "$@"; }
+ready=false
 for i in $(seq 1 60); do
- if attach systemctl show -p Version --value >/dev/null 2>&1 && attach ip -4 addr show scope global | grep -q 'inet '; then break; fi
+ if attach systemctl show -p Version --value >/dev/null 2>&1 && attach ip -4 addr show scope global | grep -q 'inet '; then ready=true; break; fi
  sleep 1
 done
+"$ready" || { echo "LXC systemd or DHCP did not become ready" >&2; exit 1; }
+attach ip -4 addr show
+attach ip -4 route show
+# The disposable runner's DHCP bridge DNS may not forward correctly.
+# Use the runner's actual non-loopback upstream resolver only in the lab guest.
+resolver=$(awk '$1=="nameserver" && $2 !~ /^127\./ && $2 ~ /^[0-9.]+$/ {print $2; exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null || true)
+if ! attach getent ahostsv4 github.com >/dev/null; then
+ [[ -n "$resolver" ]] || { echo "No usable runner upstream DNS resolver" >&2; exit 1; }
+ attach sh -c 'rm -f /etc/resolv.conf; printf "nameserver %s\n" "$1" > /etc/resolv.conf' sh "$resolver"
+fi
+attach getent ahostsv4 github.com >/dev/null || { echo "Lab guest cannot resolve GitHub" >&2; exit 1; }
 test "$(attach systemd-detect-virt)" = lxc
 sudo grep -Eq '^lxc.idmap = u 0 1000000 65536' "/var/lib/lxc/$name/config"
 # Minimal bootstrap: everything else is the candidate installer's responsibility.

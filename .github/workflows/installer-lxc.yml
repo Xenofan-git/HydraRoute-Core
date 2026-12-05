@@ -33,5 +33,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lxc-start-${{ matrix.dist }}-${{ matrix.release }}
-          path: /tmp/hrcore-lxc-start.log
+          path: |
+            /tmp/hrcore-lxc-start.log
+            /tmp/hrcore-lxc-console.log
           if-no-files-found: ignore
