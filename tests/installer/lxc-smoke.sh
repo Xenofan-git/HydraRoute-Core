@@ -9,6 +9,9 @@ cleanup() {
  rc=$?
  if (( rc != 0 )); then
   sudo lxc-info -n "$name" || true
+  sudo journalctl -k -b --no-pager -n 250 | grep -Ei 'apparmor|denied|audit' | tail -60 || true
+  sudo lxc-attach -n "$name" -- systemctl --failed --no-pager || true
+  sudo lxc-attach -n "$name" -- journalctl -b -u systemd-networkd -u systemd-resolved --no-pager -n 80 || true
   sudo tail -100 /tmp/hrcore-lxc-start.log 2>/dev/null || true
   sudo tail -80 /tmp/hrcore-lxc-console.log 2>/dev/null || true
  fi
@@ -32,21 +35,36 @@ cat > /tmp/hrcore-lxc.conf <<'EOF'
 lxc.net.0.type = veth
 lxc.net.0.link = lxcbr0
 lxc.net.0.flags = up
+lxc.net.0.ipv4.address = 10.0.3.50/24
+lxc.net.0.ipv4.gateway = 10.0.3.1
 lxc.idmap = u 0 1000000 65536
 lxc.idmap = g 0 1000000 65536
 EOF
 sudo lxc-create -n "$name" -f /tmp/hrcore-lxc.conf -t download -- -d "$LAB_DIST" -r "$LAB_RELEASE" -a amd64
+# Use LXC's standard generated AppArmor profile for systemd system containers.
+# Nesting is a documented platform option, not an installer-side modification.
+# This is a disposable lab, with an unprivileged user mapping and AppArmor retained.
+printf '%s\n' 'lxc.apparmor.profile = generated' 'lxc.apparmor.allow_nesting = 1' | sudo tee -a "/var/lib/lxc/$name/config" >/dev/null
+sudo grep -E '^lxc\.(idmap|apparmor|net\.0\.ipv4)' "/var/lib/lxc/$name/config"
+sudo aa-status --enabled
 sudo lxc-start -n "$name" -d -l DEBUG -o /tmp/hrcore-lxc-start.log -L /tmp/hrcore-lxc-console.log
 sudo lxc-wait -n "$name" -s RUNNING -t 60
 attach() { sudo lxc-attach -n "$name" -- "$@"; }
 ready=false
 for i in $(seq 1 60); do
+ if [[ $(sudo lxc-info -n "$name" -sH) = STOPPED ]]; then echo "Container PID 1 exited before installation" >&2; exit 1; fi
  if attach systemctl show -p Version --value >/dev/null 2>&1 && attach ip -4 addr show scope global | grep -q 'inet '; then ready=true; break; fi
  sleep 1
 done
-"$ready" || { echo "LXC systemd or DHCP did not become ready" >&2; exit 1; }
+"$ready" || { echo "LXC systemd or static IPv4 did not become ready" >&2; exit 1; }
 attach ip -4 addr show
 attach ip -4 route show
+attach cat /proc/1/attr/current
+attach cat /proc/1/uid_map
+# Test a harmless systemd service with the same filesystem sandbox options as Core.
+# No production service has been installed yet.
+attach systemd-run --wait --collect --unit=hrcore-sandbox-preflight -p User=nobody -p NoNewPrivileges=yes -p PrivateTmp=yes -p PrivateDevices=yes -p ProtectSystem=strict -p ProtectHome=yes -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes -p RestrictNamespaces=yes /usr/bin/true
+echo LXC_SYSTEMD_SANDBOX_PREFLIGHT_PASS
 # The disposable runner's DHCP bridge DNS may not forward correctly.
 # Use the runner's actual non-loopback upstream resolver only in the lab guest.
 resolver=$(awk '$1=="nameserver" && $2 !~ /^127\./ && $2 ~ /^[0-9.]+$/ {print $2; exit}' /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null || true)
