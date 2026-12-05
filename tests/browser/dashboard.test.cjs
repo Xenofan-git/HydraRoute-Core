@@ -1949,6 +1949,20 @@ test('panel updater resumes verified result after required reauthentication',asy
  }finally{await page.close();}
 });
 
+test('new dashboard reports a completed legacy update once after login',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
+ try{
+  await page.route('**/v1/panel/update',r=>r.fulfill({json:{installed:'v1.0.1',available:'v1.0.1',architecture:'arm64',phase:'done',ready:false}}));
+  await page.goto(baseURL);
+  const modal=page.locator('#panelUpdateOverlay');
+  await modal.getByText('Обновление успешно завершено',{exact:true}).waitFor();
+  await modal.getByText('v1.0.1',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('hrcore-last-notified-update')),'v1.0.1');
+  await page.reload();await page.waitForTimeout(2000);
+  assert.equal(await modal.count(),0);
+ }finally{await page.close();}
+});
+
 test('panel updater refuses a mismatched completion result',async()=>{
  const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
  try{

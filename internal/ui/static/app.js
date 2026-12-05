@@ -1394,6 +1394,22 @@ function rememberPanelInstall(tag){
  try{sessionStorage.setItem(panelInstallKey,JSON.stringify(panelInstallMemory));}catch(_){}
 }
 function clearPanelInstall(){panelInstallMemory=null;try{sessionStorage.removeItem(panelInstallKey);}catch(_){}}
+// This marker only deduplicates notifications; the agent is always the authority.
+let lastNotifiedUpdate='';
+function notifiedUpdate(tag){try{return localStorage.getItem('hrcore-last-notified-update')===tag||lastNotifiedUpdate===tag;}catch(_){return lastNotifiedUpdate===tag;}}
+function notifyUpdate(tag){
+ lastNotifiedUpdate=tag;try{localStorage.setItem('hrcore-last-notified-update',tag);}catch(_){}
+ toast('Обновление успешно завершено');
+}
+async function resumePanelUpdate(){
+ if(pendingPanelInstall()){openPanelUpdate();return;}
+ try{
+  const d=await api('/v1/panel/update');
+  if(!$('panelUpdateOverlay')&&d.phase==='done'&&d.installed===d.available&&/^v[0-9]+[.][0-9]+[.][0-9]+$/.test(d.installed)&&!notifiedUpdate(d.installed)){
+   panelUpdateData=d;openPanelUpdate();acceptPanelUpdateStatus(d);
+  }
+ }catch(_){}
+}
 function panelUpdateNeedsLogin(){
  panelUpdateData={...panelUpdateData,phase:'reauth',ready:false,message:'Для проверки результата обновления необходимо снова войти. Результат будет показан после авторизации.'};
  drawPanelUpdate();
@@ -1402,7 +1418,7 @@ function acceptPanelUpdateStatus(d){
  const pending=pendingPanelInstall();
  panelUpdateData=pending&&d.phase==='unavailable'?{...d,ready:false,phase:'restarting',message:'Ожидаем восстановления агента обновлений…'}:d;
  if(d.phase==='done'&&(!pending||d.installed===pending.tag)&&!panelUpdateUnconfirmed){
-  clearPanelInstall();panelUpdateData={...d,ready:false,message:'Обновление успешно завершено'};if(pending)toast('Обновление успешно завершено');
+  clearPanelInstall();panelUpdateData={...d,ready:false,message:'Обновление успешно завершено'};if(pending||!notifiedUpdate(d.installed))notifyUpdate(d.installed);
  }else if(pending&&['error','recovery_required','current','no_release','idle','available','done'].includes(d.phase)){
   clearPanelInstall();
   if(d.phase!=='error'&&d.phase!=='recovery_required')panelUpdateUnconfirmed=true;
@@ -1460,5 +1476,5 @@ function openPanelUpdate(){
  const el=document.createElement('div');el.id='panelUpdateOverlay';el.className='dns-modal-overlay';el.innerHTML='<section class="dns-add-modal panel-update-modal" role="dialog" aria-modal="true" aria-labelledby="panelUpdateTitle"><div class="section-title"><h2 id="panelUpdateTitle">Обновление HydraRoute Core</h2><button type="button" class="copy-btn" id="panelUpdateClose" aria-label="Закрыть">×</button></div><div id="panelUpdateContent"></div></section>';
  document.body.append(el);$('panelUpdateClose').onclick=closePanelUpdate;el.onclick=e=>{if(e.target===el)closePanelUpdate();};drawPanelUpdate();pollPanelUpdate();panelUpdateTimer=setInterval(pollPanelUpdate,1500);
 }
-document.addEventListener("DOMContentLoaded",()=>{observeNumberFields();$("panelUpdateButton").onclick=openPanelUpdate;document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("panelUpdateOverlay"))closePanelUpdate();});bindRuleEditorClose();bindSmartHelp();bindDiagnosticOutside();theme();$("themeToggle").onclick=()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";localStorage.setItem("hr-theme",t);theme();};$("menuToggle").onclick=()=>$("sidebar").classList.toggle("open");$("refreshButton").onclick=loadData;const exitButton=$("logoutButton");if(exitButton)exitButton.onclick=logout;document.querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>setPage(b.dataset.page));loadData();if(pendingPanelInstall())openPanelUpdate();pollSystemMetrics();setInterval(pollSystemMetrics,3000);setInterval(pollConnectionSelections,5000);setInterval(pollSmartHealth,5000);setInterval(pollNetworkMonitor,5000);});
+document.addEventListener("DOMContentLoaded",()=>{observeNumberFields();$("panelUpdateButton").onclick=openPanelUpdate;document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("panelUpdateOverlay"))closePanelUpdate();});bindRuleEditorClose();bindSmartHelp();bindDiagnosticOutside();theme();$("themeToggle").onclick=()=>{const t=document.documentElement.dataset.theme==="light"?"dark":"light";localStorage.setItem("hr-theme",t);theme();};$("menuToggle").onclick=()=>$("sidebar").classList.toggle("open");$("refreshButton").onclick=loadData;const exitButton=$("logoutButton");if(exitButton)exitButton.onclick=logout;document.querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>setPage(b.dataset.page));loadData();resumePanelUpdate();pollSystemMetrics();setInterval(pollSystemMetrics,3000);setInterval(pollConnectionSelections,5000);setInterval(pollSmartHealth,5000);setInterval(pollNetworkMonitor,5000);});
 })();
