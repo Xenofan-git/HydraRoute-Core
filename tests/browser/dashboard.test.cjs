@@ -138,8 +138,8 @@ before(async () => {
         return json(res, 200, { status: 'saved' });
       }
       if (req.method !== 'GET') return json(res, 405, { error: 'method not allowed' });
-      const asset = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-      if (!['index.html', 'app.js', 'app.css', 'rule-diagnostics.js', 'rule-diagnostics.css'].includes(asset)) return json(res, 404, { error: 'not found' });
+      const asset = url.pathname === '/' ? 'index.html' : url.pathname === '/login' ? 'login.html' : url.pathname.slice(1);
+      if (!['index.html', 'app.js', 'app.css', 'rule-diagnostics.js', 'rule-diagnostics.css', 'login.html', 'login.js', 'login.css'].includes(asset)) return json(res, 404, { error: 'not found' });
       const body = fs.readFileSync(path.join(staticDir, asset));
       const type = asset.endsWith('.js') ? 'text/javascript; charset=utf-8'
         : asset.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/html; charset=utf-8';
@@ -1899,11 +1899,65 @@ test('panel updater checks first, installs only available version and resumes po
   assert.match(await modal.innerText(),/Test release notes/);
   await action.click();
   await modal.getByRole('progressbar').waitFor();
-  await modal.getByText('Обновление установлено',{exact:true}).waitFor();
+  await modal.getByText('Обновление успешно завершено',{exact:true}).waitFor();
   assert.equal(await action.innerText(),'Проверить обновления');
   assert.deepEqual(calls[1],{action:'install',tag:'v0.2.0'});
   await modal.getByText('v0.2.0',{exact:true}).waitFor();
   await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
+ }finally{await page.close();}
+});
+
+test('panel updater resumes verified result after required reauthentication',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(10000);
+ let stage='available',loggedIn=true,installs=0;
+ try{
+  await page.route('**/v1/panel/update',async r=>{
+   if(!loggedIn)return r.fulfill({status:401,json:{error:'Войдите в панель'}});
+   if(r.request().method()==='POST'){
+    assert.deepEqual(r.request().postDataJSON(),{action:'install',tag:'v1.0.1'});
+    installs++;stage='restarting';
+    await r.fulfill({json:{installed:'v1.0.0',architecture:'arm64',phase:stage,available:'v1.0.1',ready:false}});
+    loggedIn=false;return;
+   }
+   return r.fulfill({json:{installed:stage==='done'?'v1.0.1':'v1.0.0',architecture:'arm64',phase:stage,available:'v1.0.1',ready:stage==='available',notes:'Test changes'}});
+  });
+  await page.route('**/v1/system/metrics',r=>loggedIn?r.continue():r.fulfill({status:401,json:{error:'Войдите в панель'}}));
+  await page.route('**/auth/login',async r=>{assert.equal(r.request().method(),'POST');loggedIn=true;stage='done';await r.fulfill({json:{ok:true}});});
+  await page.goto(baseURL);await page.locator('#panelUpdateButton').click();
+  const modal=page.locator('#panelUpdateOverlay');
+  await modal.getByRole('button',{name:'Обновить HydraRoute Core',exact:true}).click();
+  const reauth=modal.getByRole('button',{name:'Войти и проверить результат'});
+  await reauth.waitFor();
+  await page.waitForTimeout(3300);
+  assert.equal(new URL(page.url()).pathname,'/');
+  assert.equal(await modal.getByText('Обновление успешно завершено',{exact:true}).count(),0);
+  assert.equal(installs,1);
+  await reauth.click();
+  await page.waitForURL('**/login');
+  await page.getByText('Войдите снова, чтобы проверить результат обновления HydraRoute Core.',{exact:true}).waitFor();
+  await page.locator('#username').fill('test-admin');await page.locator('#password').fill('test-password-only');
+  await page.locator('#submit').click();
+  await modal.getByText('Обновление успешно завершено',{exact:true}).waitFor();
+  await modal.getByText('v1.0.1',{exact:true}).waitFor();
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('hrcore-pending-panel-install')),null);
+  assert.equal(installs,1);
+  await page.waitForTimeout(1700);
+  assert.equal(await modal.getByText('Обновление успешно завершено',{exact:true}).count(),1);
+  await page.keyboard.press('Escape');await modal.waitFor({state:'detached'});
+  loggedIn=false;
+  await page.waitForURL('**/login');
+ }finally{await page.close();}
+});
+
+test('panel updater refuses a mismatched completion result',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
+ try{
+  await page.addInitScript(()=>sessionStorage.setItem('hrcore-pending-panel-install',JSON.stringify({tag:'v1.0.1',until:Date.now()+60000})));
+  await page.route('**/v1/panel/update',r=>r.fulfill({json:{installed:'v1.0.0',architecture:'arm64',phase:'done',ready:false}}));
+  await page.goto(baseURL);const modal=page.locator('#panelUpdateOverlay');
+  await modal.getByText('Результат установки не подтверждён агентом. Проверьте установленную версию.',{exact:true}).waitFor();
+  await page.waitForTimeout(1700);
+  assert.equal(await modal.getByText('Обновление успешно завершено',{exact:true}).count(),0);
  }finally{await page.close();}
 });
 
