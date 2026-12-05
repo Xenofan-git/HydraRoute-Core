@@ -20,6 +20,8 @@ cleanup() {
   sudo lxc-attach -n "$name" -- ip -4 addr show || true
   sudo lxc-attach -n "$name" -- systemctl status hydraroute-core hydraroute-update systemd-networkd-wait-online --no-pager || true
   sudo lxc-attach -n "$name" -- systemctl list-jobs --no-pager || true
+  sudo lxc-attach -n "$name" -- systemd-analyze critical-chain network-online.target hydraroute-core.service || true
+  sudo lxc-attach -n "$name" -- journalctl -b -u systemd-networkd-wait-online --no-pager -n 80 || true
   sudo lxc-attach -n "$name" -- ss -lntp || true
   sudo lxc-attach -n "$name" -- journalctl -b -u hydraroute-core -u hydraroute-update --no-pager -n 100 || true
   sudo journalctl -k -b --no-pager -n 250 | grep -Ei 'apparmor|denied|audit' | tail -60 || true
@@ -60,8 +62,6 @@ cat > /tmp/hrcore-lxc.conf <<'EOF'
 lxc.net.0.type = veth
 lxc.net.0.link = lxcbr0
 lxc.net.0.flags = up
-lxc.net.0.ipv4.address = 10.0.3.50/24
-lxc.net.0.ipv4.gateway = 10.0.3.1
 lxc.idmap = u 0 1000000 65536
 lxc.idmap = g 0 1000000 65536
 EOF
@@ -72,17 +72,25 @@ sudo lxc-create -n "$name" -f /tmp/hrcore-lxc.conf -t download -- -d "$LAB_DIST"
 printf '%s\n' 'lxc.apparmor.profile = generated' 'lxc.apparmor.allow_nesting = 1' | sudo tee -a "/var/lib/lxc/$name/config" >/dev/null
 sudo grep -E '^lxc\.(idmap|apparmor|net\.0\.ipv4)' "/var/lib/lxc/$name/config"
 sudo aa-status --enabled
-# LXC alone owns the static address and default route. Prevent the guest
-# networkd from configuring the same interface a second time.
+# LXC creates only the veth. Guest networkd is the sole IPv4/route owner,
+# so its wait-online service can actually observe a configured interface.
 rootfs="/var/lib/lxc/$name/rootfs"
 sudo install -d -o 1000000 -g 1000000 "$rootfs/etc/systemd/network"
 cat <<'EOF' | sudo tee "$rootfs/etc/systemd/network/00-hrcore-lab.network" >/dev/null
 [Match]
 Name=eth0
 [Link]
-Unmanaged=yes
+RequiredForOnline=routable
+RequiredFamilyForOnline=ipv4
+[Network]
+DHCP=no
+Address=10.0.3.50/24
+Gateway=10.0.3.1
+LinkLocalAddressing=no
+IPv6AcceptRA=no
 EOF
 sudo chown 1000000:1000000 "$rootfs/etc/systemd/network/00-hrcore-lab.network"
+boot_started=$SECONDS
 sudo lxc-start -n "$name" -d -l DEBUG -o /tmp/hrcore-lxc-start.log -L /tmp/hrcore-lxc-console.log
 sudo lxc-wait -n "$name" -s RUNNING -t 60
 attach() { sudo lxc-attach -n "$name" -- "$@"; }
@@ -108,6 +116,14 @@ check_network() {
  test "$(attach ip -4 route show default | wc -l)" -eq 1
 }
 check_network
+# Exercise the exact same network-online dependency as the shipped services.
+# Do not mask wait-online, weaken service dependencies or hide its timeout.
+timeout 35s sudo lxc-attach -n "$name" -- systemctl start network-online.target
+attach systemctl is-active --quiet network-online.target
+attach systemctl show systemd-networkd-wait-online.service -p ActiveState -p Result -p ExecMainStatus
+attach systemd-analyze critical-chain network-online.target || true
+attach journalctl -b -u systemd-networkd-wait-online --no-pager -n 20 || true
+echo "LXC_NETWORK_ONLINE_PASS elapsed=$((SECONDS-boot_started))s"
 # Test a harmless systemd service with the same filesystem sandbox options as Core.
 # No production service has been installed yet.
 attach systemd-run --wait --collect --unit=hrcore-sandbox-preflight -p User=nobody -p NoNewPrivileges=yes -p PrivateTmp=yes -p PrivateDevices=yes -p ProtectSystem=strict -p ProtectHome=yes -p ProtectKernelTunables=yes -p ProtectKernelModules=yes -p ProtectControlGroups=yes -p RestrictNamespaces=yes /usr/bin/true
@@ -157,7 +173,9 @@ fi
 run_install() {
  python3 tests/installer/interactive-install.py sudo lxc-attach -n "$name" -- bash /root/hrcore-install.sh "${install_args[@]}"
 }
+install_started=$SECONDS
 run_install
+echo "LXC_INITIAL_INSTALL_DURATION=$((SECONDS-install_started))s"
 attach systemctl is-active hydraroute-core
 attach systemctl is-active hydraroute-update
 attach systemctl is-enabled hydraroute-core
@@ -171,12 +189,13 @@ check_peer() {
 check_peer
 echo LXC_INITIAL_INSTALL_PEER_PASS
 sudo lxc-stop -n "$name" -t 60
+boot_started=$SECONDS
 sudo lxc-start -n "$name" -d
 sudo lxc-wait -n "$name" -s RUNNING -t 60
-# Debian may take 120 seconds to reach network-online.target. Do not
-# mistake an unfinished boot for a permanent service failure.
+# A two-minute wait-online timeout is now a regression, not acceptable.
+# Require the full panel to recover in under 45 seconds.
 ready=false
-for i in $(seq 1 180); do
+while (( SECONDS - boot_started < 45 )); do
  if check_network 2>/dev/null && attach systemctl is-active --quiet hydraroute-core 2>/dev/null && attach systemctl is-active --quiet hydraroute-update 2>/dev/null && check_peer 2>/dev/null; then ready=true; break; fi
  sleep 1
 done
@@ -185,7 +204,10 @@ check_network
 check_peer
 attach systemctl is-active hydraroute-core
 attach systemctl is-active hydraroute-update
-echo "LXC_INSTALL_REBOOT_PEER_PASS mode=$LAB_MODE"
+attach systemctl is-active --quiet network-online.target
+attach systemd-analyze critical-chain network-online.target hydraroute-core.service || true
+attach journalctl -b -u systemd-networkd-wait-online --no-pager -n 20 || true
+echo "LXC_INSTALL_REBOOT_PEER_PASS mode=$LAB_MODE elapsed=$((SECONDS-boot_started))s"
 # Run the actual user-facing uninstaller in the disposable container.
 attach sh -c 'cat > /root/hrcore-uninstall.sh' < deploy/uninstall.sh
 attach bash /root/hrcore-uninstall.sh --check
