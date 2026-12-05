@@ -56,9 +56,11 @@ curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1
 bash install.sh --verify-only
 sudo bash install.sh
 ```
-For installation without preinstalled curl, use the self-contained command in the bilingual root README. Run as root inside LXC or via sudo on ordinary Linux; no Tailscale is required. The installer selects Linux x86_64 (AMD64) or aarch64 (ARM64), checks release SHA256 and ELF machine type, and verifies the Core version and modified Xray revision 4e91203. 32-bit ARM is not supported. Required tools: bash, curl, coreutils, awk, Python 3, util-linux, systemd/systemd-sysusers; iproute2 and openssl for LAN mode. Fresh installs create a private GeoData directory, install both executables and the update agent, and enable the two systemd services. Download the GeoData preset and add profiles in the panel before preparing routes. Existing installations/state are refused rather than overwritten. For offline verification/installation, place the required release assets and SHA256SUMS in a directory and use --bundle DIR.
+For installation without preinstalled curl, use the self-contained command in the bilingual root README. Run as root inside LXC or via sudo on ordinary Linux; no Tailscale is required. The installer selects Linux x86_64 (AMD64) or aarch64 (ARM64), checks release SHA256 and ELF machine type, and verifies the Core version and modified Xray revision 4e91203. 32-bit ARM is not supported. Required tools: bash, curl, coreutils, awk, Python 3, util-linux, systemd/systemd-sysusers; iproute2 and openssl for LAN mode. Fresh installs create a private GeoData directory, install both executables and the update agent, and enable the two systemd services. Download the GeoData preset and add profiles in the panel before preparing routes. Existing installations offer a Core-only update, confirmed clean reinstall with a private backup, or cancellation. For offline verification/installation, place the required release assets and SHA256SUMS in a directory and use --bundle DIR.
 
-For a standard existing installation with Xray running:
+### Developer-only Xray replacement in an isolated test system
+
+This legacy diagnostic option is retained for development and compatibility testing only; it is not the recommended end-user update workflow. Never substitute stock upstream Xray for the modified release build. For an isolated standard test installation with Xray running:
 ```sh
 sudo bash install.sh --xray-only
 ```

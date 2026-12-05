@@ -1,6 +1,6 @@
 # HydraRoute Core
 
-**Debian / Ubuntu · Linux ARM64 & AMD64 · Xray 26.11.9**
+**Debian / Ubuntu · Linux ARM64 & AMD64 · Modified Xray 26.11.9**
 
 [Русский](#русский) · [English](#english) · [Releases](https://github.com/Xenofan-git/HydraRoute-Core/releases) · [Issues](https://github.com/Xenofan-git/HydraRoute-Core/issues)
 
@@ -21,6 +21,8 @@
 - Smart Health Monitor, Watchdog, журнал событий и расширенная диагностика на 24 часа.
 - Управление GeoIP/GeoSite, диагностика пересечения правил, DNS Do53/DoT/DoH, статистика и блокировка рекламы.
 - Автозапуск через systemd, отдельный агент обновления панели и зашифрованное хранение подписок.
+
+**Важно: Xray модифицирован специально для HydraRoute Core.** В комплекте используется собственная сборка Xray 26.11.9, ревизия `4e91203`, с адаптивным Observatory, ускоренным восстановлением после обрыва WAN и дополнительными механизмами мониторинга. Не заменяйте её стандартным Xray-core и не обновляйте через сторонние установщики: совместимость не гарантируется. Используйте только сборки из официальных релизов этого проекта. Исходный код модифицированного ядра, лицензия MPL-2.0 и манифест сборки включены в релиз.
 
 Core не меняет системные маршруты, сетевые интерфейсы, firewall или системный DNS. Подключение роутера или приложений к его SOCKS5 настраивается отдельно. Опциональный SmartDNS — отдельная зависимость, не входит в базовый установщик.
 
@@ -188,13 +190,7 @@ sudo systemctl restart hydraroute-core
 
 Кнопка обновления в панели проверяет новые стабильные версии **Core**, проверяет хеш и архитектуру, сохраняет прежний бинарник и выполняет проверку работоспособности с откатом при неудаче. Установленная версия не обновляется повторно только из-за замены файлов в релизе с тем же номером. Обновление Core с v1.0.0 не меняет существующие реквизиты администратора и не включает LAN HTTPS автоматически.
 
-Для уже работающей стандартной установки, где запущен Xray, доступно отдельное обновление **только Xray**:
-
-```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh && { if [ "$(id -u)" -eq 0 ]; then bash install.sh --xray-only; else sudo bash install.sh --xray-only; fi; }
-```
-
-Скрипт проверяет сохранённую конфигурацию новым Xray, сохраняет старый бинарник, заменяет его и проверяет запуск Core. При неудачной проверке запуска восстанавливается предыдущий бинарник. Профили, правила, DNS, GeoData и службы не перезаписываются. Не выполняйте во время других административных операций. При аварийном отключении питания в момент ручной замены автоматический откат не гарантирован; резервная копия остаётся. Нестандартные установки обновляйте вручную.
+**Важно:** в v1.0.1 штатное обновление через панель и пункт 1 установщика меняет только Core, а модифицированный Xray сохраняется. В этой версии штатное обновление обоих компонентов как единого комплекта ещё не реализовано. Для пользователей отдельное обновление Xray не рекомендуется. Чистая установка или переустановка устанавливает совместимые Core и модифицированный Xray из одного релиза; при переустановке прежние настройки остаются в приватной резервной копии и автоматически не восстанавливаются.
 
 | Назначение | Путь |
 |---|---|
@@ -215,8 +211,6 @@ curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/downlo
 bash install.sh --verify-only --bundle .
 sudo bash install.sh --bundle .
 ```
-
-Для обновления только Xray: `sudo bash install.sh --xray-only --bundle .`
 
 ### 8. Удаление HydraRoute Core — пошаговая инструкция
 
@@ -295,6 +289,8 @@ The project builds on the ideas of **[HydraRoute Neo for Keenetic / Entware](htt
 - Smart Health Monitor, watchdog, event history and 24-hour extended diagnostics.
 - GeoIP/GeoSite management, rule overlap diagnostics, Do53/DoT/DoH DNS, statistics and ad blocking.
 - systemd autostart, separate panel update agent and encrypted subscription storage.
+
+**Important: Xray is modified specifically for HydraRoute Core.** The package includes a custom Xray 26.11.9 build, revision `4e91203`, with adaptive Observatory, faster WAN recovery and additional monitoring mechanisms. Do not replace it with stock Xray-core or update it through third-party installers: compatibility is not guaranteed. Use only builds distributed in this project's official releases. The corresponding modified source, MPL-2.0 license and build manifest are included.
 
 Core does not change host routes, interfaces, firewall or system DNS. Router/application integration with its SOCKS5 endpoints is configured separately. Optional SmartDNS is a separate dependency, not included in the base installer.
 
@@ -462,13 +458,7 @@ This can briefly interrupt traffic. Core restores Xray from a saved, valid confi
 
 The panel update button checks newer stable **Core** releases, verifies checksum and architecture, backs up the previous executable and performs readiness checks with rollback on failure. Replacing assets under the same release version does not automatically trigger a reinstall. Updating Core from v1.0.0 preserves existing administrator credentials and does not automatically enable LAN HTTPS.
 
-For an existing standard installation with Xray running, use the separate **Xray-only** update:
-
-```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o install.sh && { if [ "$(id -u)" -eq 0 ]; then bash install.sh --xray-only; else sudo bash install.sh --xray-only; fi; }
-```
-
-The script validates the saved configuration using the candidate Xray, backs up the old executable, replaces it and checks Core readiness. Failed readiness restores the old binary. Profiles, routing, DNS, GeoData and installed service files are not overwritten. Avoid concurrent administrative changes. Automatic rollback is not guaranteed if power is lost during the manual swap; the backup remains. Nonstandard deployments require manual updates.
+**Important:** in v1.0.1, the standard panel update and installer option 1 update Core only, retaining the modified Xray. Joint in-place updates of both components are not yet implemented. Separate Xray updates are not recommended for users. Fresh installation or clean reinstall installs a compatible Core and modified Xray from the same release; during a clean reinstall, old settings remain in a private backup and are not restored automatically.
 
 | Purpose | Path |
 |---|---|
@@ -489,8 +479,6 @@ If the target cannot reach GitHub, download `install.sh`, `SHA256SUMS`, `hrapi-l
 bash install.sh --verify-only --bundle .
 sudo bash install.sh --bundle .
 ```
-
-For Xray-only updates: `sudo bash install.sh --xray-only --bundle .`
 
 ### 8. Uninstall HydraRoute Core — step by step
 
