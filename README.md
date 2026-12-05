@@ -145,6 +145,14 @@ sudo bash install.sh --bundle .
 
 Для обновления только Xray: `sudo bash install.sh --xray-only --bundle .`
 
+### 8. Удаление HydraRoute Core
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Xenofan-git/HydraRoute-Core/main/deploy/uninstall.sh -o uninstall.sh && { if [ "$(id -u)" -eq 0 ]; then bash uninstall.sh; else sudo bash uninstall.sh; fi; }
+```
+
+Команда запрашивает подтверждение, останавливает и отключает штатные службы Core и агента обновлений, переносит файлы программы, настройки и базы данных в закрытую резервную копию `/var/backups/hydraroute/uninstall.*`. Другие приложения, Xray вне каталога Core, сетевые настройки и системная учётная запись не удаляются. Для предварительного просмотра используйте `sudo bash uninstall.sh --check` (или `bash uninstall.sh --check` от root). Нестандартные установки требуют ручной проверки. Скрипт проверен на имитации systemd; проверка полного удаления в реальном LXC ещё не завершена.
+
 ### Статус и исходники
 
 В релизе v1.0.0 опубликованы обе архитектуры Core и модифицированного Xray, соответствующие исходники Xray и лицензия MPL-2.0. Core и Xray совместно проверены на ARM64-устройстве T6; AMD64 и ARM64 Xray прошли интеграционные проверки (ARM64 также через QEMU). Проверки установочного комплекта и изолированный запуск службы прошли; полная приёмка установщика на чистых Debian/Ubuntu обеих архитектур и физические испытания отказов ещё продолжаются. Тег v1.0.0 исторический; фактические ревизии сборок указаны в описании релиза.
@@ -291,6 +299,14 @@ sudo bash install.sh --bundle .
 ```
 
 For Xray-only updates: `sudo bash install.sh --xray-only --bundle .`
+
+### 8. Uninstall HydraRoute Core
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Xenofan-git/HydraRoute-Core/main/deploy/uninstall.sh -o uninstall.sh && { if [ "$(id -u)" -eq 0 ]; then bash uninstall.sh; else sudo bash uninstall.sh; fi; }
+```
+
+The command asks for confirmation, stops and disables the standard Core and update-agent services, and moves application files, configuration and databases to a private backup under `/var/backups/hydraroute/uninstall.*`. Other applications, Xray outside the Core directory, network settings and the system account are retained. For a read-only preview, run `sudo bash uninstall.sh --check` (or `bash uninstall.sh --check` as root). Nonstandard installations require manual review. The script has passed simulated systemd tests; full uninstall acceptance in real LXC is pending.
 
 ### Status and source
 
