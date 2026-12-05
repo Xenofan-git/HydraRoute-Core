@@ -6,7 +6,7 @@ required. The default HTTP listener remains loopback-only.
 
 ## Установка и миграция
 
-Новая установка запрашивает имя администратора и пароль в терминале.
+Новая установка запрашивает имя администратора и пароль в терминале. В v1.0.1 логин по умолчанию — `hydraroutecore` (Enter); свой логин также допустим. Существующие учётные записи не меняются.
 Пароль: 12–1024 байта, без перевода строки. Стандартного пароля нет.
 В существующей установке **до замены рабочего бинарника** задайте пароль
 кандидату от имени пользователя службы (при нестандартной установке
@@ -14,7 +14,7 @@ required. The default HTTP listener remains loopback-only.
 
 ```bash
 read -r -s -p 'Пароль администратора: ' HR_PASSWORD; echo
-printf '%s\n' "$HR_PASSWORD" | sudo -u hydraroute /path/to/candidate/hrapi -auth-init -auth-user hydraroute -state-dir /var/lib/hydraroute/state
+printf '%s\n' "$HR_PASSWORD" | sudo -u hydraroute /path/to/candidate/hrapi -auth-init -auth-user hydraroutecore -state-dir /var/lib/hydraroute/state
 unset HR_PASSWORD
 ```
 
@@ -63,7 +63,7 @@ healthz без необходимости и сохранять Cookie/Set-Cooki
 
 ## English summary
 
-Fresh installations prompt for the administrator username and password.
+Fresh installations prompt for the administrator username and password. In v1.0.1, press Enter to use the default username `hydraroutecore`, or enter your own. Existing credentials remain unchanged.
 Existing installations require explicit one-time provisioning before a
 binary swap; the command never replaces an existing account. All management
 routes require a server-side session. The local HTTP /healthz endpoint is

@@ -30,7 +30,7 @@ func main() {
 	version := flag.Bool("version", false, "print panel version")
 	agent := flag.Bool("update-agent", false, "run local privileged update agent")
 	authInit := flag.Bool("auth-init", false, "initialize administrator password from stdin; existing credentials are never replaced")
-	authUser := flag.String("auth-user", "hydraroute", "administrator username for auth-init")
+	authUser := flag.String("auth-user", "hydraroutecore", "administrator username for auth-init")
 	authSecure := flag.Bool("auth-secure-cookie", false, "require HTTPS for session cookies behind a trusted TLS reverse proxy")
 	httpsListen := flag.String("https-listen", "", "optional native HTTPS listen IP:port")
 	httpsAuthority := flag.String("https-authority", "", "exact HTTPS browser host[:port]")

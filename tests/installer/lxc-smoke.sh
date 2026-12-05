@@ -187,10 +187,10 @@ else
  install_args=()
 fi
 run_install() {
- python3 tests/installer/interactive-install.py sudo lxc-attach -n "$name" -- bash "$install_script" "${install_args[@]}"
+ python3 tests/installer/interactive-install.py "$@" sudo lxc-attach -n "$name" -- bash "$install_script" "${install_args[@]}"
 }
 install_started=$SECONDS
-run_install
+run_install --default-login
 echo "LXC_INITIAL_INSTALL_DURATION=$((SECONDS-install_started))s"
 if [[ "$LAB_MODE" = online ]]; then
  attach curl --version >/dev/null
@@ -207,6 +207,8 @@ check_peer() {
  test "$(curl --noproxy '*' --cacert /tmp/hrcore-lab-cert.crt --max-time 5 -sS -o /dev/null -w '%{http_code}' "https://$ipaddr:17890/v1/runtime")" = 401
 }
 check_peer
+attach python3 -c 'import json; d=json.load(open("/var/lib/hydraroute/state/auth/credentials.json")); assert d["username"]=="hydraroutecore"'
+echo LXC_DEFAULT_LOGIN_PASS
 echo LXC_INITIAL_INSTALL_PEER_PASS
 sudo lxc-stop -n "$name" -t 60
 boot_started=$SECONDS
@@ -255,4 +257,6 @@ attach systemctl is-active hydraroute-update
 attach cat /var/lib/hydraroute/panel-tls/panel.crt > /tmp/hrcore-lab-cert.crt
 check_peer
 attach bash -c 'set -eu; set -- /var/backups/hydraroute/uninstall.*; test "$#" -eq 1; test -f "$1/usr/local/libexec/hydraroute/hrapi"; test "$(cat /opt/hrcore-unrelated-fixture/xray)" = untouched'
+attach python3 -c 'import json; d=json.load(open("/var/lib/hydraroute/state/auth/credentials.json")); assert d["username"]=="installerlab"'
+echo LXC_CUSTOM_LOGIN_PASS
 echo "LXC_REINSTALL_PASS mode=$LAB_MODE"

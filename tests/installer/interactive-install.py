@@ -17,6 +17,9 @@ answers = [
     (b"Confirm password", secret + b"\n"),
 ]
 args = sys.argv[1:]
+if args[0] == "--default-login":
+    args = args[1:]
+    answers[1] = (b"Administrator login [hydraroutecore]:", b"\n")
 if args[0] == "--uninstall":
     args = args[1:]
     answers = [(b"Type yes:", b"yes\n")]

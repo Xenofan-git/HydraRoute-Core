@@ -225,8 +225,8 @@ for address in ["127.0.0.1"] + ([sys.argv[1]] if sys.argv[1] else []):
         print(f"Cannot bind {address}:17890: {exc}", file=sys.stderr)
         sys.exit(1)
 PYPORT
-read -r -p "Administrator login [hydraroute]: " auth_user </dev/tty
-auth_user=${auth_user:-hydraroute}
+read -r -p "Administrator login [hydraroutecore]: " auth_user </dev/tty
+auth_user=${auth_user:-hydraroutecore}
 [[ "$auth_user" =~ ^[a-zA-Z0-9._-]{1,64}$ ]] || die "Invalid administrator login"
 read -r -s -p "Administrator password (at least 12 bytes): " auth_password </dev/tty
 printf '\n' >/dev/tty

@@ -70,7 +70,7 @@ curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/
 
 **Шаг 3. Ответьте на вопросы установщика.**
 
-В текущей v1.0.0 задаются три вопроса:
+В текущей опубликованной v1.0.0 задаются три вопроса. В готовящейся v1.0.1 логин по умолчанию изменён на `hydraroutecore`: при запросе `Administrator login [hydraroutecore]:` нажмите Enter или введите собственный логин. Уже созданные учётные записи не изменяются.
 
 | Запрос в терминале | Что вводить |
 |---|---|
@@ -335,7 +335,7 @@ This automatically selects the latest stable GitHub release (currently v1.0.0), 
 
 **Step 3. Answer the installer prompts.**
 
-The current v1.0.0 asks three questions:
+The published v1.0.0 asks three questions. In the upcoming v1.0.1, the default username is `hydraroutecore`: at `Administrator login [hydraroutecore]:`, press Enter or enter your own username. Existing accounts are unchanged.
 
 | Terminal prompt | What to enter |
 |---|---|
