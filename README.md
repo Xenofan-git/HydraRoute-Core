@@ -34,11 +34,15 @@ curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0
 
 Установщик сам скачает HydraRoute Core, **наш модифицированный Xray 26.11.9 (`4e91203`)** и необходимые файлы служб, проверит контрольные суммы и архитектуру, установит агент обновления и включит автозапуск. Вручную скачивать отдельные бинарники не нужно.
 
-Требуется 64-битная Debian или Ubuntu с systemd, права sudo и доступ к GitHub. ARMv7 и i386 не поддерживаются. Если системные утилиты ещё не установлены, сначала выполните:
+Требуется 64-битная Debian или Ubuntu с работающим systemd (PID 1), права root или sudo и доступ к GitHub. ARMv7 и i386 не поддерживаются.
+
+На минимальной системе или в LXC, где нет sudo/curl, откройте консоль контейнера от root. Команда для первичной установки:
 
 ```bash
-sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd iproute2 openssl
+(command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && apt-get install -y --no-install-recommends curl ca-certificates)) && curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh && bash install.sh
 ```
+
+Улучшенный установщик в рабочей ветке автоматически проверяет зависимости, устанавливает недостающие пакеты на чистой онлайн-системе и проверяет systemd и порт панели до установки. В режиме офлайн-пакета зависимости должны быть установлены заранее. Для LXC см. [инструкцию и диагностику](docs/INSTALL-LXC.md). Изменения ещё не включены в опубликованный установщик v1.0.1; требуется приёмка.
 
 Существующая установка и сохранённые настройки не перезаписываются. Для обновления используйте раздел ниже.
 
@@ -183,11 +187,15 @@ curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0
 
 The installer automatically downloads HydraRoute Core, **our modified Xray 26.11.9 (`4e91203`)** and the required service files, verifies checksums and architecture, installs the update agent, and enables autostart. No separate binary downloads are necessary.
 
-Requires 64-bit Debian or Ubuntu with systemd, sudo privileges and GitHub access. ARMv7 and i386 are unsupported. If the required system utilities are missing, run:
+Requires 64-bit Debian or Ubuntu booted with systemd as PID 1, root or sudo privileges, and GitHub access. ARMv7 and i386 are unsupported.
+
+On a minimal system or LXC without sudo/curl, open the container console as root and run:
 
 ```bash
-sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk python3 util-linux systemd iproute2 openssl
+(command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && apt-get install -y --no-install-recommends curl ca-certificates)) && curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh && bash install.sh
 ```
+
+The improved installer in the working branch detects missing dependencies and installs them on a fresh online system, checks systemd and the panel port before installation, and requires dependencies to be installed in advance for offline bundles. See [LXC installation and diagnostics](docs/INSTALL-LXC.md). These changes have not yet been included in the published v1.0.1 installer; acceptance is pending.
 
 Existing installations and saved settings are not overwritten. For updates, see the section below.
 

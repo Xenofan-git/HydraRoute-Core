@@ -26,8 +26,55 @@ case "$(uname -m)" in
  aarch64|arm64) arch=arm64; machine=b700;;
  *) die "Unsupported architecture: $(uname -m)";;
 esac
+[[ "$mode" = verify || $EUID = 0 ]] || die "Run as root, or with sudo on systems that provide it"
+platform=unknown
+# The fresh-install path supports minimal Debian/Ubuntu images, including LXC.
+# Never try to install systemd into a container which does not boot systemd.
+if [[ "$mode" = install ]]; then
+ [[ $(cat /proc/1/comm) = systemd ]] || die "PID 1 is not systemd. Use a booted Debian/Ubuntu host or LXC container, not a chroot or application container."
+ command -v systemctl >/dev/null && systemctl show -p Version --value >/dev/null 2>&1 || die "Cannot connect to systemd inside this system/container"
+ if command -v systemd-detect-virt >/dev/null; then
+  platform=$(systemd-detect-virt 2>/dev/null || true)
+ fi
+ printf 'Installation environment: %s (%s)\n' "${platform:-unknown}" "$arch"
+ # Fail early before package changes or downloads on an existing installation.
+ for path in /usr/local/libexec/hydraroute /var/lib/hydraroute /etc/systemd/system/hydraroute-core.service /etc/systemd/system/hydraroute-core.service.d /etc/systemd/system/hydraroute-update.service /etc/sysusers.d/hydraroute-core.conf; do
+  [[ ! -e "$path" && ! -L "$path" ]] || die "Existing installation or state: $path. Use --xray-only or manual upgrade."
+ done
+ for u in hydraroute-core.service hydraroute-update.service; do
+  [[ $(systemctl show "$u" -p LoadState --value) = not-found ]] || die "Existing systemd unit: $u"
+ done
+ # A local bundle is intentionally offline; verification and upgrades never install packages.
+ missing=()
+ require_package() {
+  local cmd="$1" package="$2" item
+  command -v "$cmd" >/dev/null && return 0
+  for item in "${missing[@]}"; do [[ "$item" != "$package" ]] || return 0; done
+  missing+=("$package")
+ }
+ require_package curl curl
+ require_package python3 python3
+ require_package flock util-linux
+ require_package runuser util-linux
+ require_package awk mawk
+ require_package sha256sum coreutils
+ require_package od coreutils
+ require_package tr coreutils
+ require_package mktemp coreutils
+ require_package install coreutils
+ if [[ "$local_only" = false ]]; then
+  require_package ip iproute2
+  require_package openssl openssl
+ fi
+ if [[ -z "$bundle" && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then missing+=(ca-certificates); fi
+ if (( ${#missing[@]} )); then
+  [[ -z "$bundle" ]] || die "Offline bundle requires these installed packages: ${missing[*]}"
+  command -v apt-get >/dev/null || die "Install missing packages manually: ${missing[*]}"
+  printf 'Installing missing dependencies: %s\n' "${missing[*]}"
+  apt-get update && apt-get install -y --no-install-recommends "${missing[@]}" || die "Dependency installation failed; check the package repositories and connectivity"
+ fi
+fi
 for c in sha256sum awk od tr mktemp install; do command -v "$c" >/dev/null || die "Required command missing: $c"; done
-[[ "$mode" = verify || $EUID = 0 ]] || die "Run installation as root (sudo)"
 if [[ -z "$bundle" ]]; then command -v curl >/dev/null || die "curl required"; fi
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/hrcore-install.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
@@ -76,7 +123,7 @@ unit=hydraroute-core.service
 health() {
  local require_running="$1" i
  for ((i=0;i<30;i++)); do
-  if curl -fsS --max-time 2 http://127.0.0.1:17890/healthz 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]=="ok" and (sys.argv[1]!="true" or d["runtime"]["running"])' "$require_running" 2>/dev/null; then return 0; fi
+  if curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:17890/healthz 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["status"]=="ok" and (sys.argv[1]!="true" or d["runtime"]["running"])' "$require_running" 2>/dev/null; then return 0; fi
   sleep 1
  done
  return 1
@@ -89,7 +136,7 @@ if [[ "$mode" = xray ]]; then
  exec_start=$(systemctl show "$unit" -p ExecStart --value)
  [[ "$exec_start" == *"-xray $lib/xray"* && "$exec_start" == *"-config $state/config/xray.json"* ]] || die "Nonstandard runtime paths; upgrade manually"
  systemctl is-active --quiet "$unit" || die "Core must be active before upgrade"
- running=$(curl -fsS --max-time 5 http://127.0.0.1:17890/healthz | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["runtime"]["running"]).lower())')
+ running=$(curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:17890/healthz | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["runtime"]["running"]).lower())')
  [[ "$running" = true ]] || die "Xray must be running; upgrade manually if stopped"
  # Use actual configured asset directory; refuse ambiguous/nonstandard env.
  envline=$(systemctl show "$unit" -p Environment --value)
@@ -127,8 +174,11 @@ for u in hydraroute-core.service hydraroute-update.service; do
  [[ $(systemctl show "$u" -p LoadState --value) = not-found ]] || die "Existing systemd unit: $u"
 done
 command -v systemd-sysusers >/dev/null || die "systemd-sysusers required"
-# Prompt before making any system changes. Password never appears in argv.
-[[ -r /dev/tty && -w /dev/tty ]] || die "Interactive terminal required to initialize panel credentials"
+# Prompt before writing application files or creating credentials.
+# Check for a real controlling terminal, not merely the /dev/tty node.
+if ! ( : </dev/tty ) 2>/dev/null; then
+ die "Interactive terminal required. Open an SSH session or the LXC console and rerun the installer."
+fi
 # Preserve the loopback HTTP listener for internal health/update checks.
 # Direct browser access uses the existing authenticated native HTTPS listener.
 lan_ip=
@@ -164,6 +214,17 @@ for interface in json.load(sys.stdin):
   echo "No private IPv4 address found; panel will remain local. Use SSH forwarding."
  fi
 fi
+# Check listener availability before writing any HydraRoute files.
+python3 - "$lan_ip" <<'PYPORT' || die "Panel port 17890 is unavailable. Stop the conflicting application or choose another host/container."
+import socket, sys
+for address in ["127.0.0.1"] + ([sys.argv[1]] if sys.argv[1] else []):
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind((address, 17890))
+    except OSError as exc:
+        print(f"Cannot bind {address}:17890: {exc}", file=sys.stderr)
+        sys.exit(1)
+PYPORT
 read -r -p "Administrator login [hydraroute]: " auth_user </dev/tty
 auth_user=${auth_user:-hydraroute}
 [[ "$auth_user" =~ ^[a-zA-Z0-9._-]{1,64}$ ]] || die "Invalid administrator login"
@@ -211,14 +272,27 @@ ExecStart=$lib/hrapi -listen 127.0.0.1:17890 -xray $lib/xray -config $state/conf
 EOF
  chmod 0644 "/etc/systemd/system/$unit.d/80-lan-panel.conf"
 fi
+startup_diagnostics() {
+ echo "HydraRoute startup diagnostic (environment: ${platform:-unknown}):" >&2
+ for service in "$unit" hydraroute-update.service; do
+  systemctl show "$service" -p Id -p ActiveState -p SubState -p Result -p ExecMainCode -p ExecMainStatus >&2 || true
+ done
+ echo "Inspect logs locally: journalctl -u hydraroute-core -u hydraroute-update -b --no-pager -n 80" >&2
+ if [[ "$platform" = lxc || "$platform" = lxc-libvirt ]]; then
+  echo "LXC: verify systemd, the container network and the host's container policy; use an ordinary Debian/Ubuntu system container." >&2
+  echo "The installer does not change host LXC permissions, AppArmor or namespace isolation." >&2
+ fi
+}
 systemctl daemon-reload
 if ! systemctl enable --now "$unit" hydraroute-update.service || ! health false || ! systemctl is-active --quiet hydraroute-update.service; then
+ startup_diagnostics
  systemctl disable --now "$unit" hydraroute-update.service || true
  die "Startup failed; new files/state retained for diagnosis; no existing installation overwritten"
 fi
 if [[ -n "$lan_ip" ]]; then
  if ! curl --noproxy '*' --cacert "$tls_dir/panel.crt" -fsS --max-time 5 "https://$lan_ip:17890/login" >/dev/null ||
     [[ $(curl --noproxy '*' --cacert "$tls_dir/panel.crt" -sS -o /dev/null -w '%{http_code}' --max-time 5 "https://$lan_ip:17890/v1/runtime") != 401 ]]; then
+  startup_diagnostics
   # Fail closed: preserve the generated drop-in for diagnosis, but disable
   # the external listener and retain the local authenticated panel.
   systemctl stop "$unit"
@@ -230,6 +304,7 @@ if [[ -n "$lan_ip" ]]; then
 else
  if ! curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:17890/login >/dev/null ||
     [[ $(curl --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 5 http://127.0.0.1:17890/v1/runtime) != 401 ]]; then
+  startup_diagnostics
   die "Local panel readiness/authentication check failed; inspect journal"
  fi
 fi
@@ -250,6 +325,7 @@ print_install_summary() {
  printf '%s\n' '       HydraRoute Core успешно установлен'
  printf '%s\n' '------------------------------------------------------------'
  printf 'Версия:         v1.0.1 (%s)\n' "$architecture"
+ printf 'Среда:          %s\n' "${platform:-unknown}"
  printf 'Веб-панель:     %s\n' "$panel_url"
  printf 'Логин:          %s\n' "$login"
  printf '%s\n' 'Пароль:         Заданный вами при установке'
