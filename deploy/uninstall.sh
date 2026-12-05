@@ -26,20 +26,53 @@ esac
 [[ $EUID = 0 ]] || die "Run as root or use sudo"
 [[ $(cat /proc/1/comm) = systemd ]] || die "A running systemd system is required"
 systemctl show -p Version --value >/dev/null || die "Cannot connect to systemd"
-for c in systemctl flock mountpoint install mktemp mv; do command -v "$c" >/dev/null || die "Required command missing: $c"; done
+for c in systemctl flock findmnt readlink cmp install mktemp mv; do command -v "$c" >/dev/null || die "Required command missing: $c"; done
 lib=/usr/local/libexec/hydraroute
 state=/var/lib/hydraroute
 units=(hydraroute-core.service hydraroute-update.service)
 paths=("$lib" "$state" /etc/systemd/system/hydraroute-core.service /etc/systemd/system/hydraroute-update.service /etc/systemd/system/hydraroute-core.service.d /etc/systemd/system/hydraroute-update.service.d /etc/sysusers.d/hydraroute-core.conf)
 present=()
 loaded=()
+managed_lan=/etc/systemd/system/hydraroute-core.service.d/80-lan-panel.conf
+base=/var/backups/hydraroute
+verify_backup_destination() {
+ local path="$base"
+ while [[ -n "$path" ]]; do
+  [[ ! -L "$path" ]] || die "Unexpected symbolic link in backup destination: $path"
+  [[ ! -e "$path" || -d "$path" ]] || die "Non-directory backup destination: $path"
+  path=${path%/*}
+ done
+}
+verify_managed_lan() {
+ local path="$1" content ip expected
+ [[ -f "$path" && ! -L "$path" ]] || die "Unexpected drop-in: $path"
+ content=$(cat -- "$path") || die "Cannot read drop-in: $path"
+ [[ "$content" =~ -https-listen[[:blank:]]([0-9]{1,3}([.][0-9]{1,3}){3}):17890[[:blank:]] ]] || die "Modified LAN drop-in: $path"
+ ip=${BASH_REMATCH[1]}
+ expected="[Service]
+ExecStart=
+ExecStart=$lib/hrapi -listen 127.0.0.1:17890 -xray $lib/xray -config $state/config/xray.json -state-dir $state/state -restore-config=true -autostart -refresh-interval=6h -retry-min=30s -retry-max=15m -https-listen $ip:17890 -https-authority $ip:17890 -https-cert $state/panel-tls/panel.crt -https-key $state/panel-tls/panel.key"
+ cmp -s -- "$path" <(printf '%s\n' "$expected") || die "Modified LAN drop-in: $path"
+}
 preflight() {
+ local path target mount_targets dir entry unit status fragment commandline expected dropins prop value
  present=()
  loaded=()
+ verify_backup_destination
+ # Raw kernel mount targets expose nested mounts, including bind mounts, even if the
+ # application directory itself is not a mount point. Standard application paths
+ # contain no characters escaped by findmnt's raw output.
+ mount_targets=$(findmnt --kernel --raw --noheadings --output TARGET) || die "Cannot inspect mounted paths"
+ [[ -n "$mount_targets" ]] || die "Cannot inspect mounted paths"
  for path in "${paths[@]}"; do
   [[ ! -L "$path" ]] || die "Unexpected symbolic link: $path; inspect manually"
   if [[ -e "$path" ]]; then
-   mountpoint -q "$path" && die "Refusing to move mounted path: $path"
+   [[ $(readlink -f -- "$path") = "$path" ]] || die "Unexpected symbolic link in path: $path; inspect manually"
+   while IFS= read -r target; do
+    if [[ "$target" = "$path" || "$target" = "$path/"* ]]; then
+     die "Refusing to move mounted path: $target"
+    fi
+   done <<< "$mount_targets"
    present+=("$path")
   fi
  done
@@ -55,6 +88,16 @@ preflight() {
    hydraroute-update.service) expected="$lib/hrapi-update-agent";;
   esac
   [[ "$commandline" == *"path=$expected ;"* ]] || die "Nonstandard executable: $unit; inspect manually"
+  dropins=$(systemctl show "$unit" -p DropInPaths --value) || die "Cannot inspect effective drop-ins: $unit"
+  if [[ -n "$dropins" ]]; then
+   [[ "$unit" = hydraroute-core.service && "$dropins" = "$managed_lan" ]] || die "Custom effective drop-in: $unit; manual review required"
+   verify_managed_lan "$managed_lan"
+  fi
+  # Stopping a customized unit must not execute foreign stop hooks or stop dependents.
+  for prop in ExecStop ExecStopPost PropagatesStopTo ConsistsOf BoundBy RequiredBy RequisiteOf; do
+   value=$(systemctl show "$unit" -p "$prop" --value) || die "Cannot inspect $prop: $unit"
+   [[ -z "$value" ]] || die "Nonstandard $prop: $unit; manual review required"
+  done
   loaded+=("$unit")
  done
  # No unknown custom drop-ins: avoid breaking independently administered instances.
@@ -62,7 +105,7 @@ preflight() {
   [[ ! -d "$dir" ]] || for entry in "$dir"/* "$dir"/.[!.]* "$dir"/..?*; do
    [[ -e "$entry" || -L "$entry" ]] || continue
    case "$entry" in
-    /etc/systemd/system/hydraroute-core.service.d/80-lan-panel.conf|/etc/systemd/system/hydraroute-core.service.d/80-lan-panel.conf.disabled) [[ -f "$entry" && ! -L "$entry" ]] || die "Unexpected drop-in: $entry";;
+    "$managed_lan"|"$managed_lan.disabled") verify_managed_lan "$entry";;
     *) die "Custom drop-in: $entry; manual review required";;
    esac
   done
@@ -81,9 +124,8 @@ fi
 exec 9>/run/lock/hydraroute-install.lock
 flock -n 9 || die "Another installer or uninstaller is running"
 preflight
-base=/var/backups/hydraroute
-[[ ! -L "$base" ]] || die "Backup directory is a symbolic link"
 install -d -m 0700 -o root -g root "$base"
+verify_backup_destination
 backup=$(mktemp -d "$base/uninstall.XXXXXXXX")
 printf 'Private backup: %s\n' "$backup"
 # Stop the updater before Core, so it cannot change the executable during removal.

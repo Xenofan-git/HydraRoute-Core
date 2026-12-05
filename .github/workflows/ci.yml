@@ -39,6 +39,8 @@ jobs:
           fi
       - name: Check dashboard JavaScript
         run: node --check internal/ui/static/app.js
+      - name: Verify uninstaller preflight isolation
+        run: python3 tests/installer/uninstall-preflight.py -v
       - name: Run tests
         run: go test -count=1 ./...
       - name: Validate generated Xray routing config
