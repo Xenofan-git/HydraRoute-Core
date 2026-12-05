@@ -36,32 +36,10 @@ Core не меняет системные маршруты, сетевые ин�
 
 **Шаг 2. Установите HydraRoute Core одной командой.**
 
-Скопируйте весь блок целиком в терминал Linux и нажмите Enter. Это одна команда, разбитая на строки для удобства чтения. Она работает как от root, так и от обычного пользователя с правами sudo. Отдельно устанавливать curl и другие утилиты не нужно: команда проверяет зависимости и автоматически устанавливает недостающие пакеты через APT.
+Скопируйте команду целиком кнопкой копирования и вставьте в терминал Linux, затем нажмите Enter. Это одна строка без переносов; визуальный перенос длинной строки в консоли допустим. Она работает как от root, так и от обычного пользователя с правами sudo. Отдельно устанавливать curl и другие утилиты не нужно: команда проверяет зависимости и автоматически устанавливает недостающие пакеты через APT.
 
 ```bash
-bash -c '
-set -eu
-export PATH="$PATH:/usr/sbin:/sbin"
-admin=()
-if (( EUID != 0 )); then admin=(sudo); fi
-if [[ $(cat /proc/1/comm) != systemd ]]; then
-  echo "ERROR: A running Debian/Ubuntu system with systemd is required." >&2
-  exit 1
-fi
-missing=()
-for item in curl:curl python3:python3 flock:util-linux runuser:util-linux awk:mawk sha256sum:coreutils od:coreutils tr:coreutils mktemp:coreutils install:coreutils ip:iproute2 openssl:openssl; do
-  command -v "${item%%:*}" >/dev/null || missing+=("${item#*:}")
-done
-[[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates)
-if (( ${#missing[@]} )); then
-  "${admin[@]}" apt-get update
-  "${admin[@]}" apt-get install -y --no-install-recommends "${missing[@]}"
-fi
-f=$(mktemp)
-trap "rm -f -- $(printf %q "$f")" EXIT
-curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o "$f"
-"${admin[@]}" bash "$f"
-'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; if [[ $(cat /proc/1/comm) != systemd ]]; then echo "ERROR: A running Debian/Ubuntu system with systemd is required." >&2; exit 1; fi; missing=(); for item in curl:curl python3:python3 flock:util-linux runuser:util-linux awk:mawk sha256sum:coreutils od:coreutils tr:coreutils mktemp:coreutils install:coreutils ip:iproute2 openssl:openssl; do command -v "${item%%:*}" >/dev/null || missing+=("${item#*:}"); done; [[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates); if (( ${#missing[@]} )); then "${admin[@]}" apt-get update; "${admin[@]}" apt-get install -y --no-install-recommends "${missing[@]}"; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o "$f"; "${admin[@]}" bash "$f"'
 ```
 
 Если sudo запросит пароль, введите пароль пользователя Linux, а не пароль панели. Символы пароля обычно не отображаются. Для root sudo не нужен. Требуется доступ к репозиториям Debian/Ubuntu и GitHub. Если APT или загрузка завершится ошибкой, установка остановится; устраните причину и повторите команду.
@@ -332,32 +310,10 @@ Open a terminal on the target Linux system or connect over SSH. Run installation
 
 **Step 2. Install HydraRoute Core with one command.**
 
-Copy the entire block into your Linux terminal and press Enter. It is one command formatted across several lines for readability. It works as root or as a regular user with sudo privileges. There is no separate curl or dependency installation step: missing utilities are detected and installed automatically through APT.
+Use the copy button to copy the entire command, paste it into your Linux terminal, and press Enter. The command is a single physical line; visual wrapping in the terminal is normal. It works as root or as a regular user with sudo privileges. There is no separate curl or dependency installation step: missing utilities are detected and installed automatically through APT.
 
 ```bash
-bash -c '
-set -eu
-export PATH="$PATH:/usr/sbin:/sbin"
-admin=()
-if (( EUID != 0 )); then admin=(sudo); fi
-if [[ $(cat /proc/1/comm) != systemd ]]; then
-  echo "ERROR: A running Debian/Ubuntu system with systemd is required." >&2
-  exit 1
-fi
-missing=()
-for item in curl:curl python3:python3 flock:util-linux runuser:util-linux awk:mawk sha256sum:coreutils od:coreutils tr:coreutils mktemp:coreutils install:coreutils ip:iproute2 openssl:openssl; do
-  command -v "${item%%:*}" >/dev/null || missing+=("${item#*:}")
-done
-[[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates)
-if (( ${#missing[@]} )); then
-  "${admin[@]}" apt-get update
-  "${admin[@]}" apt-get install -y --no-install-recommends "${missing[@]}"
-fi
-f=$(mktemp)
-trap "rm -f -- $(printf %q "$f")" EXIT
-curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o "$f"
-"${admin[@]}" bash "$f"
-'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; if [[ $(cat /proc/1/comm) != systemd ]]; then echo "ERROR: A running Debian/Ubuntu system with systemd is required." >&2; exit 1; fi; missing=(); for item in curl:curl python3:python3 flock:util-linux runuser:util-linux awk:mawk sha256sum:coreutils od:coreutils tr:coreutils mktemp:coreutils install:coreutils ip:iproute2 openssl:openssl; do command -v "${item%%:*}" >/dev/null || missing+=("${item#*:}"); done; [[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates); if (( ${#missing[@]} )); then "${admin[@]}" apt-get update; "${admin[@]}" apt-get install -y --no-install-recommends "${missing[@]}"; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o "$f"; "${admin[@]}" bash "$f"'
 ```
 
 If sudo requests a password, enter your Linux user's password, not the dashboard password. Password characters are normally hidden. Root does not need sudo. Access to Debian/Ubuntu repositories and GitHub is required. If APT or the download fails, installation stops; fix the problem and rerun the command.
