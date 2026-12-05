@@ -1907,6 +1907,38 @@ test('panel updater checks first, installs only available version and resumes po
  }finally{await page.close();}
 });
 
+test('panel updater preserves themed notes scrolling across status polls',async()=>{
+ for(const theme of ['dark','light']){
+  const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
+  let reads=0,message='Доступно обновление';
+  try{
+   await page.addInitScript(t=>localStorage.setItem('hr-theme',t),theme);
+   await page.route('**/v1/panel/update',r=>{reads++;return r.fulfill({json:{installed:'v1.0.0',architecture:'arm64',phase:'available',available:'v1.0.1',ready:true,message,notes:Array.from({length:80},(_,i)=>'Change '+i+' — release note').join('\n')}});});
+   await page.goto(baseURL);await page.locator('#panelUpdateButton').click();
+   const notes=page.locator('.panel-update-notes'),details=page.locator('#panelUpdateContent details');
+   await notes.waitFor();
+   assert.equal(await notes.evaluate(el=>getComputedStyle(el).scrollbarWidth),'thin');
+   assert.notEqual(await notes.evaluate(el=>getComputedStyle(el).scrollbarColor),'auto');
+   await notes.hover();await page.mouse.wheel(0,480);
+   await page.waitForFunction(()=>document.querySelector('.panel-update-notes').scrollTop>0);
+   await notes.evaluate(el=>{el.dataset.testIdentity='original';});
+   const top=await notes.evaluate(el=>el.scrollTop),before=reads;
+   await page.waitForTimeout(3300);
+   assert.ok(reads>=before+2);
+   assert.equal(await notes.getAttribute('data-test-identity'),'original');
+   assert.equal(await notes.evaluate(el=>el.scrollTop),top);
+   message='Обновление готово';
+   await page.getByText(message,{exact:true}).waitFor();
+   assert.equal(await notes.evaluate(el=>el.scrollTop),top);
+   await details.locator('summary').click();await page.waitForTimeout(1700);
+   assert.equal(await details.evaluate(el=>el.open),false);
+   await details.locator('summary').click();
+   await notes.focus();await page.keyboard.press('End');
+   await page.waitForFunction(()=>{const el=document.querySelector('.panel-update-notes');return el.scrollTop>=el.scrollHeight-el.clientHeight-2;});
+  }finally{await page.close();}
+ }
+});
+
 test('panel updater current version never offers install',async()=>{
  const page=await browser.newPage({viewport:{width:390,height:844}});page.setDefaultTimeout(7000);let checked=false;
  try{

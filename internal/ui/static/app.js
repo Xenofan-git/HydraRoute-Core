@@ -1391,7 +1391,18 @@ function drawPanelUpdate(){
  const phases={checking:'Проверка обновлений…',downloading:'Загрузка сборки…',verifying:'Проверка файла…',installing:'Установка…',restarting:'Перезапуск службы…',rollback:'Откат…'};
  const row=(label,value)=>'<div class="info-row"><span>'+label+'</span><b>'+esc(value||'—')+'</b></div>';
  const status=d.message||phases[d.phase]||'';
- target.innerHTML=row('Установленная версия',d.installed==='dev'?'Сборка разработки':d.installed)+row('Архитектура',String(d.architecture||'').toUpperCase())+(d.available&&d.available!==d.installed?row('Доступная версия',d.available):'')+(status?'<div class="panel-update-status '+(d.phase==='error'||d.phase==='unavailable'||d.phase==='recovery_required'?'panel-update-error':'')+'" role="status">'+esc(status)+'</div>':'')+(d.notes&&d.ready?'<details open><summary>Изменения</summary><pre class="panel-update-notes">'+esc(d.notes)+'</pre></details>':'')+(busy?'<div class="panel-update-progress" role="progressbar" aria-label="Ход обновления"><span></span></div>':'')+'<div class="dns-modal-footer"><button type="button" class="button primary" id="panelUpdateAction" '+(busy||d.phase==='recovery_required'?'disabled':'')+'>'+ (busy?(phases[d.phase]||'Выполняется…'):d.ready?'Обновить HydraRoute Core':'Проверить обновления')+'</button></div>';
+ const html=row('Установленная версия',d.installed==='dev'?'Сборка разработки':d.installed)+row('Архитектура',String(d.architecture||'').toUpperCase())+(d.available&&d.available!==d.installed?row('Доступная версия',d.available):'')+(status?'<div class="panel-update-status '+(d.phase==='error'||d.phase==='unavailable'||d.phase==='recovery_required'?'panel-update-error':'')+'" role="status">'+esc(status)+'</div>':'')+(d.notes&&d.ready?'<details open><summary>Изменения</summary><pre class="panel-update-notes" tabindex="0" role="region" aria-label="Описание изменений">'+esc(d.notes)+'</pre></details>':'')+(busy?'<div class="panel-update-progress" role="progressbar" aria-label="Ход обновления"><span></span></div>':'')+'<div class="dns-modal-footer"><button type="button" class="button primary" id="panelUpdateAction" '+(busy||d.phase==='recovery_required'?'disabled':'')+'>'+ (busy?(phases[d.phase]||'Выполняется…'):d.ready?'Обновить HydraRoute Core':'Проверить обновления')+'</button></div>';
+ // Do not replace the scroll container (or its native scrollbar) on an unchanged poll.
+ if(target.panelUpdateHTML===html)return;
+ const previous=target.querySelector('.panel-update-notes');
+ const previousText=previous?.textContent,scrollTop=previous?.scrollTop||0,wasOpen=previous?.parentElement.open,wasFocused=document.activeElement===previous;
+ target.innerHTML=html;target.panelUpdateHTML=html;
+ const notes=target.querySelector('.panel-update-notes');
+ if(previous&&notes&&previousText===notes.textContent){
+  notes.parentElement.open=wasOpen;
+  notes.scrollTop=scrollTop;
+  if(wasFocused)notes.focus({preventScroll:true});
+ }
  $('panelUpdateAction').onclick=()=>panelUpdateAction(d.ready?'install':'check',d.available);
 }
 async function pollPanelUpdate(){
