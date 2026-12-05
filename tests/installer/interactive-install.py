@@ -20,6 +20,15 @@ args = sys.argv[1:]
 if args[0] == "--default-login":
     args = args[1:]
     answers[1] = (b"Administrator login [hydraroutecore]:", b"\n")
+if args[0] in ("--reinstall", "--cancel-reinstall", "--cancel-menu", "--update-current"):
+    mode = args.pop(0)
+    if mode == "--cancel-menu":
+        answers = [(b"Choose action [0]:", b"\n")]
+    elif mode == "--update-current":
+        answers = [(b"Choose action [0]:", b"1\n")]
+    else:
+        answers = [(b"Choose action [0]:", b"2\n")] + answers + [
+            (b"Confirm clean reinstall? Type yes:", b"yes\n" if mode == "--reinstall" else b"no\n")]
 if args[0] == "--uninstall":
     args = args[1:]
     answers = [(b"Type yes:", b"yes\n")]

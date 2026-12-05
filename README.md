@@ -66,7 +66,18 @@ curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/
 
 Если sudo запросит пароль, введите пароль пользователя Linux, а не пароль панели. Символы пароля обычно не отображаются. Для root sudo не нужен. Требуется доступ к репозиториям Debian/Ubuntu и GitHub. Если APT или загрузка завершится ошибкой, установка остановится; устраните причину и повторите команду.
 
-Команда автоматически выбирает последний стабильный релиз GitHub, а не тестовую ветку. Номер версии в команде менять не нужно. Установщик сам определит архитектуру, загрузит Core, модифицированный Xray и файлы служб, проверит контрольные суммы и включит автозапуск. Установка не перезаписывает существующие данные; для обновления предназначен раздел 6.
+Команда автоматически выбирает последний стабильный релиз GitHub, а не тестовую ветку. Номер версии в команде менять не нужно. Установщик сам определит архитектуру, загрузит Core, модифицированный Xray и файлы служб, проверит контрольные суммы и включит автозапуск. При обнаружении существующей штатной установки появится меню:
+
+```text
+1. Update Core (keep settings; online)
+2. Clean reinstall (retain private backup; create new settings)
+0. Cancel
+Choose action [0]:
+```
+
+- **1** — обновление только Core через штатный агент. Настройки, логин и сетевой режим сохраняются; если уже установлена последняя стабильная версия, ничего не меняется. Нужен работающий агент обновлений и доступ к GitHub.
+- **2** — чистая переустановка. Сначала загружается и проверяется комплект, выполняется предварительная проверка удаления, затем выбираются IP и новые реквизиты. Только после ввода `yes` в запросе `Confirm clean reinstall? Type yes:` удаляется прежняя штатная установка с приватной резервной копией. Старые настройки автоматически не возвращаются. При ошибке после удаления сохраните путь к резервной копии и диагностику; автоматический откат всей установки не предусмотрен.
+- **0** или Enter — отмена. Нештатные установки и конфликтующие службы требуют ручной проверки.
 
 **Шаг 3. Ответьте на вопросы установщика.**
 
@@ -351,7 +362,18 @@ curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/
 
 If sudo requests a password, enter your Linux user's password, not the dashboard password. Password characters are normally hidden. Root does not need sudo. Access to Debian/Ubuntu repositories and GitHub is required. If APT or the download fails, installation stops; fix the problem and rerun the command.
 
-This automatically selects the latest stable GitHub release, not a development branch. You do not need to change the version number. The installer detects architecture, downloads Core, modified Xray and service files, checks hashes and enables autostart. Existing installations are not overwritten; see section 6 for updates.
+This automatically selects the latest stable GitHub release, not a development branch. You do not need to change the version number. The installer detects architecture, downloads Core, modified Xray and service files, checks hashes and enables autostart. If an existing installation is detected, the installer displays:
+
+```text
+1. Update Core (keep settings; online)
+2. Clean reinstall (retain private backup; create new settings)
+0. Cancel
+Choose action [0]:
+```
+
+- **1** updates only Core through the existing update agent, preserving settings, username and access mode. If already current, nothing changes. An active update agent and GitHub access are required.
+- **2** performs a clean reinstall. The package is downloaded and verified, uninstall preflight runs, and the new IP and credentials are requested before removal. Type `yes` at `Confirm clean reinstall? Type yes:` to remove the standard installation while retaining a private backup. Old settings are not automatically restored. If installation fails after removal, retain the backup path and diagnostics; full installation rollback is not automatic.
+- **0** or Enter cancels. Nonstandard installations or conflicting services require manual review.
 
 **Step 3. Answer the installer prompts.**
 

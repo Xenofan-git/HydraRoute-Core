@@ -230,6 +230,28 @@ attach systemctl is-active --quiet network-online.target
 attach systemd-analyze critical-chain network-online.target hydraroute-core.service || true
 attach journalctl -b -u systemd-networkd-wait-online --no-pager -n 20 || true
 echo "LXC_INSTALL_REBOOT_PEER_PASS mode=$LAB_MODE elapsed=$((SECONDS-boot_started))s"
+# Existing-install menu cancellation, final cancellation and confirmed reinstall.
+attach sh -c 'mkdir -p /opt/hrcore-unrelated-fixture; echo untouched > /opt/hrcore-unrelated-fixture/xray; echo retained > /var/lib/hydraroute/state/reinstall-fixture'
+before_pid=$(attach systemctl show hydraroute-core -p MainPID --value)
+before_state=$(attach sha256sum /var/lib/hydraroute/state/auth/credentials.json)
+run_install --cancel-menu
+run_install --cancel-reinstall
+test "$(attach systemctl show hydraroute-core -p MainPID --value)" = "$before_pid"
+test "$(attach sha256sum /var/lib/hydraroute/state/auth/credentials.json)" = "$before_state"
+attach test ! -e /var/backups/hydraroute
+check_peer
+echo LXC_REINSTALL_CANCEL_PASS
+if [[ "$LAB_MODE" = online ]]; then
+ run_install --update-current
+ test "$(attach systemctl show hydraroute-core -p MainPID --value)" = "$before_pid"
+ test "$(attach sha256sum /var/lib/hydraroute/state/auth/credentials.json)" = "$before_state"
+ echo LXC_CURRENT_UPDATE_NOOP_PASS
+fi
+run_install --reinstall
+attach cat /var/lib/hydraroute/panel-tls/panel.crt > /tmp/hrcore-lab-cert.crt
+check_peer
+attach bash -c 'set -eu; set -- /var/backups/hydraroute/uninstall.*; test "$#" -eq 1; test "$(cat "$1/var/lib/hydraroute/state/reinstall-fixture")" = retained; test ! -e /var/lib/hydraroute/state/reinstall-fixture; test "$(cat /opt/hrcore-unrelated-fixture/xray)" = untouched; test "$(stat -c %a "$1")" = 700'
+echo LXC_MENU_REINSTALL_PASS
 # Run the actual user-facing uninstaller in the disposable container.
 attach sh -c 'cat > /root/hrcore-uninstall.sh' < deploy/uninstall.sh
 attach bash /root/hrcore-uninstall.sh --check
@@ -245,10 +267,12 @@ attach bash -c '
  test ! -e /var/lib/hydraroute
  test "$(cat /opt/hrcore-unrelated-fixture/xray)" = untouched
  set -- /var/backups/hydraroute/uninstall.*
- test "$#" -eq 1
- test -d "$1/var/lib/hydraroute/state"
- test -f "$1/usr/local/libexec/hydraroute/hrapi"
- test "$(stat -c %a "$1")" = 700
+ test "$#" -eq 2
+ for backup in "$@"; do
+  test -d "$backup/var/lib/hydraroute/state"
+  test -f "$backup/usr/local/libexec/hydraroute/hrapi"
+  test "$(stat -c %a "$backup")" = 700
+ done
 '
 echo LXC_UNINSTALL_BACKUP_PASS
 run_install
@@ -256,7 +280,7 @@ attach systemctl is-active hydraroute-core
 attach systemctl is-active hydraroute-update
 attach cat /var/lib/hydraroute/panel-tls/panel.crt > /tmp/hrcore-lab-cert.crt
 check_peer
-attach bash -c 'set -eu; set -- /var/backups/hydraroute/uninstall.*; test "$#" -eq 1; test -f "$1/usr/local/libexec/hydraroute/hrapi"; test "$(cat /opt/hrcore-unrelated-fixture/xray)" = untouched'
+attach bash -c 'set -eu; set -- /var/backups/hydraroute/uninstall.*; test "$#" -eq 2; test -f "$1/usr/local/libexec/hydraroute/hrapi"; test -f "$2/usr/local/libexec/hydraroute/hrapi"; test "$(cat /opt/hrcore-unrelated-fixture/xray)" = untouched'
 attach python3 -c 'import json; d=json.load(open("/var/lib/hydraroute/state/auth/credentials.json")); assert d["username"]=="installerlab"'
 echo LXC_CUSTOM_LOGIN_PASS
 echo "LXC_REINSTALL_PASS mode=$LAB_MODE"

@@ -15,6 +15,7 @@ and the hydraroute system account are not removed.
 EOF
 }
 mode=interactive
+inherit_lock=false
 case "${1:-}" in
  "") ;;
  --check) mode=check;;
@@ -22,7 +23,11 @@ case "${1:-}" in
  -h|--help) usage; exit 0;;
  *) usage; die "Unknown option: $1";;
 esac
-(($# <= 1)) || die "Too many arguments"
+if (($# == 2)) && [[ "$mode" = yes && "$2" = --inherit-install-lock ]]; then
+ inherit_lock=true
+else
+ (($# <= 1)) || die "Too many arguments"
+fi
 [[ $EUID = 0 ]] || die "Run as root or use sudo"
 [[ $(cat /proc/1/comm) = systemd ]] || die "A running systemd system is required"
 systemctl show -p Version --value >/dev/null || die "Cannot connect to systemd"
@@ -146,7 +151,15 @@ if [[ "$mode" = interactive ]]; then
  read -r -p 'Stop and remove HydraRoute Core (retain backup)? Type yes: ' answer </dev/tty || die "Interactive terminal required; use --check to inspect or --yes to confirm"
  [[ "$answer" = yes ]] || { echo 'Cancelled.'; exit 0; }
 fi
-exec 9>/run/lock/hydraroute-install.lock
+if [[ "$inherit_lock" = true ]]; then
+ # The caller must pass the real lock file on fd 9; flock also verifies
+ # that a different process does not own it. Never skip acquiring the lock.
+ [[ -e /proc/$$/fd/9 && ! -L /run/lock/hydraroute-install.lock &&
+    $(stat -Lc '%d:%i' /proc/$$/fd/9) = "$(stat -Lc '%d:%i' /run/lock/hydraroute-install.lock)" ]] ||
+  die "Invalid inherited installer lock"
+else
+ exec 9>/run/lock/hydraroute-install.lock
+fi
 flock -n 9 || die "Another installer or uninstaller is running"
 preflight
 install -d -m 0700 -o root -g root "$base"

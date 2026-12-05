@@ -5,6 +5,7 @@ umask 077
 release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1
 revision=4e91203
 mode=install
+reinstall=false
 bundle=
 local_only=false
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -27,6 +28,56 @@ case "$(uname -m)" in
  *) die "Unsupported architecture: $(uname -m)";;
 esac
 [[ "$mode" = verify || $EUID = 0 ]] || die "Run as root, or with sudo on systems that provide it"
+# Inspect only the documented application paths and unit names.
+fresh_install() {
+ local path unit status
+ for path in /usr/local/libexec/hydraroute /var/lib/hydraroute /etc/systemd/system/hydraroute-core.service /etc/systemd/system/hydraroute-core.service.d /etc/systemd/system/hydraroute-update.service /etc/systemd/system/hydraroute-update.service.d /etc/sysusers.d/hydraroute-core.conf; do
+  [[ ! -e "$path" && ! -L "$path" ]] || return 1
+ done
+ for unit in hydraroute-core.service hydraroute-update.service; do
+  status=$(systemctl show "$unit" -p LoadState --value) || return 1
+  [[ "$status" = not-found ]] || return 1
+ done
+ return 0
+}
+update_existing_core() {
+ local socket=/run/hydraroute-update/agent.sock status phase tag i
+ for c in curl python3 flock; do command -v "$c" >/dev/null || die "Update agent requires $c"; done
+ [[ -S "$socket" && ! -L "$socket" ]] || die "Standard update agent unavailable; use the panel or review the installation"
+ systemctl is-active --quiet hydraroute-update.service || die "Update agent is not active"
+ [[ $(systemctl show hydraroute-update.service -p FragmentPath --value) = /etc/systemd/system/hydraroute-update.service ]] || die "Nonstandard update agent"
+ [[ $(systemctl show hydraroute-update.service -p ExecStart --value) == *"path=/usr/local/libexec/hydraroute/hrapi-update-agent ;"* ]] || die "Nonstandard updater executable"
+ exec 9>/run/lock/hydraroute-install.lock
+ flock -n 9 || die "Another installer or uninstaller is running"
+ agent_request() { curl --noproxy '*' --unix-socket "$socket" -fsS --max-time 10 "$@"; }
+ json_field() { python3 -c 'import json,sys; print(json.load(sys.stdin).get(sys.argv[1],""))' "$1"; }
+ agent_request -X POST http://localhost/check >/dev/null || die "Update check failed or another update is running"
+ for ((i=0;i<40;i++)); do
+  status=$(agent_request http://localhost/status) || die "Update agent unavailable"
+  phase=$(json_field phase <<<"$status")
+  case "$phase" in
+   checking) sleep 1;;
+   current) echo 'No newer stable Core available. Settings unchanged.'; return 0;;
+   available) break;;
+   *) die "Update check ended: $phase";;
+  esac
+ done
+ [[ "$phase" = available ]] || die "Update check timed out"
+ tag=$(json_field available <<<"$status")
+ [[ "$tag" =~ ^v(0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})[.](0|[1-9][0-9]{0,8})$ ]] || die "Invalid stable release"
+ printf 'Updating Core to %s; existing settings will be retained.\n' "$tag"
+ agent_request -X POST -H 'Content-Type: application/json' --data "{\"tag\":\"$tag\"}" http://localhost/install >/dev/null || die "Update request rejected"
+ for ((i=0;i<330;i++)); do
+  status=$(agent_request http://localhost/status) || die "Cannot observe update agent; check its status before retrying"
+  phase=$(json_field phase <<<"$status")
+  case "$phase" in
+   done) [[ $(json_field installed <<<"$status") = "$tag" ]] || die "Unexpected installed version"; echo "Core updated: $tag"; return 0;;
+   downloading|verifying|installing|restarting|rollback) sleep 1;;
+   *) die "Update ended: $phase; inspect update-agent status";;
+  esac
+ done
+ die "Update still running or timed out; inspect the agent before retrying"
+}
 platform=unknown
 # The fresh-install path supports minimal Debian/Ubuntu images, including LXC.
 # Never try to install systemd into a container which does not boot systemd.
@@ -37,13 +88,27 @@ if [[ "$mode" = install ]]; then
   platform=$(systemd-detect-virt 2>/dev/null || true)
  fi
  printf 'Installation environment: %s (%s)\n' "${platform:-unknown}" "$arch"
- # Fail early before package changes or downloads on an existing installation.
- for path in /usr/local/libexec/hydraroute /var/lib/hydraroute /etc/systemd/system/hydraroute-core.service /etc/systemd/system/hydraroute-core.service.d /etc/systemd/system/hydraroute-update.service /etc/sysusers.d/hydraroute-core.conf; do
-  [[ ! -e "$path" && ! -L "$path" ]] || die "Existing installation or state: $path. Use --xray-only or manual upgrade."
- done
- for u in hydraroute-core.service hydraroute-update.service; do
-  [[ $(systemctl show "$u" -p LoadState --value) = not-found ]] || die "Existing systemd unit: $u"
- done
+ # Existing installations are never removed implicitly.
+ if ! ( : </dev/tty ) 2>/dev/null; then
+  die "Interactive terminal required. Open an SSH session or the LXC console."
+ fi
+ if ! fresh_install; then
+  echo "Existing HydraRoute Core installation or state detected."
+  installed=$(curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:17890/healthz 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version",""))' 2>/dev/null) || installed=
+  if [[ "$installed" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then printf 'Running Core: %s\n' "$installed"; fi
+  echo 'Selected installer release: v1.0.1'
+  printf '%s\n' '1. Update Core (keep settings; online)' '2. Clean reinstall (retain private backup; create new settings)' '0. Cancel'
+  read -r -p 'Choose action [0]: ' action </dev/tty || die "Cancelled"
+  case "${action:-0}" in
+   0) echo 'Cancelled. Existing installation unchanged.'; exit 0;;
+   1)
+    [[ -z "$bundle" ]] || die "Core-only update requires the online update agent; bundle unchanged"
+    update_existing_core
+    exit 0;;
+   2) reinstall=true;;
+   *) die "Invalid choice; existing installation unchanged";;
+  esac
+ fi
  # A local bundle is intentionally offline; verification and upgrades never install packages.
  missing=()
  require_package() {
@@ -53,6 +118,7 @@ if [[ "$mode" = install ]]; then
   missing+=("$package")
  }
  require_package curl curl
+ if [[ "$reinstall" = true ]]; then require_package ss iproute2; fi
  require_package python3 python3
  require_package flock util-linux
  require_package runuser util-linux
@@ -103,6 +169,7 @@ files=("xray-linux-$arch")
 if [[ "$mode" != xray ]]; then
  files+=("hrapi-linux-$arch" hydraroute-core.service hydraroute-update.service hydraroute-core.conf)
 fi
+if [[ "$reinstall" = true ]]; then files+=(uninstall.sh); fi
 for f in "${files[@]}"; do fetch "$f"; verify "$f"; done
 elf "$work/xray-linux-$arch"
 chmod 755 "$work/xray-linux-$arch"
@@ -166,13 +233,14 @@ if [[ "$mode" = xray ]]; then
  fi
  exit 0
 fi
-# Fresh installation only: never silently replace an existing installation.
-for path in "$lib" "$state" /etc/systemd/system/hydraroute-core.service /etc/systemd/system/hydraroute-core.service.d /etc/systemd/system/hydraroute-update.service /etc/sysusers.d/hydraroute-core.conf; do
- [[ ! -e "$path" && ! -L "$path" ]] || die "Existing installation or state: $path. Use --xray-only or manual upgrade."
-done
-for u in hydraroute-core.service hydraroute-update.service; do
- [[ $(systemctl show "$u" -p LoadState --value) = not-found ]] || die "Existing systemd unit: $u"
-done
+# Recheck under the install lock. For clean reinstall, use the exact
+# manifest-verified uninstaller and preflight before asking for credentials.
+if [[ "$reinstall" = true ]]; then
+ bash -n "$work/uninstall.sh"
+ bash "$work/uninstall.sh" --check
+else
+ fresh_install || die "Existing installation or state appeared; nothing overwritten"
+fi
 command -v systemd-sysusers >/dev/null || die "systemd-sysusers required"
 # Prompt before writing application files or creating credentials.
 # Check for a real controlling terminal, not merely the /dev/tty node.
@@ -214,6 +282,7 @@ for interface in json.load(sys.stdin):
   echo "No private IPv4 address found; panel will remain local. Use SSH forwarding."
  fi
 fi
+check_ports() {
 # Check listener availability before writing any HydraRoute files.
 python3 - "$lan_ip" <<'PYPORT' || die "Panel port 17890 is unavailable. Stop the conflicting application or choose another host/container."
 import socket, sys
@@ -225,6 +294,22 @@ for address in ["127.0.0.1"] + ([sys.argv[1]] if sys.argv[1] else []):
         print(f"Cannot bind {address}:17890: {exc}", file=sys.stderr)
         sys.exit(1)
 PYPORT
+}
+check_existing_ports() {
+ local pid
+ pid=$(systemctl show "$unit" -p MainPID --value) || die "Cannot inspect Core PID"
+ # ss provides numeric process ownership on this system. If ownership
+ # is unavailable, fail closed rather than removing an existing install.
+ ss -H -ltnp 'sport = :17890' | python3 -c '
+import re,sys
+pid=sys.argv[1]
+for line in sys.stdin:
+    owners=re.findall(r"pid=([0-9]+)",line)
+    if not owners or pid=="0" or any(p!=pid for p in owners):
+        sys.exit("Port 17890 has a listener not owned by HydraRoute Core")
+' "$pid" || die "Port conflict or unavailable ownership information; existing installation unchanged"
+}
+if [[ "$reinstall" = true ]]; then check_existing_ports; else check_ports; fi
 read -r -p "Administrator login [hydraroutecore]: " auth_user </dev/tty
 auth_user=${auth_user:-hydraroutecore}
 [[ "$auth_user" =~ ^[a-zA-Z0-9._-]{1,64}$ ]] || die "Invalid administrator login"
@@ -236,7 +321,17 @@ printf '\n' >/dev/tty
 auth_bytes=$(printf '%s' "$auth_password" | wc -c)
 [[ "$auth_bytes" -ge 12 && "$auth_bytes" -le 1024 ]] || die "Password must be 12–1024 bytes"
 unset auth_confirm
-
+if [[ "$reinstall" = true ]]; then
+ printf '%s\n' 'A clean reinstall creates new settings. Old settings are retained only in the private backup.'
+ read -r -p 'Confirm clean reinstall? Type yes: ' confirm_reinstall </dev/tty || die "Cancelled"
+ [[ "$confirm_reinstall" = yes ]] || { echo 'Cancelled. Existing installation unchanged.'; exit 0; }
+ # Use the same held lock, including throughout removal; the uninstaller
+ # repeats its own fail-closed checks before touching any installed path.
+ bash "$work/uninstall.sh" --yes --inherit-install-lock || die "Removal failed; inspect the backup before retrying"
+ fresh_install || die "Existing installation remains; no files overwritten"
+ echo 'Previous installation retained in the backup printed above.'
+ check_ports
+fi
 install -d -m 0755 "$lib"
 install -m 0755 "$work/hrapi-linux-$arch" "$lib/hrapi"
 install -m 0755 "$work/hrapi-linux-$arch" "$lib/hrapi-update-agent"

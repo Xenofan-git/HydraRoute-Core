@@ -221,6 +221,29 @@ class Preflight(unittest.TestCase):
             with self.subTest(key=key):
                 self.rejects("Nonstandard " + key, CUSTOM_PROP=key, CUSTOM_VALUE="fixture")
 
+    def test_inherited_lock_required(self):
+        result = self.command("--yes", "--inherit-install-lock")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid inherited installer lock", result.stderr)
+        self.unchanged()
+
+    def test_inherited_lock_success(self):
+        result = subprocess.run(
+            ["bash", "-c", 'exec 9>"$1"; flock -n 9; bash "$2" --yes --inherit-install-lock',
+             "fixture", str(self.path("/run/lock/hydraroute-install.lock")), str(self.script)],
+            env=self.env, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("HydraRoute Core removed", result.stdout)
+
+    def test_inherited_wrong_lock(self):
+        result = subprocess.run(
+            ["bash", "-c", 'exec 9>"$1"; flock -n 9; bash "$2" --yes --inherit-install-lock',
+             "fixture", str(self.path("/run/lock/other.lock")), str(self.script)],
+            env=self.env, text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid inherited installer lock", result.stderr)
+        self.unchanged()
+
     def test_bad_path_parent(self):
         p = self.path("/var/lib")
         p.rename(self.path("/var/alternate"))
