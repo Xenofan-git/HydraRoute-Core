@@ -29,7 +29,7 @@ Core не меняет системные маршруты, сетевые ин�
 **Одна команда для Debian / Ubuntu (ARM64 и AMD64):**
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh && sudo bash install.sh
 ```
 
 Установщик сам скачает HydraRoute Core, **наш модифицированный Xray 26.11.9 (`4e91203`)** и необходимые файлы служб, проверит контрольные суммы и архитектуру, установит агент обновления и включит автозапуск. Вручную скачивать отдельные бинарники не нужно.
@@ -48,7 +48,7 @@ sudo apt update && sudo apt install -y ca-certificates curl bash coreutils gawk 
 Если хотите проверить скрипт и пакет до запуска с правами root:
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh
 less install.sh
 bash install.sh --verify-only
 sudo bash install.sh
@@ -68,7 +68,7 @@ systemctl status hydraroute-update --no-pager
 curl -fsS http://127.0.0.1:17890/healthz
 ```
 
-Ожидаемые версии: Core `v1.0.0`, Xray `26.11.9`, коммит `4e91203`. На чистой установке API может быть здоровым при `runtime.configured=false` и `runtime.running=false`: сначала нужны подключения и подготовленная конфигурация.
+Ожидаемые версии: Core `v1.0.1`, Xray `26.11.9`, коммит `4e91203`. На чистой установке API может быть здоровым при `runtime.configured=false` и `runtime.running=false`: сначала нужны подключения и подготовленная конфигурация.
 
 ### 3. Доступ к веб-панели
 
@@ -120,7 +120,7 @@ sudo systemctl restart hydraroute-core
 Для уже работающей стандартной установки, где запущен Xray, доступно отдельное обновление **только Xray**:
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh --xray-only
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh && sudo bash install.sh --xray-only
 ```
 
 Скрипт проверяет сохранённую конфигурацию новым Xray, сохраняет старый бинарник, заменяет его и проверяет запуск Core. При неудачной проверке запуска восстанавливается предыдущий бинарник. Профили, правила, DNS, GeoData и службы не перезаписываются. Не выполняйте во время других административных операций. При аварийном отключении питания в момент ручной замены автоматический откат не гарантирован; резервная копия остаётся. Нестандартные установки обновляйте вручную.
@@ -149,9 +149,9 @@ sudo bash install.sh --bundle .
 
 ### Статус и исходники
 
-В релизе v1.0.0 опубликованы обе архитектуры Core и модифицированного Xray, соответствующие исходники Xray и лицензия MPL-2.0. Core и Xray совместно проверены на ARM64-устройстве T6; AMD64 и ARM64 Xray прошли интеграционные проверки (ARM64 также через QEMU). Проверки установочного комплекта и изолированный запуск службы прошли; полная приёмка установщика на чистых Debian/Ubuntu обеих архитектур и физические испытания отказов ещё продолжаются. Тег v1.0.0 исторический; фактические ревизии сборок указаны в описании релиза.
+В релизе v1.0.1 опубликованы обе архитектуры Core и модифицированного Xray, соответствующие исходники Xray и лицензия MPL-2.0. Core и Xray совместно проверены на ARM64-устройстве T6; AMD64 и ARM64 Xray прошли интеграционные проверки (ARM64 также через QEMU). Проверки установочного комплекта и изолированный запуск службы прошли; полная приёмка установщика на чистых Debian/Ubuntu обеих архитектур и физические испытания отказов ещё продолжаются. Релиз v1.0.1 добавляет клиент XDrive для Google Drive и Яндекс Диска, тематический интерфейс и выбор LAN HTTPS при установке. Конфигурации XDrive проверены ядром; живые облачные сеансы и чистая установка Proxmox LXC ещё не приняты.
 
-[Техническая документация](docs/TECHNICAL.md) · [Актуальная ветка разработки](https://github.com/Xenofan-git/HydraRoute-Core/tree/integration/t6-ui-geodata-20261129) · [Подробности сборки Xray](https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/Xray-BUILD-MANIFEST.txt)
+[Техническая документация](docs/TECHNICAL.md) · [Актуальная ветка разработки](https://github.com/Xenofan-git/HydraRoute-Core/tree/integration/t6-ui-geodata-20261129) · [Подробности сборки Xray](https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/Xray-BUILD-MANIFEST.txt)
 
 ---
 
@@ -178,7 +178,7 @@ Core does not change host routes, interfaces, firewall or system DNS. Router/app
 **One command for Debian / Ubuntu (ARM64 and AMD64):**
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh && sudo bash install.sh
 ```
 
 The installer automatically downloads HydraRoute Core, **our modified Xray 26.11.9 (`4e91203`)** and the required service files, verifies checksums and architecture, installs the update agent, and enables autostart. No separate binary downloads are necessary.
@@ -197,7 +197,7 @@ Existing installations and saved settings are not overwritten. For updates, see 
 To review the script and verify the package before running it as root:
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh
 less install.sh
 bash install.sh --verify-only
 sudo bash install.sh
@@ -217,7 +217,7 @@ systemctl status hydraroute-update --no-pager
 curl -fsS http://127.0.0.1:17890/healthz
 ```
 
-Expected versions: Core `v1.0.0`, Xray `26.11.9`, revision `4e91203`. A healthy fresh API can report `runtime.configured=false` and `runtime.running=false`: connections and a prepared configuration are required first.
+Expected versions: Core `v1.0.1`, Xray `26.11.9`, revision `4e91203`. A healthy fresh API can report `runtime.configured=false` and `runtime.running=false`: connections and a prepared configuration are required first.
 
 ### 3. Open the web dashboard
 
@@ -269,7 +269,7 @@ The panel update button checks newer stable **Core** releases, verifies checksum
 For an existing standard installation with Xray running, use the separate **Xray-only** update:
 
 ```bash
-curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/install.sh -o install.sh && sudo bash install.sh --xray-only
+curl -fsSL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/install.sh -o install.sh && sudo bash install.sh --xray-only
 ```
 
 The script validates the saved configuration using the candidate Xray, backs up the old executable, replaces it and checks Core readiness. Failed readiness restores the old binary. Profiles, routing, DNS, GeoData and installed service files are not overwritten. Avoid concurrent administrative changes. Automatic rollback is not guaranteed if power is lost during the manual swap; the backup remains. Nonstandard deployments require manual updates.
@@ -298,6 +298,6 @@ For Xray-only updates: `sudo bash install.sh --xray-only --bundle .`
 
 ### Status and source
 
-Release v1.0.0 includes Core and modified Xray binaries for both architectures, corresponding Xray source and its MPL-2.0 license. The Core/Xray pairing has been verified on the ARM64 T6 device; AMD64 and ARM64 Xray integration checks passed (ARM64 also under QEMU). Installer verification and isolated service startup passed; complete clean-host installer acceptance on Debian/Ubuntu for both architectures and physical fault testing remain in progress. The original v1.0.0 tag is historical; actual binary revisions are recorded in the release notes.
+Release v1.0.1 includes Core and modified Xray binaries for both architectures, corresponding Xray source and its MPL-2.0 license. The Core/Xray pairing has been verified on the ARM64 T6 device; AMD64 and ARM64 Xray integration checks passed (ARM64 also under QEMU). Installer verification and isolated service startup passed; complete clean-host installer acceptance on Debian/Ubuntu for both architectures and physical fault testing remain in progress. Release v1.0.1 adds Google Drive and Yandex Disk XDrive client profiles, themed controls and LAN HTTPS setup. XDrive configuration validation passed; live cloud sessions and clean Proxmox LXC acceptance are pending.
 
-[Technical documentation](docs/TECHNICAL.md) · [Current development branch](https://github.com/Xenofan-git/HydraRoute-Core/tree/integration/t6-ui-geodata-20261129) · [Xray build manifest](https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/Xray-BUILD-MANIFEST.txt)
+[Technical documentation](docs/TECHNICAL.md) · [Current development branch](https://github.com/Xenofan-git/HydraRoute-Core/tree/integration/t6-ui-geodata-20261129) · [Xray build manifest](https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1/Xray-BUILD-MANIFEST.txt)

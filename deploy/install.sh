@@ -1,8 +1,8 @@
 #!/bin/bash
-# HydraRoute Core v1.0.0 — Debian/Ubuntu, AMD64/ARM64.
+# HydraRoute Core v1.0.1 — Debian/Ubuntu, AMD64/ARM64.
 set -euo pipefail
 umask 077
-release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0
+release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1
 revision=4e91203
 mode=install
 bundle=
@@ -63,9 +63,9 @@ chmod 755 "$work/xray-linux-$arch"
 if [[ "$mode" != xray ]]; then
  elf "$work/hrapi-linux-$arch"
  chmod 755 "$work/hrapi-linux-$arch"
- [[ $("$work/hrapi-linux-$arch" -version) = v1.0.0 ]] || die "Unexpected Core version"
+ [[ $("$work/hrapi-linux-$arch" -version) = v1.0.1 ]] || die "Unexpected Core version"
 fi
-echo "Verified HydraRoute release v1.0.0 / Xray $revision / $arch"
+echo "Verified HydraRoute release v1.0.1 / Xray $revision / $arch"
 [[ "$mode" != verify ]] || exit 0
 for c in systemctl curl python3 flock runuser; do command -v "$c" >/dev/null || die "Required command missing: $c"; done
 exec 9>/run/lock/hydraroute-install.lock
@@ -249,7 +249,7 @@ print_install_summary() {
  printf '\n%s\n' '============================================================'
  printf '%s\n' '       HydraRoute Core успешно установлен'
  printf '%s\n' '------------------------------------------------------------'
- printf 'Версия:         v1.0.0 (%s)\n' "$architecture"
+ printf 'Версия:         v1.0.1 (%s)\n' "$architecture"
  printf 'Веб-панель:     %s\n' "$panel_url"
  printf 'Логин:          %s\n' "$login"
  printf '%s\n' 'Пароль:         Заданный вами при установке'

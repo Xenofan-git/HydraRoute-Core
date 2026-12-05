@@ -6,8 +6,7 @@ storage account/folder. HRCore does not provision server or cloud accounts.
 
 ## Panel
 
-Open **Сеть → Подключения → Добавить подключение**, select XDrive · Google
-Drive or XDrive · Яндекс Диск. Enter the VLESS UUID, server-provided VLESS
+Open **Сеть → Подключения → Добавить подключение**, open the XDrive tab and select Google Drive or Яндекс Диск. Enter the VLESS UUID, server-provided VLESS
 Encryption and existing shared folder identifier/name. Google Drive requires
 Client ID, Client Secret, Refresh Token; Yandex Disk requires login and a
 WebDAV application password. Use a single folder ID/name consisting of ASCII
