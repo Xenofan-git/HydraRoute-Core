@@ -26,6 +26,10 @@
 
 Core не меняет системные маршруты, сетевые интерфейсы, firewall или системный DNS. Подключение роутера или приложений к его SOCKS5 настраивается отдельно. Опциональный SmartDNS — отдельная зависимость, не входит в базовый установщик.
 
+### Docker (подготовленная альтернатива)
+
+Отдельная инструкция для Docker Engine / Compose на Linux AMD64 и ARM64: [установка, сеть, постоянный том, обновление и удаление](deploy/docker/README.md#русский). Используйте только образ соответствующей проверенной ревизии; обычный systemd-установщик для контейнера Docker не предназначен.
+
 ### 1. Установка с нуля — пошаговая инструкция
 
 **Шаг 1. Подготовьте устройство.**
@@ -275,6 +279,8 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 ---
 
 ## English
+
+Docker Engine / Compose alternative for Linux AMD64 and ARM64: [container installation, networking and lifecycle](deploy/docker/README.md#english). Use a reviewed matching image; the standard systemd installer is not intended for Docker.
 
 ### About the project
 

@@ -29,6 +29,7 @@ func main() {
 	retryMax := flag.Duration("retry-max", 15*time.Minute, "maximum automatic refresh retry delay")
 	version := flag.Bool("version", false, "print panel version")
 	agent := flag.Bool("update-agent", false, "run local privileged update agent")
+	containerMode := flag.Bool("container", false, "container deployment; updates are managed by image replacement")
 	authInit := flag.Bool("auth-init", false, "initialize administrator password from stdin; existing credentials are never replaced")
 	authUser := flag.String("auth-user", "hydraroutecore", "administrator username for auth-init")
 	authSecure := flag.Bool("auth-secure-cookie", false, "require HTTPS for session cookies behind a trusted TLS reverse proxy")
@@ -42,6 +43,9 @@ func main() {
 		return
 	}
 	if *agent {
+		if *containerMode {
+			fatal(fmt.Errorf("container mode cannot run the system update agent"))
+		}
 		fatal(panelupdate.ServeAgent())
 		return
 	}
@@ -98,7 +102,7 @@ func main() {
 		cancel()
 		fatal(err)
 	}
-	server := api.NewWithOptions(supervisor, *stateDir, api.Options{PanelAuth: auth, HTTPS: https, RefreshInterval: *refreshInterval, RetryMin: *retryMin, RetryMax: *retryMax, AutoStart: *autoStart})
+	server := api.NewWithOptions(supervisor, *stateDir, api.Options{PanelAuth: auth, HTTPS: https, ContainerMode: *containerMode, RefreshInterval: *refreshInterval, RetryMin: *retryMin, RetryMax: *retryMax, AutoStart: *autoStart})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Fprintf(os.Stderr, "HydraRoute API listening on %s (loopback only)\n", *listen)

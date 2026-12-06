@@ -2544,3 +2544,34 @@ func TestPanelUpdateRejectsUntrustedAndUnknownRequests(t *testing.T) {
 		t.Fatal(rr.Code)
 	}
 }
+
+func TestContainerDeploymentNeverCallsSystemUpdater(t *testing.T) {
+	s := NewWithOptions(apiSupervisor(t), t.TempDir(), Options{ContainerMode: true})
+	defer s.closeWatchlist()
+	rr := httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, localGet("/v1/panel/update"))
+	var st struct {
+		Phase string `json:"phase"`
+		Ready bool   `json:"ready"`
+	}
+	if rr.Code != 200 || json.Unmarshal(rr.Body.Bytes(), &st) != nil || st.Phase != "container" || st.Ready {
+		t.Fatalf("unexpected container update status: %d %s", rr.Code, rr.Body.String())
+	}
+	for _, req := range []*http.Request{
+		localPost("/v1/panel/update", `{"action":"check"}`),
+		localPost("/v1/panel/update", `{"action":"install","tag":"v1.0.1"}`),
+	} {
+		rr = httptest.NewRecorder()
+		s.mux.ServeHTTP(rr, req)
+		if rr.Code != 409 {
+			t.Fatalf("container attempted system update: %d %s", rr.Code, rr.Body.String())
+		}
+	}
+	req := localGet("/v1/panel/update")
+	req.RemoteAddr = "192.0.2.1:12345"
+	rr = httptest.NewRecorder()
+	s.mux.ServeHTTP(rr, req)
+	if rr.Code != 403 {
+		t.Fatalf("container mode relaxed API boundary: %d", rr.Code)
+	}
+}

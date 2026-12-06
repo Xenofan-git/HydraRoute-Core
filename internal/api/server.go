@@ -71,6 +71,7 @@ type geoDataStatusResponse struct {
 }
 
 type Options struct {
+	ContainerMode   bool
 	PanelAuth       *panelauth.Manager
 	HTTPS           *HTTPSConfig
 	RefreshInterval time.Duration

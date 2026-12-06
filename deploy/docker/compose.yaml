@@ -1,0 +1,22 @@
+name: hydraroute-core
+services:
+  core:
+    image: ${HRCORE_IMAGE:-hydraroute-core:local}
+    init: true
+    user: "10001:10001"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    environment:
+      HR_PANEL_HOST: ${HR_PANEL_HOST:-127.0.0.1}
+      HR_PANEL_PORT: ${HR_PANEL_PORT:-17890}
+    ports:
+      - "${HR_PANEL_BIND_IP:-127.0.0.1}:${HR_PANEL_PORT:-17890}:${HR_PANEL_PORT:-17890}/tcp"
+    volumes:
+      - data:/var/lib/hydraroute
+volumes:
+  data:

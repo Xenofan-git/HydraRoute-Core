@@ -3,3 +3,7 @@
 *.tmp
 *.log
 *.swap
+
+# Local container settings and private volume backups
+/deploy/docker/.env
+/deploy/docker/hydraroute-data*.tar*

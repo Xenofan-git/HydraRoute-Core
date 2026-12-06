@@ -2007,6 +2007,23 @@ test('panel updater preserves themed notes scrolling across status polls',async(
  }
 });
 
+test('Docker dashboard describes image updates without system updater actions',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:844}});page.setDefaultTimeout(8000);
+ let mutations=0;
+ try{
+  await page.route('**/v1/panel/update',r=>{
+   if(r.request().method()!=='GET')mutations++;
+   return r.fulfill({json:{installed:'v1.0.1',architecture:'arm64',phase:'container',ready:false,message:'Docker: обновите образ через Docker Compose.'}});
+  });
+  await page.goto(baseURL);await page.locator('#panelUpdateButton').click();
+  const action=page.locator('#panelUpdateAction');
+  await page.getByText('Docker: обновите образ через Docker Compose.',{exact:true}).waitFor();
+  assert.equal(await action.innerText(),'Обновление через Docker');
+  assert.equal(await action.isDisabled(),true);
+  assert.equal(mutations,0);
+ }finally{await page.close();}
+});
+
 test('panel updater current version never offers install',async()=>{
  const page=await browser.newPage({viewport:{width:390,height:844}});page.setDefaultTimeout(7000);let checked=false;
  try{
