@@ -231,7 +231,7 @@ bash tests/docker/smoke.sh bridge
 bash tests/docker/smoke.sh host
 ```
 Run on a dedicated Linux Docker runner. These tests use private disposable
-projects/volumes and a local VLESS fixture, never production data. CI builds
+projects/volumes and a local VLESS fixture forwarding to a public GitHub HTTPS test resource, never production data. The test does not proxy requests to the protected loopback management API. CI builds
 natively on AMD64 and ARM64, tests both networking modes, HTTPS/auth,
 restricted updater, real modified Xray/SOCKS5 and state persistence across
 container recreation. Only passing images are exported as CI artifacts.

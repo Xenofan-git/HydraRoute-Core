@@ -82,16 +82,24 @@ start_fixture
 auth -X POST --data '{"id":"dockerlab","source_id":"dockerlab","enabled":true,"listen":"127.0.0.1","port":16090,"strategy":"random","links":["vless://00000000-0000-4000-8000-000000000001@127.0.0.1:29999?encryption=none&security=none&type=tcp#dockerlab"]}' "$url/v1/profiles" >/dev/null
 auth -X POST --data '{}' "$url/v1/profiles/refresh" >/dev/null
 auth -X PUT --data '{"enabled":true,"listen":"127.0.0.1","port":16080,"default_action":"direct","rules":[]}' "$url/v1/routing" >/dev/null
+# The pinned Xray freedom outbound intentionally blocks proxied loopback
+# management endpoints. Use a public HTTPS resource on the same GitHub
+# service already required to download the verified Xray build.
+# Keep the fixture local and keep all production firewall rules unchanged.
+target=https://github.com/robots.txt
+curl --noproxy '*' -fsS --retry 2 --max-time 15 "$target" | grep -i 'User-agent:' >/dev/null
+auth "$url/healthz" | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["runtime"]["running"] and d["runtime"]["configured"]'
+verify_payload(){ grep -i 'User-agent:' >/dev/null; }
 socks_request(){
- "${compose[@]}" exec -T core curl --noproxy '' -fsS --max-time 10 --proxy "socks5h://127.0.0.1:$1" http://127.0.0.1:17890/healthz
+ "${compose[@]}" exec -T core curl --noproxy '' -fsS --retry 2 --retry-delay 1 --max-time 15 --proxy "socks5h://127.0.0.1:$1" "$target" | verify_payload
 }
-socks_request 16090 | python3 -c 'import json,sys;d=json.load(sys.stdin);assert d["runtime"]["running"] and d["runtime"]["configured"]'
-socks_request 16080 | python3 -c 'import json,sys;assert json.load(sys.stdin)["status"]=="ok"'
+socks_request 16090
+socks_request 16080
 if [[ "$mode" = host ]]; then
- curl --noproxy '' -fsS --max-time 10 --proxy socks5h://127.0.0.1:16080 http://127.0.0.1:17890/healthz >/dev/null
+ curl --noproxy '' -fsS --retry 2 --max-time 15 --proxy socks5h://127.0.0.1:16080 "$target" | verify_payload
 else
  # A second container can consume the SOCKS listeners in this namespace.
- docker run --rm --network "container:$cid" --no-healthcheck --entrypoint curl "$HRCORE_IMAGE" --noproxy '' -fsS --max-time 10 --proxy socks5h://127.0.0.1:16080 http://127.0.0.1:17890/healthz >/dev/null
+ docker run --rm --network "container:$cid" --no-healthcheck --entrypoint curl "$HRCORE_IMAGE" --noproxy '' -fsS --retry 2 --max-time 15 --proxy socks5h://127.0.0.1:16080 "$target" | verify_payload
 fi
 echo "Real modified Xray, VLESS connection and shared SOCKS5 PASS"
 # Recreate, not only restart: named volume must preserve cert, login, profile and routing.
