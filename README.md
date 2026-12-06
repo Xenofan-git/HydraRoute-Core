@@ -26,7 +26,13 @@
 
 Core не меняет системные маршруты, сетевые интерфейсы, firewall или системный DNS. Подключение роутера или приложений к его SOCKS5 настраивается отдельно. Опциональный SmartDNS — отдельная зависимость, не входит в базовый установщик.
 
-### Docker (подготовленная альтернатива)
+### Docker — установка готового образа
+
+Для установки без компиляции (нужны Docker Engine и Compose v2):
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+```
 
 Отдельная инструкция для Docker Engine / Compose на Linux AMD64 и ARM64: [установка, сеть, постоянный том, обновление и удаление](deploy/docker/README.md#русский). Используйте только образ соответствующей проверенной ревизии; обычный systemd-установщик для контейнера Docker не предназначен.
 
@@ -36,7 +42,7 @@ Core не меняет системные маршруты, сетевые ин�
 
 Нужен компьютер, одноплатный компьютер, VPS или виртуальная машина с установленной Debian/Ubuntu, работающим systemd, доступом в интернет и правами администратора. Поддерживаются 64-битные архитектуры AMD64 (x86-64) и ARM64 (AArch64). ARMv7, i386, Windows и Android не поддерживаются в качестве системы для установки Core.
 
-Если используете Proxmox LXC, откройте консоль **самого контейнера**, а не хоста Proxmox. Контейнер должен быть запущен, иметь сетевой адрес и доступ в интернет. В v1.0.1 проверены непривилегированные контейнеры Debian и Ubuntu на обеих архитектурах, включая Proxmox VE 9.3 ARM64. При иной политике LXC совместимость проверяйте отдельно. В LXC используйте root; на обычном Linux — root или пользователя с sudo. Не отключайте AppArmor и не переводите контейнер в privileged ради установки.
+Если используете Proxmox LXC, откройте консоль **самого контейнера**, а не хоста Proxmox. Контейнер должен быть запущен, иметь сетевой адрес и доступ в интернет. В v1.0.2 проверяются непривилегированные контейнеры Debian и Ubuntu на обеих архитектурах. На Proxmox VE 9.3 ARM64 полный цикл ранее проверен для v1.0.1. При иной политике LXC совместимость проверяйте отдельно. В LXC используйте root; на обычном Linux — root или пользователя с sudo. Не отключайте AppArmor и не переводите контейнер в privileged ради установки.
 
 Откройте терминал на целевом Linux или подключитесь к нему по SSH. Все команды установки выполняются именно там. Не вводите символы приглашения терминала (например, `$` или `#`), копируйте только саму команду.
 
@@ -65,7 +71,7 @@ Choose action [0]:
 
 **Шаг 3. Ответьте на вопросы установщика.**
 
-При чистой установке v1.0.1 сначала выбирается адрес панели, если найден подходящий частный IPv4, затем задаются реквизиты администратора.
+При чистой установке v1.0.2 сначала выбирается адрес панели, если найден подходящий частный IPv4, затем задаются реквизиты администратора.
 
 | Запрос в терминале | Что вводить |
 |---|---|
@@ -141,7 +147,7 @@ sudo journalctl -u hydraroute-core -u hydraroute-update -b -n 80 --no-pager
 sudo openssl x509 -in /var/lib/hydraroute/panel-tls/panel.crt -noout -fingerprint -sha256 -dates
 ```
 
-От root уберите `sudo`. Сертификат действителен 365 дней. Автоматического продления в v1.0.1 нет. До истечения срока или при изменении выбранного IP необходимо вручную заменить сертификат и при необходимости изменить адрес HTTPS-слушателя согласно [документации авторизации](docs/PANEL-AUTH.md). Закрепите IP в DHCP, чтобы адрес панели оставался прежним. Не открывайте порт 17890 в интернет.
+От root уберите `sudo`. Сертификат действителен 365 дней. Автоматического продления в v1.0.2 нет. До истечения срока или при изменении выбранного IP необходимо вручную заменить сертификат и при необходимости изменить адрес HTTPS-слушателя согласно [документации авторизации](docs/PANEL-AUTH.md). Закрепите IP в DHCP, чтобы адрес панели оставался прежним. Не открывайте порт 17890 в интернет.
 
 **В режиме localhost или для ранее установленной v1.0.0:** на самом устройстве откройте [http://127.0.0.1:17890/](http://127.0.0.1:17890/). Для удалённого входа используйте SSH-туннель к целевому Linux или контейнеру с доступным SSH-сервером. Адрес 127.0.0.1 на вашем компьютере сам по себе не является адресом удалённого сервера.
 
@@ -194,7 +200,7 @@ sudo systemctl restart hydraroute-core
 
 Кнопка обновления в панели проверяет новые стабильные версии **Core**, проверяет хеш и архитектуру, сохраняет прежний бинарник и выполняет проверку работоспособности с откатом при неудаче. Установленная версия не обновляется повторно только из-за замены файлов в релизе с тем же номером. Обновление Core с v1.0.0 не меняет существующие реквизиты администратора и не включает LAN HTTPS автоматически.
 
-**Важно:** в v1.0.1 штатное обновление через панель и пункт 1 установщика меняет только Core, а модифицированный Xray сохраняется. В этой версии штатное обновление обоих компонентов как единого комплекта ещё не реализовано. Для пользователей отдельное обновление Xray не рекомендуется. Чистая установка или переустановка устанавливает совместимые Core и модифицированный Xray из одного релиза; при переустановке прежние настройки остаются в приватной резервной копии и автоматически не восстанавливаются.
+**Важно:** в v1.0.2 штатное обновление через панель и пункт 1 установщика меняет только Core, а модифицированный Xray сохраняется. В этой версии штатное обновление обоих компонентов как единого комплекта ещё не реализовано. Для пользователей отдельное обновление Xray не рекомендуется. Чистая установка или переустановка устанавливает совместимые Core и модифицированный Xray из одного релиза; при переустановке прежние настройки остаются в приватной резервной копии и автоматически не восстанавливаются.
 
 | Назначение | Путь |
 |---|---|
@@ -218,7 +224,7 @@ sudo bash install.sh --bundle .
 
 ### 8. Удаление HydraRoute Core — пошаговая инструкция
 
-Удаление остановит панель и её прокси-подключения. Настройки, подписки и базы сохраняются в приватной резервной копии. Скрипт предназначен для штатной установки v1.0.0 и v1.0.1. При неизвестных службах, переопределениях systemd, символических ссылках или вложенных точках монтирования он остановится вместо удаления чужой конфигурации. Штатный совместимый LXC drop-in не удаляется.
+Удаление остановит панель и её прокси-подключения. Настройки, подписки и базы сохраняются в приватной резервной копии. Скрипт предназначен для штатной установки v1.0.0–v1.0.2. При неизвестных службах, переопределениях systemd, символических ссылках или вложенных точках монтирования он остановится вместо удаления чужой конфигурации. Штатный совместимый LXC drop-in не удаляется.
 
 **Шаг 1.** Откройте терминал на устройстве, где установлен Core, или консоль соответствующего LXC.
 
@@ -306,7 +312,7 @@ Core does not change host routes, interfaces, firewall or system DNS. Router/app
 
 Use a computer, single-board computer, VPS or VM running Debian/Ubuntu with systemd, internet access and administrator privileges. Supported architectures are 64-bit AMD64 (x86-64) and ARM64 (AArch64). ARMv7, i386, Windows and Android are not Core installation targets.
 
-For Proxmox LXC, open the **container's own console**, not the Proxmox host shell. The container must be running with a network address and internet access. v1.0.1 has been tested in unprivileged Debian and Ubuntu containers on both architectures, including Proxmox VE 9.3 ARM64. Other LXC policies may differ. Use root in LXC and root or a user with sudo on regular Linux. Do not disable AppArmor or switch to a privileged container to install Core.
+For Proxmox LXC, open the **container's own console**, not the Proxmox host shell. The container must be running with a network address and internet access. v1.0.2 is covered by the unprivileged Debian and Ubuntu container acceptance matrix on both architectures. The full lifecycle on Proxmox VE 9.3 ARM64 was previously tested with v1.0.1. Other LXC policies may differ. Use root in LXC and root or a user with sudo on regular Linux. Do not disable AppArmor or switch to a privileged container to install Core.
 
 Open a terminal on the target Linux system or connect over SSH. Run installation commands there. Copy only the commands, not shell prompt characters such as `$` or `#`.
 
@@ -335,7 +341,7 @@ Choose action [0]:
 
 **Step 3. Answer the installer prompts.**
 
-A fresh v1.0.1 installation first offers a panel address if a suitable private IPv4 is present, then asks for administrator credentials.
+A fresh v1.0.2 installation first offers a panel address if a suitable private IPv4 is present, then asks for administrator credentials.
 
 | Terminal prompt | What to enter |
 |---|---|
@@ -411,7 +417,7 @@ To display the fingerprint and validity dates again, run **on the server or insi
 sudo openssl x509 -in /var/lib/hydraroute/panel-tls/panel.crt -noout -fingerprint -sha256 -dates
 ```
 
-Omit `sudo` as root. The certificate is valid for 365 days. Automatic renewal is not implemented in v1.0.1. Before expiry or when changing the selected IP, manually replace the certificate and, if necessary, adjust the HTTPS listener address according to the [authentication documentation](docs/PANEL-AUTH.md). Reserve the IP in DHCP to keep the dashboard address stable. Do not expose port 17890 to the internet.
+Omit `sudo` as root. The certificate is valid for 365 days. Automatic renewal is not implemented in v1.0.2. Before expiry or when changing the selected IP, manually replace the certificate and, if necessary, adjust the HTTPS listener address according to the [authentication documentation](docs/PANEL-AUTH.md). Reserve the IP in DHCP to keep the dashboard address stable. Do not expose port 17890 to the internet.
 
 **Localhost-only mode or an existing v1.0.0 installation:** open [http://127.0.0.1:17890/](http://127.0.0.1:17890/) on the target device itself. For remote access, use an SSH tunnel to the target Linux host or container with a reachable SSH server. Your computer's loopback address is not the remote server's address.
 
@@ -464,7 +470,7 @@ This can briefly interrupt traffic. Core restores Xray from a saved, valid confi
 
 The panel update button checks newer stable **Core** releases, verifies checksum and architecture, backs up the previous executable and performs readiness checks with rollback on failure. Replacing assets under the same release version does not automatically trigger a reinstall. Updating Core from v1.0.0 preserves existing administrator credentials and does not automatically enable LAN HTTPS.
 
-**Important:** in v1.0.1, the standard panel update and installer option 1 update Core only, retaining the modified Xray. Joint in-place updates of both components are not yet implemented. Separate Xray updates are not recommended for users. Fresh installation or clean reinstall installs a compatible Core and modified Xray from the same release; during a clean reinstall, old settings remain in a private backup and are not restored automatically.
+**Important:** in v1.0.2, the standard panel update and installer option 1 update Core only, retaining the modified Xray. Joint in-place updates of both components are not yet implemented. Separate Xray updates are not recommended for users. Fresh installation or clean reinstall installs a compatible Core and modified Xray from the same release; during a clean reinstall, old settings remain in a private backup and are not restored automatically.
 
 | Purpose | Path |
 |---|---|
@@ -488,7 +494,7 @@ sudo bash install.sh --bundle .
 
 ### 8. Uninstall HydraRoute Core — step by step
 
-Uninstalling stops the dashboard and its proxy connections. Settings, subscriptions and databases are retained in a private backup. The script targets standard v1.0.0 and v1.0.1 installations. It refuses unknown units, systemd overrides, symlinks or nested mounts rather than removing unrelated configuration. The recognized stock LXC compatibility drop-in is preserved.
+Uninstalling stops the dashboard and its proxy connections. Settings, subscriptions and databases are retained in a private backup. The script targets standard v1.0.0–v1.0.2 installations. It refuses unknown units, systemd overrides, symlinks or nested mounts rather than removing unrelated configuration. The recognized stock LXC compatibility drop-in is preserved.
 
 **Step 1.** Open a terminal on the device running Core or its LXC console.
 

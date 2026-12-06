@@ -1,0 +1,86 @@
+name: Publish v1.0.2 after acceptance
+on:
+  push:
+    branches:
+      - release/v1.0.2
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: hrcore-release-v102
+  cancel-in-progress: false
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      core: ${{ steps.gate.outputs.core }}
+      lxc: ${{ steps.gate.outputs.lxc }}
+      docker: ${{ steps.gate.outputs.docker }}
+    steps:
+      - name: Require all acceptance workflows on the exact release commit
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")
+            result=$(jq -c '[.workflow_runs[] | select(.head_branch=="release/v1.0.2")] | sort_by(.id) | reverse | unique_by(.name)' <<< "$runs")
+            core=$(jq -c '[.[]|select(.name=="HydraRoute Core CI")][0]' <<< "$result")
+            lxc=$(jq -c '[.[]|select(.name=="Installer unprivileged LXC acceptance")][0]' <<< "$result")
+            docker=$(jq -c '[.[]|select(.name=="Docker container acceptance")][0]' <<< "$result")
+            printf 'Core: %s; LXC: %s; Docker: %s\n' "$(jq -r '.status' <<< "$core")" "$(jq -r '.status' <<< "$lxc")" "$(jq -r '.status' <<< "$docker")"
+            if jq -e -s 'all(.[]; .status=="completed")' <<< "$core $lxc $docker" >/dev/null; then
+              jq -e -s 'all(.[]; .conclusion=="success")' <<< "$core $lxc $docker" >/dev/null || { echo "Acceptance failed; no publication"; exit 1; }
+              printf 'core=%s\nlxc=%s\ndocker=%s\n' "$(jq -r '.id' <<< "$core")" "$(jq -r '.id' <<< "$lxc")" "$(jq -r '.id' <<< "$docker")" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "Acceptance not complete; no publication"
+          exit 1
+  publish:
+    needs: gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify accepted artifacts and publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CORE_RUN: ${{ needs.gate.outputs.core }}
+          LXC_RUN: ${{ needs.gate.outputs.lxc }}
+          DOCKER_RUN: ${{ needs.gate.outputs.docker }}
+        run: bash deploy/release/publish-v1.0.2.sh
+      - name: Publish accepted multi-architecture images to GHCR
+        continue-on-error: true
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image=ghcr.io/xenofan-git/hydraroute-core
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for arch in amd64 arm64; do
+            docker tag "hydraroute-core:v1.0.2-$arch" "$image:v1.0.2-$arch"
+            docker push "$image:v1.0.2-$arch"
+          done
+          docker manifest create "$image:v1.0.2" "$image:v1.0.2-amd64" "$image:v1.0.2-arm64"
+          docker manifest push --purge "$image:v1.0.2"
+          docker logout ghcr.io
+          export DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          docker manifest inspect "$image:v1.0.2" | jq -e '[.manifests[].platform.architecture]|sort==["amd64","arm64"]'
+          echo "Public GHCR manifest verified"

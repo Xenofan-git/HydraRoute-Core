@@ -1,7 +1,6 @@
 # HydraRoute Core in Docker / HydraRoute Core в Docker
 
-**Candidate installation method.** Use this guide from the matching source revision.
-A registry image is not assumed to be available until the separately accepted image is published.
+**Docker deployment for v1.0.2.** Verified release image archives can be loaded without Go or a registry account. Use the matching source revision for local builds.
 
 ## Русский
 
@@ -15,13 +14,19 @@ Core и собственный модифицированный Xray 26.11.9 (р
 
 ### 1. Установка
 
-На стадии разработки образ собирается из проверенного коммита исходного кода.
+Для установки готового образа используйте команду ниже. Требуются Docker Engine, Compose v2, curl, tar и sha256sum. Компиляция и Go не нужны.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+```
+
+Каталог установки по умолчанию: `$HOME/.local/share/hydraroute-core/docker`. Команда не заменяет существующий каталог. Для host networking передайте скрипту `--host-network`. Для новой локальной сборки из исходников используйте отдельную команду ниже.
 Установите Docker Engine, Compose v2, Git, Go (версия в go.mod) и curl на
 машине для сборки. Для готового опубликованного образа Go не потребуется.
 Из корня соответствующей версии репозитория:
 
 ```bash
-bash deploy/docker/install.sh
+HRCORE_IMAGE=hydraroute-core:local bash deploy/docker/install.sh
 ```
 
 Скрипт проверяет Docker и Compose, при необходимости собирает локальный образ
@@ -51,7 +56,7 @@ ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP
 **Bridge (по умолчанию)** — отдельное сетевое пространство контейнера, в котором
 Core слушает на loopback HTTP для healthcheck и на конкретном IPv4 интерфейса
 контейнера для HTTPS. Docker публикует только выбранный HTTPS-порт хоста.
-Для доступа по доверенной локальной сети создайте `deploy/docker/.env`
+Для доступа по доверенной локальной сети создайте `.env` в каталоге Compose
 до первого запуска (IP замените на фактический частный IPv4 хоста):
 
 ```dotenv
@@ -87,7 +92,7 @@ Compose-проекте. Например, приложение в такой с�
 
 **Host networking (явный альтернативный режим Linux):**
 ```bash
-bash deploy/docker/install.sh --host-network
+HRCORE_IMAGE=hydraroute-core:local bash deploy/docker/install.sh --host-network
 ```
 Панель по умолчанию: https://127.0.0.1:17891/.
 Для HTTPS на частном LAN IP укажите в .env `HR_PANEL_HOST`,
@@ -104,7 +109,7 @@ LAN к SOCKS5 необходим отдельно настроенный защ�
 
 ### 3. Управление, обновление и удаление
 
-Выполняйте команды из `deploy/docker`. Для host-режима добавляйте
+Выполняйте команды из каталога установки Compose (по умолчанию `$HOME/.local/share/hydraroute-core/docker`; для сборки из исходников — `deploy/docker`). Для host-режима добавляйте
 `-f compose.host.yaml` после `docker compose`.
 
 ```bash
@@ -128,11 +133,14 @@ docker compose up -d --wait
 коммита:
 ```bash
 bash build.sh hydraroute-core:local
-docker compose up -d --force-recreate --wait
+HRCORE_IMAGE=hydraroute-core:local docker compose up -d --force-recreate --wait
 ```
-Для опубликованного проверенного образа выберите новый тег через
-`HRCORE_IMAGE` в .env, выполните `docker compose pull core`, затем
-`docker compose up -d --wait`. Перед заменой сделайте резервную копию
+Для обновления из архива нового релиза скачайте архив вашей архитектуры и
+SHA256SUMS, проверьте хеш, выполните `docker load -i архив.tar.gz`, затем
+укажите новый тег `HRCORE_IMAGE=hydraroute-core:НОВАЯ_ВЕРСИЯ` в .env.
+После резервного копирования и проверки совместимости Compose запустите
+`docker compose up -d --wait`. Для доступного проверенного образа реестра
+можно вместо загрузки архива использовать `docker compose pull core`. Перед заменой сделайте резервную копию
 данных. Для отката используйте предыдущий проверенный образ; совместимость
 форматов данных при понижении версии требует отдельной проверки.
 
@@ -170,10 +178,10 @@ its license, build manifest and corresponding source. It runs as UID/GID
 10001 with a read-only root filesystem, no Linux capabilities, no privileged
 mode and no host Docker socket. No systemd is required.
 
-Build/install from a matching reviewed source checkout (Go from go.mod, Git,
+Install a verified release archive without Go using the one-line command in the Russian section above. For local builds, build/install from a matching reviewed source checkout (Go from go.mod, Git,
 curl and Docker required for a source build):
 ```bash
-bash deploy/docker/install.sh
+HRCORE_IMAGE=hydraroute-core:local bash deploy/docker/install.sh
 ```
 The installer creates an administrator interactively (default username
 hydraroutecore, no default password), preserves existing credentials, and
@@ -199,7 +207,7 @@ does not isolate networking from the host. Ensure ports are free and do not
 run a conflicting native Core. Use an independently secured transport to
 serve remote SOCKS5 clients. Do not expose unauthenticated SOCKS5 to the internet.
 
-Run Compose commands from deploy/docker (use -f compose.host.yaml for
+Run Compose commands from the installed Compose directory (or deploy/docker for source builds) (use -f compose.host.yaml for
 host mode). Named volume hydraroute-core_data stores the complete private
 state, credentials, subscription encryption key, certificate, configuration
 and GeoData; do not share it between running instances.
@@ -226,7 +234,7 @@ outside the initial container lifecycle smoke tests.
 ## Development acceptance
 
 ```bash
-bash deploy/docker/build.sh hydraroute-core:ci v1.0.1
+bash deploy/docker/build.sh hydraroute-core:ci v1.0.2
 bash tests/docker/smoke.sh bridge
 bash tests/docker/smoke.sh host
 ```

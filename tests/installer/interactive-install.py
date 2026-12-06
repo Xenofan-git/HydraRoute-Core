@@ -17,6 +17,11 @@ answers = [
     (b"Confirm password", secret + b"\n"),
 ]
 args = sys.argv[1:]
+if args[0] == "--docker":
+    args = args[1:]
+    answers = [(b"Administrator [hydraroutecore]:", b"\n"),
+               (b"Password (12", secret + b"\n"),
+               (b"Confirm password:", secret + b"\n")]
 if args[0] == "--default-login":
     args = args[1:]
     answers[1] = (b"Administrator login [hydraroutecore]:", b"\n")

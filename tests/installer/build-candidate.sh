@@ -11,7 +11,7 @@ test "${LAB_ARCH:-$arch}" = "$arch"
 # Native runner, pinned custom Xray from the stable release.
 curl -fsSL --retry 3 "https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.0/xray-linux-$arch" -o "$out/xray-linux-$arch"
 printf '%s  %s\n' "$digest" "$out/xray-linux-$arch" | sha256sum -c -
-CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-X hydraroute.local/core/internal/panelupdate.Version=v1.0.1' -o "$out/hrapi-linux-$arch" ./cmd/hrapi
+CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-X hydraroute.local/core/internal/panelupdate.Version=v1.0.2' -o "$out/hrapi-linux-$arch" ./cmd/hrapi
 cp deploy/systemd/hydraroute-{core,update}.service deploy/sysusers/hydraroute-core.conf deploy/uninstall.sh "$out/"
 (cd "$out"; sha256sum "hrapi-linux-$arch" "xray-linux-$arch" hydraroute-core.service hydraroute-update.service hydraroute-core.conf uninstall.sh > SHA256SUMS)
 bash deploy/install.sh --verify-only --bundle "$out"

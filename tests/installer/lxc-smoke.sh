@@ -143,7 +143,7 @@ attach getent ahostsv4 github.com >/dev/null || { echo "LAB_NETWORK_DNS_FAILED" 
 echo LAB_NETWORK_DNS_PASS
 attach bash -c 'command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && apt-get install -y --no-install-recommends curl ca-certificates)'
 # Candidate Core and pinned Xray are built/prepared by an earlier CI job.
-# No v1.0.1 release, draft or public download is needed.
+# No v1.0.2 release, draft or public download is needed.
 if [[ "$LAB_MODE" = offline ]]; then
  attach apt-get update
  attach apt-get install -y --no-install-recommends python3 openssl iproute2 util-linux mawk coreutils
@@ -165,7 +165,7 @@ else
  attach update-ca-certificates
  mkdir "$mirror_dir/files"
  cp -a "$LAB_BUNDLE/." "$mirror_dir/files/"
- sed 's@^release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.1$@release=https://10.0.3.1:18443@' deploy/install.sh > "$mirror_dir/files/install.sh"
+ sed 's@^release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2$@release=https://10.0.3.1:18443@' deploy/install.sh > "$mirror_dir/files/install.sh"
  test "$(diff -u deploy/install.sh "$mirror_dir/files/install.sh" | grep -c '^[+-]release=')" -eq 2
  python3 tests/installer/https-bundle.py "$mirror_dir/files" "$mirror_dir/server.crt" "$mirror_dir/server.key" >"$mirror_dir/https.log" 2>&1 &
  mirror_pid=$!

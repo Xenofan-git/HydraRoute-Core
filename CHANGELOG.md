@@ -1,3 +1,11 @@
+# v1.0.2 — 2026-12-06
+
+- Native Docker Engine and Compose deployment for Linux AMD64/ARM64, bridge and explicit host network modes.
+- Non-root, read-only container with persistent private state, native HTTPS, interactive administrator provisioning and exclusive volume lock.
+- Docker-specific update guidance; system updater disabled in containers.
+- Ready-to-load image archives, Docker installer and RU/EN instructions.
+- Modified Xray 26.11.9 (4e91203) unchanged.
+
 # v1.0.1 — 2026-12-05
 
 - XDrive client integration for Google Drive and Yandex Disk using Xray 26.11.9 (4e91203): native encrypted VLESS multiplex, private link import and credential replacement.

@@ -6,7 +6,7 @@ required. The default HTTP listener remains loopback-only.
 
 ## Установка и миграция
 
-Новая установка запрашивает имя администратора и пароль в терминале. В v1.0.1 логин по умолчанию — `hydraroutecore` (Enter); свой логин также допустим. Существующие учётные записи не меняются.
+Новая установка запрашивает имя администратора и пароль в терминале. В v1.0.2 логин по умолчанию — `hydraroutecore` (Enter); свой логин также допустим. Существующие учётные записи не меняются.
 Пароль: 12–1024 байта, без перевода строки. Стандартного пароля нет.
 В существующей установке **до замены рабочего бинарника** задайте пароль
 кандидату от имени пользователя службы (при нестандартной установке
@@ -49,7 +49,7 @@ unset HR_PASSWORD
 файлы доступны пользователю hydraroute, ключ не доступен посторонним.
 TLS 1.2+, явный Host, проверка Origin, Secure cookie. Wildcard IP запрещён.
 Рекомендуется доступ только через доверенную LAN или Tailscale и firewall.
-Сам Core не выпускает сертификаты и не изменяет firewall; установщик v1.0.1 создаёт локальный самоподписанный сертификат для выбранного LAN IP. Используйте порт
+Сам Core не выпускает сертификаты и не изменяет firewall; установщик v1.0.2 создаёт локальный самоподписанный сертификат для выбранного LAN IP. Используйте порт
 выше 1024 для стандартной службы без привилегий. После обновления
 сертификата перезапустите службу. Локальный HTTP healthz остаётся доступным,
 но на нативном HTTPS он требует входа.
@@ -63,7 +63,7 @@ healthz без необходимости и сохранять Cookie/Set-Cooki
 
 ## English summary
 
-Fresh installations prompt for the administrator username and password. In v1.0.1, press Enter to use the default username `hydraroutecore`, or enter your own. Existing credentials remain unchanged.
+Fresh installations prompt for the administrator username and password. In v1.0.2, press Enter to use the default username `hydraroutecore`, or enter your own. Existing credentials remain unchanged.
 Existing installations require explicit one-time provisioning before a
 binary swap; the command never replaces an existing account. All management
 routes require a server-side session. The local HTTP /healthz endpoint is
