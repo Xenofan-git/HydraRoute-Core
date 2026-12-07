@@ -1,0 +1,69 @@
+name: v1.0.2 remaining independent acceptance
+on:
+  push:
+    branches:
+      - acceptance/v102-remaining
+permissions:
+  contents: read
+jobs:
+  remaining:
+    name: ${{ matrix.case }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            case: geodata-negatives
+            digest: 08dfa66eaea9ef66493675fcc844b75c8e0633e669745ee9c7ab2ced5fca4435
+            core: 5e8e13e9c514fd6c059f178e6880ed84df9c7123fadb1a1596933f2a7ad18d67
+            xray: eb3a8528f9efb3984fdca6d09d9fb456d0fc471e0dfe49a253123337f3c2e9ce
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            case: recovery
+            digest: df56af275842daa3c986460d23a27ade69b53ee3c344936768bb4c0d1aefa8ce
+            core: 0992f81a9692c7d934025dc311612bb79e355c40bda06661ecec62eee7de1745
+            xray: 913432ba34b5775dbbfbaca5507f7e6c68ef6bfe1a44c1445bbd1d024d64301d
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load exact public release image and check both executables
+        env:
+          ARCH: ${{ matrix.arch }}
+          DIGEST: ${{ matrix.digest }}
+          CORE: ${{ matrix.core }}
+          XRAY: ${{ matrix.xray }}
+        run: |
+          set -euo pipefail
+          a="$RUNNER_TEMP/hrcore-$ARCH.tar.gz"
+          curl -fsSL --retry 3 "https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/hydraroute-core-docker-$ARCH.tar.gz" -o "$a"
+          printf '%s  %s\n' "$DIGEST" "$a" | sha256sum -c -
+          docker load -i "$a"
+          image=hydraroute-core:v1.0.2
+          test "$(docker image inspect -f '{{.Architecture}}' "$image")" = "$ARCH"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" = 69c51d29f3039ae6c20ee7e4b5ac4623badd3e17
+          docker run --rm --network none --no-healthcheck --entrypoint sha256sum "$image" /usr/local/libexec/hydraroute/hrapi /usr/local/libexec/hydraroute/xray > "$RUNNER_TEMP/elf-sha.txt"
+          grep -Fx "$CORE  /usr/local/libexec/hydraroute/hrapi" "$RUNNER_TEMP/elf-sha.txt"
+          grep -Fx "$XRAY  /usr/local/libexec/hydraroute/xray" "$RUNNER_TEMP/elf-sha.txt"
+      - name: AMD64 damaged or missing GeoData preserves last good route
+        if: matrix.case == 'geodata-negatives'
+        run: |
+          set -euo pipefail
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/acceptance-remaining/geo/geo.sh --negative-only 2>&1 | tee "$RUNNER_TEMP/remaining.log"
+          grep -Fx GEODATA_BAD_MISSING_LAST_GOOD_UNCHANGED_PASS "$RUNNER_TEMP/remaining.log"
+      - name: ARM64 network recovery, balancers, watchdog and stable state
+        if: matrix.case == 'recovery'
+        run: |
+          set -euo pipefail
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash tests/acceptance-remaining/recovery/run.sh 2>&1 | tee "$RUNNER_TEMP/remaining.log"
+          python3 tests/acceptance-remaining/recovery/check.py "$RUNNER_TEMP/remaining.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v102-remaining-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/elf-sha.txt
+            ${{ runner.temp }}/remaining.log
+          if-no-files-found: warn
+          retention-days: 14

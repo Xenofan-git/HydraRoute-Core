@@ -1,0 +1,15 @@
+{
+  "log":{"loglevel":"warning"},
+  "api":{"tag":"hr_api","services":["ObservatoryService","RoutingService"]},
+  "inbounds":[
+    {"tag":"hr_api_in","listen":"127.0.0.1","port":16285,"protocol":"dokodemo-door","settings":{"address":"127.0.0.1"}},
+    {"tag":"test-socks","listen":"127.0.0.1","port":16089,"protocol":"socks","settings":{"auth":"noauth"}}],
+  "outbounds":[
+    {"tag":"blocked","protocol":"blackhole"},
+    {"tag":"hr_api","protocol":"freedom"},
+    {"tag":"lab-node-a","protocol":"http","settings":{"servers":[{"address":"10.77.66.2","port":29981}]}},
+    {"tag":"lab-node-b","protocol":"http","settings":{"servers":[{"address":"10.77.66.2","port":29982}]}}],
+  "routing":{"domainStrategy":"AsIs","balancers":[{"tag":"lab-balance","selector":["lab-node-"],"strategy":{"type":"leastPing"},"fallbackTag":"blocked"}],
+    "rules":[{"type":"field","inboundTag":["hr_api_in"],"outboundTag":"hr_api"},{"type":"field","inboundTag":["test-socks"],"balancerTag":"lab-balance"}]},
+  "observatory":{"subjectSelector":["lab-node-"],"probeUrl":"http://10.77.66.2:29981/probe","probeInterval":"5s","enableConcurrency":true}
+}
