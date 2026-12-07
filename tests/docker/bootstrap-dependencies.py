@@ -16,6 +16,10 @@ mkdir -p "$HOME"
 printf ca >"$FIXTURE/ca"
 printf 'ID=%s\nVERSION_ID=%s\n' "$DISTRO" "$VERSION" >"$FIXTURE/os-release"
 TEST_EUID=0
+getent(){ if [[ "${BAD_HOME:-no}" = yes ]]; then return 2; fi; printf 'qa:x:0:0:qa:%s/home:/bin/bash\n' "$FIXTURE"; }
+if [[ "${UNSET_HOME:-no}" = yes ]]; then unset HOME; fi
+if [[ "${BAD_HOME:-no}" = yes ]]; then unset HOME; fi
+env(){ if [[ "$1" = LC_ALL=C ]]; then shift; "$@"; else builtin command env "$@"; fi; }
 command(){
  if [[ "$*" = "-v docker" ]]; then [[ "$ENGINE" = yes || -e "$FIXTURE/engine" ]]
  elif [[ "$*" = "-v dockerd" ]]; then return 1
@@ -28,7 +32,7 @@ cat(){ if [[ "$1" = /proc/1/comm ]]; then echo "${PID1:-systemd}"; else builtin 
 apt-get(){
  echo "APT $*" >>"$FIXTURE/actions"
  if [[ "$1" = -s ]]; then
-   if [[ "${PLAN:-safe}" = upgrade ]]; then echo 'Inst docker.io [1] (2)'; elif [[ "${PLAN:-safe}" = remove ]]; then echo 'Remv existing'; else echo 'Inst docker-compose (2.26)'; fi
+   if [[ "${PLAN:-safe}" = upgrade ]]; then echo 'Inst docker.io [1] (2)'; elif [[ "${PLAN:-safe}" = remove ]]; then echo 'Remv existing'; elif [[ "${PLAN:-safe}" = downgrade ]]; then echo '0 upgraded, 1 newly installed, 1 downgraded'; else echo 'Inst docker-compose (2.26)'; fi
  elif [[ "$1" = -y ]]; then
    touch "$FIXTURE/compose"
    if [[ " $* " = *" docker.io "* ]]; then touch "$FIXTURE/engine"; fi
@@ -51,7 +55,7 @@ docker(){
 def check(name,success,actions=None,error=None,**kw):
     with tempfile.TemporaryDirectory() as d:
         env=dict(os.environ,FIXTURE=d,DISTRO='debian',VERSION='13',ARCH='amd64',ENGINE='yes',COMPOSE='yes')
-        for k in ('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_CONFIG','PACKAGE','PLAN','PID1','WAIT','CONTEXT','DAEMON'):
+        for k in ('DOCKER_HOST','DOCKER_CONTEXT','DOCKER_CONFIG','PACKAGE','PLAN','PID1','WAIT','CONTEXT','DAEMON','UNSET_HOME','BAD_HOME','HRCORE_DOCKER_DIR'):
             env.pop(k,None)
         env.update(kw)
         script=fixture+'\n'+body+'\nprepare_docker\n'
@@ -81,5 +85,9 @@ check('no systemd refused',False,error='requires a Linux host with systemd',ENGI
 check('unsupported system not changed',False,error='supports Debian 13',ENGINE='no',COMPOSE='no',VERSION='12')
 check('unsupported CPU not changed',False,error='Unsupported package architecture',ENGINE='no',COMPOSE='no',ARCH='i386')
 check('old plugin not replaced automatically',False,error='must support up --wait',WAIT='no')
-check('APT upgrade refused',False,'APT -s',error='upgrade existing packages',ENGINE='no',COMPOSE='no',PLAN='upgrade')
-check('APT removal refused',False,'APT -s',error='upgrade existing packages',ENGINE='no',COMPOSE='no',PLAN='remove')
+check('fresh host dependency upgrade allowed',True,'APT -y',ENGINE='no',COMPOSE='no',PLAN='upgrade')
+check('existing engine upgrade refused',False,'APT -s',error='upgrade installed packages',COMPOSE='no',PACKAGE='docker.io',PLAN='upgrade')
+check('HOME unset resolved from account',True,UNSET_HOME='yes')
+check('HOME cannot be resolved',False,error='Cannot resolve',BAD_HOME='yes')
+check('APT removal refused',False,'APT -s',error='remove or downgrade packages',ENGINE='no',COMPOSE='no',PLAN='remove')
+check('APT downgrade refused',False,'APT -s',error='remove or downgrade packages',ENGINE='no',COMPOSE='no',PLAN='downgrade')

@@ -32,7 +32,7 @@ if [[ $(cat run-as) = sudo ]]; then
   chmod 0440 /etc/sudoers.d/99-hrcore-qa
   python3 interactive-install.py --docker sudo --preserve-env=HRCORE_DOCKER_DIR,HR_PANEL_HOST,HR_PANEL_BIND_IP,HR_PANEL_LISTEN_IP,HR_PANEL_PORT -H -u hrcoreqa bash launcher.sh
 else
-  python3 interactive-install.py --docker bash launcher.sh
+  env -u HOME python3 interactive-install.py --docker bash launcher.sh
 fi
 command -v curl
 systemctl is-active --quiet docker

@@ -22,7 +22,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: hrcore-docker-${{ github.ref }}
+  group: hrcore-docker-${{ github.ref }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'automatic' }}
   cancel-in-progress: true
 jobs:
   docker:

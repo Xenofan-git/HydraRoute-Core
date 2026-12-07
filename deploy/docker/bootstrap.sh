@@ -5,12 +5,23 @@ version=v1.0.2
 base="https://github.com/Xenofan-git/HydraRoute-Core/releases/download/$version"
 case "${1:-}" in ""|--host-network) ;; *) echo "Usage: $0 [--host-network]" >&2; exit 1;; esac
 test "$#" -le 1
-# Do not install packages, change a running engine or load an image for an
-# existing installation directory. The caller's Docker context is preserved.
+die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+# Cloud-init and minimal non-login shells may omit HOME. Resolve the effective
+# account rather than guessing /root or using the invoking user's directory.
+ensure_home(){
+ if [[ -z "${HOME:-}" ]]; then
+  local entry
+  entry=$(getent passwd "$EUID") || die 'Cannot resolve the current account home.'
+  IFS=: read -r _ _ _ _ _ HOME _ <<<"$entry"
+ fi
+ [[ "$HOME" = /* && -d "$HOME" ]] || die 'Current account HOME is not an existing absolute directory.'
+ export HOME
+}
+ensure_home
+# Refuse existing project directories before package installation or image load.
 dest="${HRCORE_DOCKER_DIR:-$HOME/.local/share/hydraroute-core/docker}"
 if [[ -e "$dest" || -L "$dest" ]]; then echo "Existing installation directory: $dest. Preserve it and follow the Docker update guide." >&2; exit 1; fi
 
-die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 installed(){ [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)" = installed ]]; }
 platform(){
  [[ -r /etc/os-release ]] || die 'Cannot detect Linux distribution.'
@@ -24,17 +35,24 @@ platform(){
 }
 apt_install(){
  local -a admin=()
+ local policy=$1; shift
  if (( EUID != 0 )); then command -v sudo >/dev/null || die 'Root or sudo is required to install missing packages.'; admin=(sudo); fi
  "${admin[@]}" apt-get update
- # Refuse removal/replacement of installed packages. Do not upgrade the
- # system or modify repository definitions on behalf of the user.
+ # Only install the requested packages and dependencies; never run upgrade,
+ # remove, autoremove or change repositories. A fresh host can require
+ # synchronized library updates (e.g. curl/libcurl on Ubuntu cloud images).
  local plan
- plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install "$@") || die 'APT cannot install the required packages without removals.'
- if grep -Eq '^Remv |^Inst [^ ]+ \[' <<<"$plan"; then
-  printf '%s\n' "$plan" >&2
-  die 'APT would remove or upgrade existing packages. Review the package plan manually.'
+ plan=$("${admin[@]}" env LC_ALL=C apt-get -s --no-remove --no-install-recommends install "$@") || die 'APT cannot install the required packages without removals.'
+ printf '%s\n' "$plan"
+ if grep -Eq '^Remv |^Purg |[1-9][0-9]* downgraded' <<<"$plan"; then
+  die 'APT would remove or downgrade packages. Review the package plan manually.'
  fi
- "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install "$@"
+ # When an engine already exists, even dependency upgrades may restart it.
+ # Do not change any installed package in that case.
+ if [[ "$policy" = existing ]] && grep -Eq '^Inst [^ ]+ \[' <<<"$plan"; then
+  die 'Existing Docker: APT would upgrade installed packages. Prepare dependencies manually.'
+ fi
+ "${admin[@]}" env LC_ALL=C apt-get -y --no-remove --no-install-recommends install "$@"
 }
 prepare_docker(){
  local -a missing=()
@@ -47,7 +65,9 @@ prepare_docker(){
  if [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then missing+=(ca-certificates); fi
  if (( ${#missing[@]} )); then
   platform
-  apt_install "${missing[@]}"
+  local policy=fresh
+  if command -v docker >/dev/null || command -v dockerd >/dev/null || [[ -e /var/lib/docker || -e /var/lib/containerd || -e /etc/docker || -e /var/run/docker.sock ]]; then policy=existing; fi
+  apt_install "$policy" "${missing[@]}"
  fi
  if ! command -v docker >/dev/null; then
   platform
@@ -67,7 +87,7 @@ prepare_docker(){
    exec sudo -H --preserve-env=HRCORE_DOCKER_DIR,HR_PANEL_HOST,HR_PANEL_PORT,HR_PANEL_BIND_IP,HR_PANEL_LISTEN_IP,HRCORE_IMAGE bash "$0" "$@"
   fi
   printf '%s\n' 'Installing Docker Engine and Compose from the existing distribution APT repositories.'
-  apt_install "${distro_engine[@]}" "$distro_compose"
+  apt_install fresh "${distro_engine[@]}" "$distro_compose"
   systemctl enable --now docker.service
  fi
  docker info >/dev/null || die 'Docker is installed but its daemon is unavailable or access was denied. Check the existing service/context and permissions; it was not restarted or replaced.'
@@ -79,7 +99,7 @@ prepare_docker(){
   elif installed docker.io || installed docker-cli; then compose_pkg="$distro_compose"
   else die 'Unrecognized Docker installation; install the matching Compose plugin manually.'
   fi
-  apt_install "$compose_pkg"
+  apt_install existing "$compose_pkg"
  fi
  docker compose version >/dev/null || die 'Docker Compose plugin is unavailable.'
  local compose_help

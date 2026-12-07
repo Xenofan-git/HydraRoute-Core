@@ -26,6 +26,8 @@ cleanup() {
   sudo lxc-attach -n "$name" -- journalctl -b -u systemd-networkd-wait-online --no-pager -n 80 || true
   sudo lxc-attach -n "$name" -- ss -lntp || true
   sudo lxc-attach -n "$name" -- journalctl -b -u hydraroute-core -u hydraroute-update --no-pager -n 100 || true
+  # Record the updater's local error reason, without the release body.
+  sudo lxc-attach -n "$name" -- python3 -c 'import json,socket; s=socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect("/run/hydraroute-update/agent.sock"); s.sendall(b"GET /status HTTP/1.0\r\nHost: localhost\r\n\r\n"); f=s.makefile("rb"); raw=f.read(); d=json.loads(raw.split(b"\r\n\r\n",1)[1]); print(json.dumps({k:d.get(k) for k in ("installed","available","phase","message")},ensure_ascii=False))' || true
   sudo journalctl -k -b --no-pager -n 250 | grep -Ei 'apparmor|denied|audit' | tail -60 || true
   sudo lxc-attach -n "$name" -- systemctl --failed --no-pager || true
   sudo lxc-attach -n "$name" -- journalctl -b -u systemd-networkd -u systemd-resolved --no-pager -n 80 || true
