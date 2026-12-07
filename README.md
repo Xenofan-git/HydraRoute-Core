@@ -8,6 +8,56 @@
 
 ## Русский
 
+### Быстрый старт — выберите способ установки
+
+**Выберите только один вариант. Не нужно выполнять все три команды.** Поддерживаются AMD64 (x86-64) и ARM64 (AArch64); архитектура определяется автоматически.
+
+| Вариант | Для кого | Где выполнить команду |
+|---|---|---|
+| A. Linux / LXC | Debian/Ubuntu, VPS, NanoPi/NanoPC, виртуальная машина или LXC в Proxmox | В терминале целевой ОС или самого LXC |
+| B. Docker Bridge | Docker с изолированной сетью контейнера (обычный вариант Docker) | На Linux-хосте с Docker |
+| C. Docker Host | Docker с доступом локальных приложений хоста к SOCKS5 и DNS через localhost | На Linux-хосте с Docker |
+
+#### A. Linux и LXC (Proxmox) — одна команда
+
+Рекомендуемый вариант, если вы не используете Docker. Нужны Debian/Ubuntu с работающим systemd, интернет и права root либо sudo. В Proxmox откройте консоль **самого Debian/Ubuntu LXC**, а не хоста Proxmox.
+
+```bash
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; if [[ $(cat /proc/1/comm) != systemd ]]; then echo "ERROR: A running Debian/Ubuntu system with systemd is required." >&2; exit 1; fi; missing=(); for item in curl:curl python3:python3 flock:util-linux runuser:util-linux awk:mawk sha256sum:coreutils od:coreutils tr:coreutils mktemp:coreutils install:coreutils ip:iproute2 openssl:openssl; do command -v "${item%%:*}" >/dev/null || missing+=("${item#*:}"); done; [[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates); if (( ${#missing[@]} )); then "${admin[@]}" apt-get update; "${admin[@]}" apt-get install -y --no-install-recommends "${missing[@]}"; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o "$f"; "${admin[@]}" bash "$f"'
+```
+
+Недостающие зависимости устанавливаются автоматически. Команда загружает `install.sh` из последнего стабильного релиза. Core и модифицированный Xray запускаются как системная служба; Docker не нужен.
+
+После установки выберите адрес панели (если предложен), задайте логин и пароль. Адрес панели выводится в терминале: HTTPS на выбранном частном IP с портом 17890, либо локальный HTTP при выборе localhost.
+
+[Подробная инструкция Linux и LXC](#native-install-ru).
+
+#### B. Docker Bridge — одна команда
+
+Вариант по умолчанию для Docker. Контейнер имеет отдельную сеть. **Сначала на хосте должны быть установлены Docker Engine, Docker Compose v2, curl, tar и sha256sum.** Docker и Compose этот загрузчик сам не устанавливает. Выполняйте команду от пользователя с доступом к Docker либо от root.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+```
+
+После ввода логина и пароля установщик запустит контейнер. Панель по умолчанию доступна на хосте по адресу https://127.0.0.1:17890/. SOCKS5 и DNS доступны внутри сетевого пространства контейнера, а не напрямую из LAN.
+
+#### C. Docker Host — одна команда
+
+Выберите этот режим, если локальным приложениям Linux-хоста нужен доступ к SOCKS5 и DNS Core на localhost. Требования те же, что для Bridge. Не запускайте одновременно конфликтующую нативную установку или второй экземпляр Docker.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
+```
+
+Панель по умолчанию: https://127.0.0.1:17891/. Контейнер использует сеть хоста. Перед запуском проверьте свободные порты.
+
+**Важно для обоих вариантов Docker:** если нужен вход из доверенной локальной сети, задайте параметры частного IP до установки по [подробной инструкции Docker](#docker-install-ru). Не открывайте панель или SOCKS5 в публичный интернет. Установщик использует готовые образы релиза v1.0.2; компиляция не требуется. Настройки хранятся в постоянном томе. Обновление выполняется заменой образа, а не системным агентом обновления Linux.
+
+[Подготовка Docker, настройка LAN, управление, обновление и удаление](#docker-install-ru).
+
+---
+
 ### О проекте
 
 **HydraRoute Core** — самостоятельная система управления прокси-подключениями, балансировкой и раздельной маршрутизацией для Debian и Ubuntu. Она рассчитана на одноплатные компьютеры (NanoPi, NanoPC и другие ARM64-устройства), обычные компьютеры и серверы AMD64. Не требует KeeneticOS или Entware.
@@ -25,6 +75,8 @@
 **Важно: Xray модифицирован специально для HydraRoute Core.** В комплекте используется собственная сборка Xray 26.11.9, ревизия `4e91203`, с адаптивным Observatory, ускоренным восстановлением после обрыва WAN и дополнительными механизмами мониторинга. Не заменяйте её стандартным Xray-core и не обновляйте через сторонние установщики: совместимость не гарантируется. Используйте только сборки из официальных релизов этого проекта. Исходный код модифицированного ядра, лицензия MPL-2.0 и манифест сборки включены в релиз.
 
 Core не меняет системные маршруты, сетевые интерфейсы, firewall или системный DNS. Подключение роутера или приложений к его SOCKS5 настраивается отдельно. Опциональный SmartDNS — отдельная зависимость, не входит в базовый установщик.
+
+<a name="native-install-ru"></a>
 
 ### 1. Установка Linux и LXC (Proxmox) — пошаговая инструкция
 
@@ -264,6 +316,8 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 
 Если появилось сообщение `HydraRoute Core standard installation not found.`, штатной установки не обнаружено. При сообщении `ERROR:` сохраните ошибку и не удаляйте каталоги вручную до выяснения причины.
 
+<a name="docker-install-ru"></a>
+
 ### Docker — установка готового образа
 
 **1. Подготовьте Linux-хост.** Поддерживаются AMD64 и ARM64, Docker Engine и Docker Compose v2. Установите Docker по [официальной инструкции](https://docs.docker.com/engine/install/) для вашей ОС. Нужны curl, tar и sha256sum. Проверьте доступ к Docker (выполняйте последующие команды от пользователя, уже имеющего доступ к Docker, либо из root-консоли):
@@ -324,6 +378,56 @@ docker compose logs -f core
 
 ## English
 
+### Quick start — choose your installation method
+
+**Choose just one option. Do not run all three commands.** AMD64 (x86-64) and ARM64 (AArch64) are supported with automatic architecture detection.
+
+| Option | Choose it for | Where to run the command |
+|---|---|---|
+| A. Linux / LXC | Debian/Ubuntu, VPS, NanoPi/NanoPC, VM or Proxmox LXC | In the target OS terminal or the LXC console |
+| B. Docker Bridge | Docker with an isolated container network (standard Docker option) | On the Linux Docker host |
+| C. Docker Host | Host applications that need local SOCKS5 and DNS access | On the Linux Docker host |
+
+#### A. Linux and LXC (Proxmox) — one command
+
+Recommended if you do not use Docker. Requires Debian/Ubuntu with systemd, internet access and root or sudo privileges. On Proxmox, use the **Debian/Ubuntu LXC console**, not the Proxmox host shell.
+
+```bash
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; if [[ $(cat /proc/1/comm) != systemd ]]; then echo "ERROR: A running Debian/Ubuntu system with systemd is required." >&2; exit 1; fi; missing=(); for item in curl:curl python3:python3 flock:util-linux runuser:util-linux awk:mawk sha256sum:coreutils od:coreutils tr:coreutils mktemp:coreutils install:coreutils ip:iproute2 openssl:openssl; do command -v "${item%%:*}" >/dev/null || missing+=("${item#*:}"); done; [[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates); if (( ${#missing[@]} )); then "${admin[@]}" apt-get update; "${admin[@]}" apt-get install -y --no-install-recommends "${missing[@]}"; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/latest/download/install.sh -o "$f"; "${admin[@]}" bash "$f"'
+```
+
+Missing dependencies are installed automatically. This command downloads `install.sh` from the latest stable release. Core and modified Xray run as a system service; Docker is not required.
+
+Select the dashboard address if prompted, then set the administrator username and password. The installer prints the dashboard URL: HTTPS on the selected private IP, port 17890, or local HTTP in localhost mode.
+
+[Detailed Linux and LXC instructions](#native-install-en).
+
+#### B. Docker Bridge — one command
+
+The default Docker mode uses an isolated container network. **Install Docker Engine, Docker Compose v2, curl, tar and sha256sum on the host first.** This bootstrap does not install Docker or Compose itself. Run it as root or as a user with Docker access.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+```
+
+After setting the username and password, the installer starts the container. By default the dashboard is available on the host at https://127.0.0.1:17890/. SOCKS5 and DNS are accessible within the container network namespace, not directly from the LAN.
+
+#### C. Docker Host — one command
+
+Use this mode when Linux host applications need access to Core's SOCKS5 and DNS through localhost. Requirements are the same as for Bridge. Do not run a conflicting native installation or a second conflicting Docker instance.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
+```
+
+Default dashboard: https://127.0.0.1:17891/. The container uses the host network. Check that the required ports are free before installation.
+
+**Important for both Docker modes:** for trusted LAN dashboard access, set the private IP variables before installation as described in the [detailed Docker guide](#docker-install-en). Never expose the dashboard or SOCKS5 to the public internet. The installer uses prebuilt v1.0.2 release images; no compilation is needed. Settings persist in a named volume. Updates use image replacement, not the native Linux update agent.
+
+[Docker preparation, LAN configuration, management, updates and removal](#docker-install-en).
+
+---
+
 ### About the project
 
 **HydraRoute Core** is a standalone proxy connection manager, load balancer and split-routing service for Debian and Ubuntu. It targets ARM64 single-board computers (NanoPi, NanoPC and others) as well as AMD64 computers and servers. It does not require KeeneticOS or Entware.
@@ -341,6 +445,8 @@ The project builds on the ideas of **[HydraRoute Neo for Keenetic / Entware](htt
 **Important: Xray is modified specifically for HydraRoute Core.** The package includes a custom Xray 26.11.9 build, revision `4e91203`, with adaptive Observatory, faster WAN recovery and additional monitoring mechanisms. Do not replace it with stock Xray-core or update it through third-party installers: compatibility is not guaranteed. Use only builds distributed in this project's official releases. The corresponding modified source, MPL-2.0 license and build manifest are included.
 
 Core does not change host routes, interfaces, firewall or system DNS. Router/application integration with its SOCKS5 endpoints is configured separately. Optional SmartDNS is a separate dependency, not included in the base installer.
+
+<a name="native-install-en"></a>
 
 ### 1. Linux and LXC (Proxmox) installation — step by step
 
@@ -579,6 +685,8 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 Both services should be inactive and their standard unit definitions absent. The uninstaller retains the hydraroute system account, APT dependencies, other applications, unrelated Xray instances, system logs and network settings. For a fresh reinstall, run the installation command in section 1. The old data remains in the backup and is not restored automatically.
 
 If you see `HydraRoute Core standard installation not found.`, there is no standard installation to remove. If you see `ERROR:`, retain the error and do not manually delete directories until the cause is understood.
+
+<a name="docker-install-en"></a>
 
 ### Docker — install a published image
 
