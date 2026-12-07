@@ -120,7 +120,13 @@ for required in install.sh compose.yaml compose.host.yaml; do
  [[ -f "$stage/$required" && ! -L "$stage/$required" ]] || { echo "Incomplete Compose bundle: $required" >&2; exit 1; }
 done
 bash -n "$stage/install.sh"
-mv -T -n -- "$stage" "$dest"
+# GNU mv releases differ in whether a no-clobber refusal returns 0 or 1.
+if ! mv -T -n -- "$stage" "$dest"; then
+ if [[ -e "$dest" || -L "$dest" ]]; then
+  die "Installation directory appeared concurrently; no files replaced: $dest"
+ fi
+ die "Cannot move the verified Compose directory into place: $dest"
+fi
 if [[ -d "$stage" ]]; then
  echo "Installation directory appeared concurrently; no files replaced: $dest" >&2
  exit 1

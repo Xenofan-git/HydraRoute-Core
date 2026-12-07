@@ -53,7 +53,7 @@ cloud={'hostname':'hrcore-docker-qa','manage_etc_hosts':True,'ssh_pwauth':False,
 (dest/'meta-data').write_text('instance-id: hrcore-docker-qa\nlocal-hostname: hrcore-docker-qa\n')
 PY
 cloud-localds "$d/seed.img" "$d/user-data" "$d/meta-data"
-common=(-smp 2 -m 3072 -display none -monitor none -serial stdio -no-reboot -drive "if=virtio,format=qcow2,file=$d/run.qcow2" -drive "if=virtio,format=raw,readonly=on,file=$d/seed.img" -netdev user,id=n0 -device virtio-net-pci,netdev=n0)
+common=(-smp 2 -m 3072 -display none -monitor none -serial stdio -no-reboot -drive "if=virtio,format=qcow2,file=$d/run.qcow2" -drive "if=virtio,format=raw,readonly=on,file=$d/seed.img" -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile=)
 if [[ "$arch" = amd64 ]]; then
  timeout 1500 qemu-system-x86_64 -machine q35 -accel tcg,thread=multi -cpu max "${common[@]}" 2>&1 | tee "$d/console.log"
 else
