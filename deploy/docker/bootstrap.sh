@@ -5,16 +5,93 @@ version=v1.0.2
 base="https://github.com/Xenofan-git/HydraRoute-Core/releases/download/$version"
 case "${1:-}" in ""|--host-network) ;; *) echo "Usage: $0 [--host-network]" >&2; exit 1;; esac
 test "$#" -le 1
-for cmd in docker curl sha256sum tar awk mktemp mv; do command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 1; }; done
-docker info >/dev/null
-docker compose version >/dev/null
+# Do not install packages, change a running engine or load an image for an
+# existing installation directory. The caller's Docker context is preserved.
+dest="${HRCORE_DOCKER_DIR:-$HOME/.local/share/hydraroute-core/docker}"
+if [[ -e "$dest" || -L "$dest" ]]; then echo "Existing installation directory: $dest. Preserve it and follow the Docker update guide." >&2; exit 1; fi
+
+die(){ printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+installed(){ [[ "$(dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null || true)" = installed ]]; }
+platform(){
+ [[ -r /etc/os-release ]] || die 'Cannot detect Linux distribution.'
+ . /etc/os-release
+ case "${ID:-}:${VERSION_ID:-}" in
+  debian:13) distro_compose=docker-compose; distro_engine=(docker.io docker-cli);;
+  ubuntu:24.04|ubuntu:26.04) distro_compose=docker-compose-v2; distro_engine=(docker.io);;
+  *) die 'Automatic Docker package setup supports Debian 13 and Ubuntu 24.04/26.04. Install Docker Engine and Compose v2 manually on other systems.';;
+ esac
+ case "$(dpkg --print-architecture)" in amd64|arm64) ;; *) die 'Unsupported package architecture';; esac
+}
+apt_install(){
+ local -a admin=()
+ if (( EUID != 0 )); then command -v sudo >/dev/null || die 'Root or sudo is required to install missing packages.'; admin=(sudo); fi
+ "${admin[@]}" apt-get update
+ # Refuse removal/replacement of installed packages. Do not upgrade the
+ # system or modify repository definitions on behalf of the user.
+ local plan
+ plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install "$@") || die 'APT cannot install the required packages without removals.'
+ if grep -Eq '^Remv |^Inst [^ ]+ \[' <<<"$plan"; then
+  printf '%s\n' "$plan" >&2
+  die 'APT would remove or upgrade existing packages. Review the package plan manually.'
+ fi
+ "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install "$@"
+}
+prepare_docker(){
+ local -a missing=()
+ local pair
+ # A fully provisioned host follows the original path, including a working
+ # rootless/remote engine. It does not need APT, systemd or root.
+ for pair in curl:curl sha256sum:coreutils tar:tar gzip:gzip awk:mawk mktemp:coreutils mv:coreutils dirname:coreutils mkdir:coreutils rm:coreutils; do
+  command -v "${pair%%:*}" >/dev/null || missing+=("${pair#*:}")
+ done
+ if [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then missing+=(ca-certificates); fi
+ if (( ${#missing[@]} )); then
+  platform
+  apt_install "${missing[@]}"
+ fi
+ if ! command -v docker >/dev/null; then
+  platform
+  [[ -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}${DOCKER_CONFIG:-}" ]] || die 'Custom Docker endpoint configured; install the matching client manually.'
+  # A fresh host only. Never take over an existing container runtime or an
+  # installation whose CLI is missing. Do not purge any packages or data.
+  local pkg
+  for pkg in docker.io docker-ce docker-ce-cli docker-cli docker-compose docker-compose-v2 docker-compose-plugin podman-docker containerd containerd.io runc; do
+   ! installed "$pkg" || die "Existing runtime package $pkg; repair/install Docker manually."
+  done
+  [[ ! -e /var/lib/docker && ! -e /var/lib/containerd && ! -e /etc/docker && ! -S /var/run/docker.sock && ! -e "$HOME/.local/share/docker" && ! -e "$HOME/.docker" ]] || die 'Existing Docker/runtime data found; automatic installation refused.'
+  ! command -v dockerd >/dev/null || die 'An existing Docker daemon binary was found; repair the installation manually.'
+  [[ "$(cat /proc/1/comm)" = systemd ]] || die 'Fresh Docker installation requires a Linux host with systemd. Do not run this inside an ordinary container.'
+  if (( EUID != 0 )); then
+   command -v sudo >/dev/null || die 'Run as root or install sudo.'
+   printf '%s\n' 'Docker is absent. Installing the system engine with sudo; the new Compose project will belong to root.'
+   exec sudo -H --preserve-env=HRCORE_DOCKER_DIR,HR_PANEL_HOST,HR_PANEL_PORT,HR_PANEL_BIND_IP,HR_PANEL_LISTEN_IP,HRCORE_IMAGE bash "$0" "$@"
+  fi
+  printf '%s\n' 'Installing Docker Engine and Compose from the existing distribution APT repositories.'
+  apt_install "${distro_engine[@]}" "$distro_compose"
+  systemctl enable --now docker.service
+ fi
+ docker info >/dev/null || die 'Docker is installed but its daemon is unavailable or access was denied. Check the existing service/context and permissions; it was not restarted or replaced.'
+ if ! docker compose version >/dev/null 2>&1; then
+  platform
+  [[ -z "${DOCKER_HOST:-}${DOCKER_CONTEXT:-}" && "$(docker context show)" = default ]] || die 'Custom Docker context; install the matching Compose plugin manually.'
+  local compose_pkg
+  if installed docker-ce-cli; then compose_pkg=docker-compose-plugin
+  elif installed docker.io || installed docker-cli; then compose_pkg="$distro_compose"
+  else die 'Unrecognized Docker installation; install the matching Compose plugin manually.'
+  fi
+  apt_install "$compose_pkg"
+ fi
+ docker compose version >/dev/null || die 'Docker Compose plugin is unavailable.'
+ local compose_help
+ compose_help=$(docker compose up --help) || die 'Docker Compose is not functional.'
+ [[ "$compose_help" == *--wait* && "$compose_help" == *--wait-timeout* ]] || die 'Docker Compose must support up --wait and --wait-timeout. Upgrade the plugin manually.'
+}
+prepare_docker "$@"
 case "$(docker info --format '{{.Architecture}}')" in
  x86_64|amd64) arch=amd64;;
  aarch64|arm64) arch=arm64;;
- *) echo "Unsupported Docker server architecture" >&2; exit 1;;
+ *) die 'Unsupported Docker server architecture';;
 esac
-dest="${HRCORE_DOCKER_DIR:-$HOME/.local/share/hydraroute-core/docker}"
-if [[ -e "$dest" || -L "$dest" ]]; then echo "Existing installation directory: $dest. Preserve it and follow the Docker update guide." >&2; exit 1; fi
 work=$(mktemp -d)
 stage=
 cleanup(){ rm -rf -- "$work"; if [[ -n "$stage" ]]; then rm -rf -- "$stage"; fi; }

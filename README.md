@@ -34,10 +34,10 @@ bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; admin=(); if (( EUID != 0
 
 #### B. Docker Bridge — одна команда
 
-Вариант по умолчанию для Docker. Контейнер имеет отдельную сеть. **Сначала на хосте должны быть установлены Docker Engine, Docker Compose v2, curl, tar и sha256sum.** Docker и Compose этот загрузчик сам не устанавливает. Выполняйте команду от пользователя с доступом к Docker либо от root.
+Вариант по умолчанию для Docker. Контейнер имеет отдельную сеть. На чистых **Debian 13, Ubuntu 24.04/26.04 (AMD64/ARM64)** команда сама проверяет и устанавливает отсутствующие Docker Engine, Compose и утилиты из настроенных APT-репозиториев. Нужны интернет, systemd и права root либо sudo. Если Docker уже работает, он сохраняется.
 
 ```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install curl ca-certificates); if grep -Eq "^Remv |^Inst [^ ]+ \\[" <<<"$plan"; then echo "APT requires changes to existing packages; review manually." >&2; exit 1; fi; "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
 ```
 
 После ввода логина и пароля установщик запустит контейнер. Панель по умолчанию доступна на хосте по адресу https://127.0.0.1:17890/. SOCKS5 и DNS доступны внутри сетевого пространства контейнера, а не напрямую из LAN.
@@ -47,7 +47,7 @@ bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsS
 Выберите этот режим, если локальным приложениям Linux-хоста нужен доступ к SOCKS5 и DNS Core на localhost. Требования те же, что для Bridge. Не запускайте одновременно конфликтующую нативную установку или второй экземпляр Docker.
 
 ```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install curl ca-certificates); if grep -Eq "^Remv |^Inst [^ ]+ \\[" <<<"$plan"; then echo "APT requires changes to existing packages; review manually." >&2; exit 1; fi; "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
 ```
 
 Панель по умолчанию: https://127.0.0.1:17891/. Контейнер использует сеть хоста. Перед запуском проверьте свободные порты.
@@ -320,7 +320,9 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 
 ### Docker — установка готового образа
 
-**1. Подготовьте Linux-хост.** Поддерживаются AMD64 и ARM64, Docker Engine и Docker Compose v2. Установите Docker по [официальной инструкции](https://docs.docker.com/engine/install/) для вашей ОС. Нужны curl, tar и sha256sum. Проверьте доступ к Docker (выполняйте последующие команды от пользователя, уже имеющего доступ к Docker, либо из root-консоли):
+**1. Подготовьте Linux-хост.** На чистых Debian 13 и Ubuntu 24.04/26.04 с systemd (AMD64/ARM64) однострочная команда ниже автоматически установит отсутствующие Docker Engine, Compose и утилиты через APT. Для установки пакетов нужны root/sudo и настроенные репозитории ОС. На других Linux, включая Debian 12, установите Docker и Compose с поддержкой `up --wait` по [официальной инструкции](https://docs.docker.com/engine/install/) заранее. Уже работающий Docker не заменяется; недоступный демон, конфликтующие пакеты или необходимость обновления существующих пакетов останавливают установку с диагностикой. Первый запуск нового системного Docker может настроить собственные сетевые правила.
+
+Если Docker уже установлен, необязательно, но можно проверить его доступность:
 
 ```bash
 docker info
@@ -332,13 +334,13 @@ docker compose version
 **Bridge (по умолчанию)** — отдельная сеть контейнера, панель доступна локально по https://127.0.0.1:17890/.
 
 ```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install curl ca-certificates); if grep -Eq "^Remv |^Inst [^ ]+ \\[" <<<"$plan"; then echo "APT requires changes to existing packages; review manually." >&2; exit 1; fi; "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
 ```
 
 **Host (альтернатива)** — контейнер использует сеть Linux-хоста, локальные приложения могут использовать SOCKS5 и DNS Core на 127.0.0.1. Панель по умолчанию https://127.0.0.1:17891/. Убедитесь, что порты свободны; не запускайте конфликтующую нативную установку.
 
 ```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install curl ca-certificates); if grep -Eq "^Remv |^Inst [^ ]+ \\[" <<<"$plan"; then echo "APT requires changes to existing packages; review manually." >&2; exit 1; fi; "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
 ```
 
 Для доступа к HTTPS-панели из доверенной LAN **до установки** экспортируйте переменные с фактическим частным IPv4 хоста (адрес ниже — пример):
@@ -349,7 +351,7 @@ bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsS
 
 **3. Создайте администратора.** Введите логин (Enter — `hydraroutecore`), новый пароль длиной 12–1024 байта и подтверждение. Пароля по умолчанию нет. Установщик выводит HTTPS-адрес, отпечаток сертификата и состояние контейнера. Сверьте отпечаток перед входом. Для удалённого доступа к локальной Bridge-панели используйте SSH-туннель, например `ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP`, затем откройте https://127.0.0.1:17890/. Для Host используйте порт 17891 с обеих сторон.
 
-**4. Управление.** Каталог по умолчанию `$HOME/.local/share/hydraroute-core/docker` (либо указанный через HRCORE_DOCKER_DIR). Команды ниже для Bridge; для Host добавляйте `-f compose.host.yaml` после `docker compose` во всех командах.
+**4. Управление.** При первой автоматической установке Docker через sudo проект принадлежит root; для управления откройте root-консоль (`sudo -i`). Скрипт не добавляет пользователей в группу docker. При уже доступном Docker используется текущая учётная запись. Каталог по умолчанию `$HOME/.local/share/hydraroute-core/docker` (либо указанный через HRCORE_DOCKER_DIR). Команды ниже для Bridge; для Host добавляйте `-f compose.host.yaml` после `docker compose` во всех командах.
 
 ```bash
 cd "$HOME/.local/share/hydraroute-core/docker"
@@ -404,10 +406,10 @@ Select the dashboard address if prompted, then set the administrator username an
 
 #### B. Docker Bridge — one command
 
-The default Docker mode uses an isolated container network. **Install Docker Engine, Docker Compose v2, curl, tar and sha256sum on the host first.** This bootstrap does not install Docker or Compose itself. Run it as root or as a user with Docker access.
+The default Docker mode uses an isolated container network. On a clean **Debian 13 or Ubuntu 24.04/26.04 host (AMD64/ARM64)** the command detects and installs missing Docker Engine, Compose and utilities from configured APT repositories. Internet access, systemd and root or sudo are required for provisioning. A working Docker installation is retained.
 
 ```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install curl ca-certificates); if grep -Eq "^Remv |^Inst [^ ]+ \\[" <<<"$plan"; then echo "APT requires changes to existing packages; review manually." >&2; exit 1; fi; "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
 ```
 
 After setting the username and password, the installer starts the container. By default the dashboard is available on the host at https://127.0.0.1:17890/. SOCKS5 and DNS are accessible within the container network namespace, not directly from the LAN.
@@ -417,7 +419,7 @@ After setting the username and password, the installer starts the container. By 
 Use this mode when Linux host applications need access to Core's SOCKS5 and DNS through localhost. Requirements are the same as for Bridge. Do not run a conflicting native installation or a second conflicting Docker instance.
 
 ```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install curl ca-certificates); if grep -Eq "^Remv |^Inst [^ ]+ \\[" <<<"$plan"; then echo "APT requires changes to existing packages; review manually." >&2; exit 1; fi; "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
 ```
 
 Default dashboard: https://127.0.0.1:17891/. The container uses the host network. Check that the required ports are free before installation.
@@ -690,7 +692,9 @@ If you see `HydraRoute Core standard installation not found.`, there is no stand
 
 ### Docker — install a published image
 
-**1. Prepare the Linux host.** AMD64 and ARM64 are supported. Install Docker Engine and Compose v2 using the [official instructions](https://docs.docker.com/engine/install/). curl, tar and sha256sum are required. Run the following commands with an account that already has Docker access, or from a root console:
+**1. Prepare the Linux host.** On clean Debian 13 and Ubuntu 24.04/26.04 systems with systemd (AMD64/ARM64), the one-line command below automatically installs missing Docker Engine, Compose and utilities through APT. Package installation requires root/sudo and configured distribution repositories. On other Linux distributions, including Debian 12, install Docker and Compose supporting `up --wait` first using the [official instructions](https://docs.docker.com/engine/install/). A working Docker installation is retained; an inaccessible daemon, conflicting packages or a package plan requiring upgrades stops setup with diagnostics. A newly installed system Docker daemon may configure its own networking rules.
+
+If Docker is already installed, you can optionally check access:
 
 ```bash
 docker info
@@ -702,13 +706,13 @@ docker compose version
 **Bridge (default):** isolated container network, local HTTPS dashboard at https://127.0.0.1:17890/.
 
 ```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install curl ca-certificates); if grep -Eq "^Remv |^Inst [^ ]+ \\[" <<<"$plan"; then echo "APT requires changes to existing packages; review manually." >&2; exit 1; fi; "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
 ```
 
 **Host (alternative):** Linux host networking, local host applications can use Core's loopback SOCKS5/DNS. Default panel: https://127.0.0.1:17891/. Check for port conflicts and do not run a conflicting native installation.
 
 ```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" apt-get -s --no-remove --no-install-recommends install curl ca-certificates); if grep -Eq "^Remv |^Inst [^ ]+ \\[" <<<"$plan"; then echo "APT requires changes to existing packages; review manually." >&2; exit 1; fi; "${admin[@]}" apt-get -y --no-remove --no-upgrade --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
 ```
 
 For trusted LAN HTTPS access, export variables **before installation**, replacing the example with the host's actual private IPv4:
@@ -719,7 +723,7 @@ Persist the selected network variables in the installed bundle's `.env` without 
 
 **3. Set up the administrator.** Press Enter for `hydraroutecore` or choose a username, enter and confirm a password of 12–1024 bytes. There is no default password. Verify the printed HTTPS certificate fingerprint before login. For remote access to the default local Bridge dashboard, use `ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP`, then open https://127.0.0.1:17890/. In Host mode use port 17891 on both sides.
 
-**4. Manage the container.** The default Compose directory is `$HOME/.local/share/hydraroute-core/docker` (or HRCORE_DOCKER_DIR). These examples use Bridge; for Host add `-f compose.host.yaml` after `docker compose` in every command.
+**4. Manage the container.** When Docker is provisioned automatically through sudo, the project belongs to root; use a root shell (`sudo -i`) to manage it. The installer never adds users to the docker group. With an accessible existing Docker engine, the current user is retained. The default Compose directory is `$HOME/.local/share/hydraroute-core/docker` (or HRCORE_DOCKER_DIR). These examples use Bridge; for Host add `-f compose.host.yaml` after `docker compose` in every command.
 
 ```bash
 cd "$HOME/.local/share/hydraroute-core/docker"

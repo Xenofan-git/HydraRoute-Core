@@ -11,7 +11,8 @@ with tempfile.TemporaryDirectory() as tmp:
         p=fake/filename;p.write_text("#!/bin/bash\nset -eu\n"+text);p.chmod(0o700)
     exe("docker", '''case "${1:-}" in
 info) [[ "$#" = 1 ]] || printf 'x86_64\\n';;
-compose|load) ;;
+compose) if [[ "${2:-}" = up ]]; then echo "--wait --wait-timeout"; fi;;
+load) ;;
 image) case "$4" in *Architecture*) echo amd64;; *version*) echo v1.0.2;; *) exit 99;; esac;;
 *) exit 99;;
 esac

@@ -1,0 +1,42 @@
+name: Docker one-command fresh host acceptance
+on:
+  push:
+    branches:
+      - feature/docker-auto-deps
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provisioning-logic:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          bash -n deploy/docker/bootstrap.sh
+          python3 tests/docker/bootstrap-dependencies.py
+          python3 tests/docker/bootstrap-atomic.py
+          python3 tests/docker/bootstrap-lifecycle.py
+  fresh-host:
+    name: ${{ matrix.distro }} ${{ matrix.arch }} ${{ matrix.mode }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {distro: debian13, arch: amd64, runner: ubuntu-24.04, mode: bridge, who: sudo}
+          - {distro: debian13, arch: arm64, runner: ubuntu-24.04-arm, mode: host, who: root}
+          - {distro: ubuntu2404, arch: amd64, runner: ubuntu-24.04, mode: host, who: root}
+          - {distro: ubuntu2404, arch: arm64, runner: ubuntu-24.04-arm, mode: bridge, who: root}
+          - {distro: ubuntu2604, arch: amd64, runner: ubuntu-24.04, mode: bridge, who: root}
+          - {distro: ubuntu2604, arch: arm64, runner: ubuntu-24.04-arm, mode: host, who: root}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/docker/fresh-host-vm.sh ${{ matrix.arch }} ${{ matrix.distro }} ${{ matrix.mode }} ${{ matrix.who }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: docker-fresh-${{ matrix.distro }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/hrcore-fresh-vm/console.log
+          if-no-files-found: warn
+          retention-days: 7

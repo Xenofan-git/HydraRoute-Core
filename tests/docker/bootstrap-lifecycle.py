@@ -29,7 +29,8 @@ with tempfile.TemporaryDirectory() as work:
     write_exec(bin_dir / "docker", '''
 case "$1" in
   info) [[ "$#" = 1 ]] || printf 'aarch64\\n' ;;
-  compose|load) ;;
+  compose) if [[ "${2:-}" = up ]]; then echo "--wait --wait-timeout"; fi;;
+load) ;;
   image) case "$4" in *Architecture*) echo arm64;; *version*) echo v1.0.2;; *) exit 99;; esac ;;
   *) exit 99 ;;
 esac
