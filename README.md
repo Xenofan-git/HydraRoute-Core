@@ -54,6 +54,22 @@ bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/de
 
 **Важно для обоих вариантов Docker:** если нужен вход из доверенной локальной сети, задайте параметры частного IP до установки по [подробной инструкции Docker](#docker-install-ru). Не открывайте панель или SOCKS5 в публичный интернет. Установщик использует готовые образы релиза v1.0.2; компиляция не требуется. Настройки хранятся в постоянном томе. Обновление выполняется заменой образа, а не системным агентом обновления Linux.
 
+#### Перед установкой Docker: важные особенности
+
+| Среда | Что необходимо подготовить |
+|---|---|
+| Debian 13, Ubuntu 24.04 и 26.04, AMD64/ARM64 | На чистом хосте с systemd команда сама установит отсутствующие Docker Engine, Compose и утилиты из настроенных APT-репозиториев. Нужны интернет и root/sudo. |
+| Debian 12 и другие Linux | Заранее установите совместимые Docker Engine и Compose v2 с поддержкой `up --wait` и `--wait-timeout`, а также необходимые утилиты. |
+| Уже работающий Docker | Используется существующий доступный Engine; автоматическая замена или перезапуск демона не выполняется. |
+
+- Если Docker установлен, но недоступен текущему пользователю, сначала проверьте права, контекст Docker и состояние службы. Не удаляйте существующие контейнеры ради установки.
+- При отсутствии Compose загрузчик устанавливает подходящий пакет только для распознанной пакетной установки Docker. Для нестандартного или удалённого Docker недостающий плагин нужно подготовить вручную.
+- Автоматическая установка останавливается, если APT требует удаления или обновления существующих пакетов, обнаружены остатки другой установки Docker/containerd либо неподдерживаемая среда. Не обходите эти проверки принудительным удалением данных.
+- При первой автоматической установке Docker через sudo проект создаётся от root. Для дальнейшего управления используйте `sudo -i`; обычный каталог в этом случае — `/root/.local/share/hydraroute-core/docker` (если не задан HRCORE_DOCKER_DIR). Пользователь автоматически не добавляется в группу docker.
+- При установке нового Docker его демон может создавать собственные сетевые правила. Не путайте изоляцию HydraRoute Core с изменениями, которые выполняет сам Docker.
+- HTTPS-панель по умолчанию доступна только на хосте: Bridge — порт 17890, Host — порт 17891. Адрес 127.0.0.1 на другом компьютере не ведёт на сервер. Для входа из LAN задайте частный IP до установки либо используйте SSH-туннель. Не открывайте панель или SOCKS5 в публичный интернет.
+- При повторном запуске загрузчик не перезаписывает существующий каталог. При прерывании после распаковки используйте напечатанную команду продолжения. Обновляйте Docker заменой проверенного образа, а не системным агентом Core; сохраняйте именованный том. Команда `docker compose down -v` удаляет данные тома.
+
 [Подготовка Docker, настройка LAN, управление, обновление и удаление](#docker-install-ru).
 
 ---
@@ -425,6 +441,22 @@ bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/de
 Default dashboard: https://127.0.0.1:17891/. The container uses the host network. Check that the required ports are free before installation.
 
 **Important for both Docker modes:** for trusted LAN dashboard access, set the private IP variables before installation as described in the [detailed Docker guide](#docker-install-en). Never expose the dashboard or SOCKS5 to the public internet. The installer uses prebuilt v1.0.2 release images; no compilation is needed. Settings persist in a named volume. Updates use image replacement, not the native Linux update agent.
+
+#### Before installing Docker: important details
+
+| Environment | Preparation |
+|---|---|
+| Debian 13, Ubuntu 24.04 and 26.04, AMD64/ARM64 | On a clean systemd host, the command installs missing Docker Engine, Compose and utilities from configured APT repositories. Internet access and root/sudo are required. |
+| Debian 12 and other Linux distributions | Prepare a compatible Docker Engine, Compose v2 supporting `up --wait` and `--wait-timeout`, and the required utilities first. |
+| Existing working Docker | The accessible existing engine is retained; the daemon is not automatically replaced or restarted. |
+
+- If Docker is installed but inaccessible, check user permissions, Docker context and daemon status. Do not remove existing containers to make installation work.
+- If Compose is missing, the bootstrap installs a matching package only for a recognized packaged Docker installation. For custom or remote Docker, prepare the missing plugin manually.
+- Automatic provisioning stops when APT requires removing or upgrading installed packages, when leftover Docker/containerd installations are detected, or when the environment is unsupported. Do not bypass these safeguards by forcibly deleting data.
+- Initial automatic Docker provisioning through sudo creates a root-owned project. Use `sudo -i` to manage it; the default directory is then `/root/.local/share/hydraroute-core/docker` unless HRCORE_DOCKER_DIR is set. The user is not automatically added to the docker group.
+- A newly installed Docker daemon may configure its own networking rules. Do not confuse HydraRoute Core isolation with the Docker daemon's own changes.
+- The HTTPS dashboard is host-local by default: Bridge uses port 17890 and Host uses port 17891. The address 127.0.0.1 on another computer does not reach the server. Configure a private LAN IP before installation or use an SSH tunnel. Never expose the dashboard or SOCKS5 to the public internet.
+- Repeating the bootstrap does not overwrite an existing project directory. If interrupted after extraction, use the printed resume command. Update Docker by replacing the verified image, not with the native Core updater; preserve the named volume. The command `docker compose down -v` deletes volume data.
 
 [Docker preparation, LAN configuration, management, updates and removal](#docker-install-en).
 
