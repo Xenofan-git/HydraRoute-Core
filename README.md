@@ -42,7 +42,7 @@ bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsS
 
 Нужен компьютер, одноплатный компьютер, VPS или виртуальная машина с установленной Debian/Ubuntu, работающим systemd, доступом в интернет и правами администратора. Поддерживаются 64-битные архитектуры AMD64 (x86-64) и ARM64 (AArch64). ARMv7, i386, Windows и Android не поддерживаются в качестве системы для установки Core.
 
-Если используете Proxmox LXC, откройте консоль **самого контейнера**, а не хоста Proxmox. Контейнер должен быть запущен, иметь сетевой адрес и доступ в интернет. В v1.0.2 проверяются непривилегированные контейнеры Debian и Ubuntu на обеих архитектурах. На Proxmox VE 9.3 ARM64 полный цикл ранее проверен для v1.0.1. При иной политике LXC совместимость проверяйте отдельно. В LXC используйте root; на обычном Linux — root или пользователя с sudo. Не отключайте AppArmor и не переводите контейнер в privileged ради установки.
+Если используете Proxmox LXC, откройте консоль **самого контейнера**, а не хоста Proxmox. Контейнер должен быть запущен, иметь сетевой адрес и доступ в интернет. В v1.0.2 проверяются непривилегированные контейнеры Debian и Ubuntu на обеих архитектурах. Полный цикл v1.0.2 проверен на Proxmox VE 9.3.1 (AMD64/ARM64, Debian 13/Ubuntu 24.04, QEMU TCG). При иной политике LXC совместимость проверяйте отдельно. В LXC используйте root; на обычном Linux — root или пользователя с sudo. Не отключайте AppArmor и не переводите контейнер в privileged ради установки.
 
 Откройте терминал на целевом Linux или подключитесь к нему по SSH. Все команды установки выполняются именно там. Не вводите символы приглашения терминала (например, `$` или `#`), копируйте только саму команду.
 
@@ -275,10 +275,11 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 ### Проверенные платформы и ограничения
 
 - v1.0.2: [Core CI](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078858), [LXC](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078918), [Docker](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078855), [публикация](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078899). LXC CI использует Debian 12 и Ubuntu 24.04 на AMD64/ARM64, тестовое TLS-зеркало и локальный комплект; Docker CI проверяет Bridge и Host на обеих архитектурах.
+- 7 декабря 2026 года v1.0.2 прошла 72/72 проверки на Proxmox VE 9.3.1: непривилегированные LXC Debian 13 и Ubuntu 24.04 на AMD64 и ARM64, AppArmor enforce, штатный Nesting. Испытания проведены в изолированных QEMU TCG VM; это не сертификация нативного ARM64-оборудования. Для Ubuntu ARM64 использован проверенный корневой архив Canonical с исключением записей dev/ при подготовке шаблона.
 - На предыдущей версии v1.0.1: чистые Debian 13 AMD64 и ARM64, официальный Proxmox VE 9.3 ARM64 с Debian 13: проверены установка, авторизация, перезагрузка, отмена и выполнение удаления и повторная установка без Tailscale. Ubuntu 24.04 ARM64 на Proxmox прошла базовую проверку панели и удаления.
 - В приёмке v1.0.1 деинсталлятор проверен с отдельным работающим Xray, независимыми службами и файлами, маршрутами, DNS и firewall. Неизвестные нестандартные установки требуют ручной проверки.
 - XDrive (Google Drive / Яндекс Диск): реализованы клиентский интерфейс и конфигурация, но передача трафика через реальное облако не принята. Функция экспериментальная; см. [ограничения](docs/XDRIVE.md).
-- CI и результаты v1.0.1 не заменяют независимые сценарии v1.0.2 на всех ОС и вариантах Proxmox. Docker и системный установщик имеют разные процедуры обновления; штатное системное обновление меняет Core, не заменяя модифицированный Xray.
+- Проверки CI и Proxmox не гарантируют совместимость с любой конфигурацией хоста. Интернет-пресеты GeoData и реальное облако XDrive не входили в заключительную приёмку. Docker и системный установщик имеют разные процедуры обновления; штатное системное обновление меняет Core, не заменяя модифицированный Xray.
 
 [Техническая документация](docs/TECHNICAL.md) · [Установка в LXC](docs/INSTALL-LXC.md) · [Авторизация](docs/PANEL-AUTH.md) · [Releases](https://github.com/Xenofan-git/HydraRoute-Core/releases)
 
@@ -320,7 +321,7 @@ Core does not change host routes, interfaces, firewall or system DNS. Router/app
 
 Use a computer, single-board computer, VPS or VM running Debian/Ubuntu with systemd, internet access and administrator privileges. Supported architectures are 64-bit AMD64 (x86-64) and ARM64 (AArch64). ARMv7, i386, Windows and Android are not Core installation targets.
 
-For Proxmox LXC, open the **container's own console**, not the Proxmox host shell. The container must be running with a network address and internet access. v1.0.2 is covered by the unprivileged Debian and Ubuntu container acceptance matrix on both architectures. The full lifecycle on Proxmox VE 9.3 ARM64 was previously tested with v1.0.1. Other LXC policies may differ. Use root in LXC and root or a user with sudo on regular Linux. Do not disable AppArmor or switch to a privileged container to install Core.
+For Proxmox LXC, open the **container's own console**, not the Proxmox host shell. The container must be running with a network address and internet access. v1.0.2 is covered by the unprivileged Debian and Ubuntu container acceptance matrix on both architectures. The v1.0.2 lifecycle was tested on Proxmox VE 9.3.1 (AMD64/ARM64, Debian 13/Ubuntu 24.04, QEMU TCG). Other LXC policies may differ. Use root in LXC and root or a user with sudo on regular Linux. Do not disable AppArmor or switch to a privileged container to install Core.
 
 Open a terminal on the target Linux system or connect over SSH. Run installation commands there. Copy only the commands, not shell prompt characters such as `$` or `#`.
 
@@ -553,9 +554,10 @@ If you see `HydraRoute Core standard installation not found.`, there is no stand
 ### Verified platforms and limitations
 
 - v1.0.2: [Core CI](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078858), [LXC](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078918), [Docker](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078855), [publication](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078899). LXC CI uses Debian 12 and Ubuntu 24.04 on AMD64/ARM64 with a private TLS fixture and local bundle; Docker CI covers bridge and host on both architectures.
+- On 7 December 2026, v1.0.2 passed 72/72 Proxmox VE 9.3.1 checks: unprivileged Debian 13 and Ubuntu 24.04 LXC on AMD64 and ARM64, AppArmor enforce and standard Nesting. Tests ran in isolated QEMU TCG VMs; this is not native ARM64 hardware certification. The Ubuntu ARM64 template used a verified Canonical rootfs with dev/ entries excluded during preparation.
 - Prior v1.0.1 evidence: clean Debian 13 AMD64/ARM64 and official Proxmox VE 9.3 ARM64 with Debian 13: installation, authentication, reboot, uninstall preview/cancellation/removal and reinstall verified without Tailscale. Ubuntu 24.04 ARM64 on Proxmox passed basic dashboard and removal tests.
 - v1.0.1 uninstaller acceptance verified coexistence with a separate running Xray, independent services/files, routes, DNS and firewall. Unknown nonstandard installations require manual review.
 - XDrive (Google Drive / Yandex Disk): client UI and configuration are implemented, but real cloud traffic has not passed acceptance. Experimental; see [limitations](docs/XDRIVE.md).
-- CI and prior v1.0.1 results do not replace independent v1.0.2 scenarios on every OS and Proxmox configuration. Docker and native installs use different update paths; the native updater replaces Core, not the modified Xray.
+- CI and Proxmox checks do not guarantee compatibility with arbitrary host policies. Live GeoData internet presets and real XDrive cloud traffic were outside final acceptance. Docker and native installs use different update paths; the native updater replaces Core, not the modified Xray.
 
 [Technical documentation](docs/TECHNICAL.md) · [LXC installation](docs/INSTALL-LXC.md) · [Authentication](docs/PANEL-AUTH.md) · [Releases](https://github.com/Xenofan-git/HydraRoute-Core/releases)
