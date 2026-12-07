@@ -40,12 +40,18 @@ journalctl -u hydraroute-core -u hydraroute-update -b --no-pager -n 80
 
 После неудачной установки не удаляйте существующие файлы/состояние вслепую. Повторный запуск защищён от перезаписи. Сначала установите причину и сохраните диагностику.
 
-## Acceptance checklist (English)
+## English
+
+On a Debian or Ubuntu systemd host or unprivileged LXC, use the [one-line native installer in the README](../README.md#1-fresh-installation--step-by-step) in the guest console or SSH session, not on the Proxmox host. Use root directly in LXC or an account with sudo on ordinary Linux. Choose a private IP for LAN HTTPS, or localhost with SSH forwarding. Verify the certificate fingerprint before login; do not expose the port to the internet or weaken AppArmor.
+
+### Acceptance checklist
 
 Test clean Debian and Ubuntu hosts and ordinary unprivileged LXC containers, with systemd, on AMD64 and ARM64 where available. Confirm dependency handling, private-IP HTTPS from a separate client, local-only mode, authenticated session, unauthenticated 401, exact listeners, reboot, duplicate-install protection and no host firewall/routing or security changes. Record the actual platform and do not claim Proxmox acceptance from a KVM test.
 
-## CI acceptance of unpublished candidates
+## v1.0.2 в CI / v1.0.2 CI scope
 
-The LXC workflow builds the Core from the current commit, downloads the stable release's custom Xray only after checking its pinned digest, and passes the verified bundle as a short-lived GitHub Actions artifact. The withdrawn v1.0.1 release is not required. Online-mode tests use a private TLS-verified mirror in the disposable runner (not a public GitHub release); local-bundle mode copies the same candidate into the guest after dependencies are installed. Both exercise restart, external HTTPS, unauthenticated API rejection, the actual interactive uninstaller, backup preservation and a fresh reinstall. The disposable LXC lab creates the veth on the host; guest systemd-networkd alone configures the static IPv4 and gateway. The test verifies network-online.target and the wait-online journal without changing shipped service dependencies, and requires panel recovery within 45 seconds after restart. A previous 120-second delay is treated as a regression. Separate actual Proxmox and clean Linux acceptance passed in the documented matrix; public v1.0.1 download remains a post-publication check.
+[Матрица LXC v1.0.2 / v1.0.2 LXC matrix](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078918): Debian 12 и Ubuntu 24.04, AMD64 и ARM64. Core собран из проверяемого коммита, а модифицированный Xray загружается с проверкой закреплённого SHA-256. Сетевой сценарий использует частное TLS-зеркало, а локальный комплект запускается с заранее установленными зависимостями. Это не испытание публичной загрузки или любого хоста Proxmox; реальные прогоны Debian 13 и Proxmox в начале документа относятся к v1.0.1.
 
-The online lifecycle now starts from a disposable guest without curl, executes the exact public bootstrap body with only its URL redirected to the private TLS fixture, and verifies that curl was installed automatically before the installer ran. APT repositories are required for online dependency installation.
+The workflow builds Core at the tested commit, downloads the modified Xray only after verifying its pinned SHA-256, and passes the verified bundle as a short-lived GitHub Actions artifact. Network mode uses a private TLS-verified mirror, not public release endpoints; local-bundle mode copies the candidate into the guest after dependencies are installed. Both exercise restart, external HTTPS, unauthenticated API rejection, the actual interactive uninstaller, backup preservation and a fresh reinstall. This is native LXC CI, not a test of every Proxmox policy or a repeat of the v1.0.1 Debian 13/Proxmox acceptance noted above.
+
+The online lifecycle starts without curl and executes the public bootstrap body with only its URL redirected to the private TLS fixture. It checks automatic curl installation. Guest systemd-networkd owns addressing and the default route in the disposable lab; CI checks network-online.target and requires panel recovery within 45 seconds after restart. APT repositories must be available to install missing packages.

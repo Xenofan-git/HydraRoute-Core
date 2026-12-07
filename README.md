@@ -28,13 +28,13 @@ Core не меняет системные маршруты, сетевые ин�
 
 ### Docker — установка готового образа
 
-Для установки без компиляции (нужны Docker Engine и Compose v2):
+Для установки готового архива без Go и компиляции (нужны Docker Engine, Compose v2, curl, tar и sha256sum):
 
 ```bash
 bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
 ```
 
-Отдельная инструкция для Docker Engine / Compose на Linux AMD64 и ARM64: [установка, сеть, постоянный том, обновление и удаление](deploy/docker/README.md#русский). Используйте только образ соответствующей проверенной ревизии; обычный systemd-установщик для контейнера Docker не предназначен.
+Отдельная инструкция для Docker Engine / Compose на Linux AMD64 и ARM64: [GHCR, сеть, данные, обновление и удаление](deploy/docker/README.md#русский). Используйте только образ соответствующей проверенной ревизии; обычный systemd-установщик для контейнера Docker не предназначен.
 
 ### 1. Установка с нуля — пошаговая инструкция
 
@@ -215,7 +215,7 @@ sudo systemctl restart hydraroute-core
 
 ### 7. Установка без доступа к GitHub с целевого устройства
 
-Скачайте на другом компьютере из релиза `install.sh`, `SHA256SUMS`, `hrapi-linux-<arch>`, `xray-linux-<arch>`, `hydraroute-core.service`, `hydraroute-update.service`, `hydraroute-core.conf`, где `<arch>` — `arm64` или `amd64`. Перенесите файлы в один каталог на целевом устройстве. В режиме `--bundle` зависимости должны быть установлены заранее. Для LXC выполняйте команды от root без sudo:
+Скачайте на другом компьютере из релиза `install.sh`, `SHA256SUMS`, `hrapi-linux-<arch>`, `xray-linux-<arch>`, `hydraroute-core.service`, `hydraroute-update.service`, `hydraroute-core.conf`, где `<arch>` — `arm64` или `amd64`. Перенесите файлы в один каталог на целевом устройстве. В режиме `--bundle` зависимости должны быть установлены заранее. Для чистой переустановки существующей установки добавьте в комплект `uninstall.sh` из того же релиза. В LXC запускайте от root: проверка не требует sudo, установка — `bash install.sh --bundle .`. На обычном Linux с sudo:
 
 ```bash
 bash install.sh --verify-only --bundle .
@@ -274,11 +274,11 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 
 ### Проверенные платформы и ограничения
 
-- Финальный CI: [3/3](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47519355760); [LXC 10/10](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47519355711) (AMD64/ARM64, Debian 12/Ubuntu 24.04, онлайн через тестовое TLS-зеркало и локальный комплект).
-- Чистые Debian 13 AMD64 и ARM64, официальный Proxmox VE 9.3 ARM64 с Debian 13: проверены установка, авторизация, перезагрузка, отмена и выполнение удаления и повторная установка без Tailscale. Ubuntu 24.04 ARM64 на Proxmox прошла базовую проверку панели и удаления.
-- Финальный деинсталлятор проверен с отдельным работающим Xray, независимыми службами и файлами, маршрутами, DNS и firewall. Неизвестные нестандартные установки требуют ручной проверки.
+- v1.0.2: [Core CI](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078858), [LXC](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078918), [Docker](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078855), [публикация](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078899). LXC CI использует Debian 12 и Ubuntu 24.04 на AMD64/ARM64, тестовое TLS-зеркало и локальный комплект; Docker CI проверяет Bridge и Host на обеих архитектурах.
+- На предыдущей версии v1.0.1: чистые Debian 13 AMD64 и ARM64, официальный Proxmox VE 9.3 ARM64 с Debian 13: проверены установка, авторизация, перезагрузка, отмена и выполнение удаления и повторная установка без Tailscale. Ubuntu 24.04 ARM64 на Proxmox прошла базовую проверку панели и удаления.
+- В приёмке v1.0.1 деинсталлятор проверен с отдельным работающим Xray, независимыми службами и файлами, маршрутами, DNS и firewall. Неизвестные нестандартные установки требуют ручной проверки.
 - XDrive (Google Drive / Яндекс Диск): реализованы клиентский интерфейс и конфигурация, но передача трафика через реальное облако не принята. Функция экспериментальная; см. [ограничения](docs/XDRIVE.md).
-- Публичная загрузка новой версии проверяется только после её публикации; до неё испытаны точные CI-артефакты и проверяемые комплекты. Docker-версия в данный выпуск не входит.
+- CI и результаты v1.0.1 не заменяют независимые сценарии v1.0.2 на всех ОС и вариантах Proxmox. Docker и системный установщик имеют разные процедуры обновления; штатное системное обновление меняет Core, не заменяя модифицированный Xray.
 
 [Техническая документация](docs/TECHNICAL.md) · [Установка в LXC](docs/INSTALL-LXC.md) · [Авторизация](docs/PANEL-AUTH.md) · [Releases](https://github.com/Xenofan-git/HydraRoute-Core/releases)
 
@@ -286,7 +286,15 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 
 ## English
 
-Docker Engine / Compose alternative for Linux AMD64 and ARM64: [container installation, networking and lifecycle](deploy/docker/README.md#english). Use a reviewed matching image; the standard systemd installer is not intended for Docker.
+### Docker — install a published image
+
+On Linux AMD64 or ARM64 with Docker Engine, Compose v2, curl, tar and sha256sum, install the release archive without Go or a build:
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+```
+
+[GHCR, networking, data, update and removal](deploy/docker/README.md#english). The native systemd installer is not intended for Docker.
 
 ### About the project
 
@@ -485,7 +493,7 @@ Before updates, keep a private backup of the whole `/var/lib/hydraroute` directo
 
 ### 7. Offline release installation
 
-If the target cannot reach GitHub, download `install.sh`, `SHA256SUMS`, `hrapi-linux-<arch>`, `xray-linux-<arch>`, `hydraroute-core.service`, `hydraroute-update.service` and `hydraroute-core.conf` from the release on another computer. Replace `<arch>` with `arm64` or `amd64`. Transfer the files to one directory on the target. In `--bundle` mode prerequisites must already be installed. In LXC run as root without sudo:
+If the target cannot reach GitHub, download `install.sh`, `SHA256SUMS`, `hrapi-linux-<arch>`, `xray-linux-<arch>`, `hydraroute-core.service`, `hydraroute-update.service` and `hydraroute-core.conf` from the release on another computer. Replace `<arch>` with `arm64` or `amd64`. Transfer the files to one directory on the target. In `--bundle` mode prerequisites must already be installed. For a clean reinstall of an existing installation, also include `uninstall.sh` from the same release. In LXC run as root: the first command is read-only and the install command is `bash install.sh --bundle .`. On ordinary Linux with sudo:
 
 ```bash
 bash install.sh --verify-only --bundle .
@@ -544,10 +552,10 @@ If you see `HydraRoute Core standard installation not found.`, there is no stand
 
 ### Verified platforms and limitations
 
-- Final [Core CI 3/3](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47519355760) and [LXC CI 10/10](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47519355711) (AMD64/ARM64, Debian 12/Ubuntu 24.04, private TLS fixture and local bundle).
-- Clean Debian 13 AMD64/ARM64 and official Proxmox VE 9.3 ARM64 with Debian 13: installation, authentication, reboot, uninstall preview/cancellation/removal and reinstall verified without Tailscale. Ubuntu 24.04 ARM64 on Proxmox passed basic dashboard and removal tests.
-- Final uninstaller verified with a separate running Xray, independent services/files, routes, DNS and firewall. Unknown nonstandard installations require manual review.
+- v1.0.2: [Core CI](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078858), [LXC](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078918), [Docker](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078855), [publication](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078899). LXC CI uses Debian 12 and Ubuntu 24.04 on AMD64/ARM64 with a private TLS fixture and local bundle; Docker CI covers bridge and host on both architectures.
+- Prior v1.0.1 evidence: clean Debian 13 AMD64/ARM64 and official Proxmox VE 9.3 ARM64 with Debian 13: installation, authentication, reboot, uninstall preview/cancellation/removal and reinstall verified without Tailscale. Ubuntu 24.04 ARM64 on Proxmox passed basic dashboard and removal tests.
+- v1.0.1 uninstaller acceptance verified coexistence with a separate running Xray, independent services/files, routes, DNS and firewall. Unknown nonstandard installations require manual review.
 - XDrive (Google Drive / Yandex Disk): client UI and configuration are implemented, but real cloud traffic has not passed acceptance. Experimental; see [limitations](docs/XDRIVE.md).
-- Public download of the new release must be checked after publication. Before publication the exact CI artifacts and verified bundles were tested. Docker is not part of this release.
+- CI and prior v1.0.1 results do not replace independent v1.0.2 scenarios on every OS and Proxmox configuration. Docker and native installs use different update paths; the native updater replaces Core, not the modified Xray.
 
 [Technical documentation](docs/TECHNICAL.md) · [LXC installation](docs/INSTALL-LXC.md) · [Authentication](docs/PANEL-AUTH.md) · [Releases](https://github.com/Xenofan-git/HydraRoute-Core/releases)
