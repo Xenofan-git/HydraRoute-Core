@@ -26,52 +26,9 @@
 
 Core не меняет системные маршруты, сетевые интерфейсы, firewall или системный DNS. Подключение роутера или приложений к его SOCKS5 настраивается отдельно. Опциональный SmartDNS — отдельная зависимость, не входит в базовый установщик.
 
-### Docker — установка готового образа
+### 1. Установка Linux и LXC (Proxmox) — пошаговая инструкция
 
-**1. Подготовьте Linux-хост.** Поддерживаются AMD64 и ARM64, Docker Engine и Docker Compose v2. Установите Docker по [официальной инструкции](https://docs.docker.com/engine/install/) для вашей ОС. Нужны curl, tar и sha256sum. Проверьте доступ к Docker (выполняйте последующие команды от пользователя, уже имеющего доступ к Docker, либо из root-консоли):
-
-```bash
-docker info
-docker compose version
-```
-
-**2. Выберите один сетевой режим.** Компиляция и Go не нужны. Загрузчик автоматически определяет архитектуру Docker Engine, проверяет SHA-256 архивов и запускает установку.
-
-**Bridge (по умолчанию)** — отдельная сеть контейнера, панель доступна локально по https://127.0.0.1:17890/.
-
-```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
-```
-
-**Host (альтернатива)** — контейнер использует сеть Linux-хоста, локальные приложения могут использовать SOCKS5 и DNS Core на 127.0.0.1. Панель по умолчанию https://127.0.0.1:17891/. Убедитесь, что порты свободны; не запускайте конфликтующую нативную установку.
-
-```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
-```
-
-Для доступа к HTTPS-панели из доверенной LAN **до установки** экспортируйте переменные с фактическим частным IPv4 хоста (адрес ниже — пример):
-- Bridge: `export HR_PANEL_BIND_IP=192.168.1.10 HR_PANEL_HOST=192.168.1.10 HR_PANEL_PORT=17890`.
-- Host: `export HR_PANEL_LISTEN_IP=192.168.1.10 HR_PANEL_HOST=192.168.1.10 HR_PANEL_PORT=17891`.
-
-После установки сохраните сетевые параметры в `.env` установленного комплекта, сохранив `HRCORE_IMAGE`. Не открывайте панель или SOCKS5 в интернет. В Bridge SOCKS5 и DNS остаются на loopback контейнера; обычный проброс порта не делает их доступными по LAN. Для доверенных клиентских контейнеров предусмотрен `network_mode: "service:core"`; для удалённых клиентов нужен отдельный защищённый транспорт.
-
-**3. Создайте администратора.** Введите логин (Enter — `hydraroutecore`), новый пароль длиной 12–1024 байта и подтверждение. Пароля по умолчанию нет. Установщик выводит HTTPS-адрес, отпечаток сертификата и состояние контейнера. Сверьте отпечаток перед входом. Для удалённого доступа к локальной Bridge-панели используйте SSH-туннель, например `ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP`, затем откройте https://127.0.0.1:17890/. Для Host используйте порт 17891 с обеих сторон.
-
-**4. Управление.** Каталог по умолчанию `$HOME/.local/share/hydraroute-core/docker` (либо указанный через HRCORE_DOCKER_DIR). Команды ниже для Bridge; для Host добавляйте `-f compose.host.yaml` после `docker compose` во всех командах.
-
-```bash
-cd "$HOME/.local/share/hydraroute-core/docker"
-docker compose ps
-docker compose logs -f core
-```
-
-Выход из просмотра логов — Ctrl+C. Перезапуск: `docker compose restart core`; остановка: `docker compose stop`; запуск: `docker compose up -d --wait`.
-
-**5. Обновление и удаление.** Настройки, авторизация, TLS и GeoData хранятся в именованном томе. Перед обновлением сделайте приватную резервную копию. Docker обновляется заменой проверенного образа: загрузите архив нового релиза с проверкой SHA-256 (или проверенный дайджест GHCR), укажите соответствующий образ в `.env` и выполните `docker compose up -d --wait`. Не используйте системный агент обновления для Docker. `docker compose down` удаляет контейнер, сохраняя данные; `docker compose down -v` также удаляет том — только после резервного копирования и проверки выбранного проекта. Повторный запуск внешнего загрузчика не перезаписывает существующий каталог; при прерванной установке следуйте выведенной команде продолжения.
-
-[Подробное руководство: GHCR, сеть, резервирование, восстановление и откат](deploy/docker/README.md#русский). Обычный systemd-установщик для Docker не предназначен.
-
-### 1. Установка с нуля — пошаговая инструкция
+Для обычного Debian/Ubuntu, VPS, виртуальной машины или LXC используйте эту инструкцию. Если вы хотите установить HydraRoute Core именно в Docker, перейдите к [разделу Docker](#docker--установка-готового-образа) ниже.
 
 **Шаг 1. Подготовьте устройство.**
 
@@ -307,6 +264,51 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 
 Если появилось сообщение `HydraRoute Core standard installation not found.`, штатной установки не обнаружено. При сообщении `ERROR:` сохраните ошибку и не удаляйте каталоги вручную до выяснения причины.
 
+### Docker — установка готового образа
+
+**1. Подготовьте Linux-хост.** Поддерживаются AMD64 и ARM64, Docker Engine и Docker Compose v2. Установите Docker по [официальной инструкции](https://docs.docker.com/engine/install/) для вашей ОС. Нужны curl, tar и sha256sum. Проверьте доступ к Docker (выполняйте последующие команды от пользователя, уже имеющего доступ к Docker, либо из root-консоли):
+
+```bash
+docker info
+docker compose version
+```
+
+**2. Выберите один сетевой режим.** Компиляция и Go не нужны. Загрузчик автоматически определяет архитектуру Docker Engine, проверяет SHA-256 архивов и запускает установку.
+
+**Bridge (по умолчанию)** — отдельная сеть контейнера, панель доступна локально по https://127.0.0.1:17890/.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+```
+
+**Host (альтернатива)** — контейнер использует сеть Linux-хоста, локальные приложения могут использовать SOCKS5 и DNS Core на 127.0.0.1. Панель по умолчанию https://127.0.0.1:17891/. Убедитесь, что порты свободны; не запускайте конфликтующую нативную установку.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
+```
+
+Для доступа к HTTPS-панели из доверенной LAN **до установки** экспортируйте переменные с фактическим частным IPv4 хоста (адрес ниже — пример):
+- Bridge: `export HR_PANEL_BIND_IP=192.168.1.10 HR_PANEL_HOST=192.168.1.10 HR_PANEL_PORT=17890`.
+- Host: `export HR_PANEL_LISTEN_IP=192.168.1.10 HR_PANEL_HOST=192.168.1.10 HR_PANEL_PORT=17891`.
+
+После установки сохраните сетевые параметры в `.env` установленного комплекта, сохранив `HRCORE_IMAGE`. Не открывайте панель или SOCKS5 в интернет. В Bridge SOCKS5 и DNS остаются на loopback контейнера; обычный проброс порта не делает их доступными по LAN. Для доверенных клиентских контейнеров предусмотрен `network_mode: "service:core"`; для удалённых клиентов нужен отдельный защищённый транспорт.
+
+**3. Создайте администратора.** Введите логин (Enter — `hydraroutecore`), новый пароль длиной 12–1024 байта и подтверждение. Пароля по умолчанию нет. Установщик выводит HTTPS-адрес, отпечаток сертификата и состояние контейнера. Сверьте отпечаток перед входом. Для удалённого доступа к локальной Bridge-панели используйте SSH-туннель, например `ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP`, затем откройте https://127.0.0.1:17890/. Для Host используйте порт 17891 с обеих сторон.
+
+**4. Управление.** Каталог по умолчанию `$HOME/.local/share/hydraroute-core/docker` (либо указанный через HRCORE_DOCKER_DIR). Команды ниже для Bridge; для Host добавляйте `-f compose.host.yaml` после `docker compose` во всех командах.
+
+```bash
+cd "$HOME/.local/share/hydraroute-core/docker"
+docker compose ps
+docker compose logs -f core
+```
+
+Выход из просмотра логов — Ctrl+C. Перезапуск: `docker compose restart core`; остановка: `docker compose stop`; запуск: `docker compose up -d --wait`.
+
+**5. Обновление и удаление.** Настройки, авторизация, TLS и GeoData хранятся в именованном томе. Перед обновлением сделайте приватную резервную копию. Docker обновляется заменой проверенного образа: загрузите архив нового релиза с проверкой SHA-256 (или проверенный дайджест GHCR), укажите соответствующий образ в `.env` и выполните `docker compose up -d --wait`. Не используйте системный агент обновления для Docker. `docker compose down` удаляет контейнер, сохраняя данные; `docker compose down -v` также удаляет том — только после резервного копирования и проверки выбранного проекта. Повторный запуск внешнего загрузчика не перезаписывает существующий каталог; при прерванной установке следуйте выведенной команде продолжения.
+
+[Подробное руководство: GHCR, сеть, резервирование, восстановление и откат](deploy/docker/README.md#русский). Обычный systemd-установщик для Docker не предназначен.
+
 ### Проверенные платформы и ограничения
 
 - v1.0.2: [Core CI](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078858), [LXC](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078918), [Docker](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078855), [публикация](https://github.com/Xenofan-git/HydraRoute-Core/actions/runs/47693078899). LXC CI использует Debian 12 и Ubuntu 24.04 на AMD64/ARM64, тестовое TLS-зеркало и локальный комплект; Docker CI проверяет Bridge и Host на обеих архитектурах.
@@ -321,51 +323,6 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 ---
 
 ## English
-
-### Docker — install a published image
-
-**1. Prepare the Linux host.** AMD64 and ARM64 are supported. Install Docker Engine and Compose v2 using the [official instructions](https://docs.docker.com/engine/install/). curl, tar and sha256sum are required. Run the following commands with an account that already has Docker access, or from a root console:
-
-```bash
-docker info
-docker compose version
-```
-
-**2. Choose one network mode.** No Go or local build is required. The bootstrap detects the Docker Engine architecture and verifies the archive checksums.
-
-**Bridge (default):** isolated container network, local HTTPS dashboard at https://127.0.0.1:17890/.
-
-```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
-```
-
-**Host (alternative):** Linux host networking, local host applications can use Core's loopback SOCKS5/DNS. Default panel: https://127.0.0.1:17891/. Check for port conflicts and do not run a conflicting native installation.
-
-```bash
-bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
-```
-
-For trusted LAN HTTPS access, export variables **before installation**, replacing the example with the host's actual private IPv4:
-- Bridge: `export HR_PANEL_BIND_IP=192.168.1.10 HR_PANEL_HOST=192.168.1.10 HR_PANEL_PORT=17890`.
-- Host: `export HR_PANEL_LISTEN_IP=192.168.1.10 HR_PANEL_HOST=192.168.1.10 HR_PANEL_PORT=17891`.
-
-Persist the selected network variables in the installed bundle's `.env` without removing `HRCORE_IMAGE`. Do not expose the dashboard or SOCKS5 to the internet. Bridge SOCKS5/DNS remain container-loopback-only; simple port publishing does not expose them to the LAN. Trusted client containers may use `network_mode: "service:core"`; remote clients require a separately secured transport.
-
-**3. Set up the administrator.** Press Enter for `hydraroutecore` or choose a username, enter and confirm a password of 12–1024 bytes. There is no default password. Verify the printed HTTPS certificate fingerprint before login. For remote access to the default local Bridge dashboard, use `ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP`, then open https://127.0.0.1:17890/. In Host mode use port 17891 on both sides.
-
-**4. Manage the container.** The default Compose directory is `$HOME/.local/share/hydraroute-core/docker` (or HRCORE_DOCKER_DIR). These examples use Bridge; for Host add `-f compose.host.yaml` after `docker compose` in every command.
-
-```bash
-cd "$HOME/.local/share/hydraroute-core/docker"
-docker compose ps
-docker compose logs -f core
-```
-
-Press Ctrl+C to exit log viewing. Restart with `docker compose restart core`, stop with `docker compose stop`, start with `docker compose up -d --wait`.
-
-**5. Update or remove.** Settings, authentication, TLS and GeoData persist in the named volume. Make a private backup before updating. Verify/load the new release image archive or select a reviewed GHCR digest, set the matching image in `.env`, and run `docker compose up -d --wait`. Do not use the system update agent in Docker. `docker compose down` removes the container and preserves data; `docker compose down -v` also deletes the volume — only after backup and checking the correct project. The external bootstrap never overwrites an existing installation directory; resume an interrupted installation using the printed command.
-
-[Detailed GHCR, networking, backup, restore and rollback instructions](deploy/docker/README.md#english). The native systemd installer is not intended for Docker.
 
 ### About the project
 
@@ -385,7 +342,9 @@ The project builds on the ideas of **[HydraRoute Neo for Keenetic / Entware](htt
 
 Core does not change host routes, interfaces, firewall or system DNS. Router/application integration with its SOCKS5 endpoints is configured separately. Optional SmartDNS is a separate dependency, not included in the base installer.
 
-### 1. Fresh installation — step by step
+### 1. Linux and LXC (Proxmox) installation — step by step
+
+For regular Debian/Ubuntu, a VPS, virtual machine or LXC, follow this guide. If you specifically want to run HydraRoute Core in Docker, see the [Docker section](#docker--install-a-published-image) below.
 
 **Step 1. Prepare the device.**
 
@@ -620,6 +579,51 @@ systemctl status hydraroute-core hydraroute-update --no-pager
 Both services should be inactive and their standard unit definitions absent. The uninstaller retains the hydraroute system account, APT dependencies, other applications, unrelated Xray instances, system logs and network settings. For a fresh reinstall, run the installation command in section 1. The old data remains in the backup and is not restored automatically.
 
 If you see `HydraRoute Core standard installation not found.`, there is no standard installation to remove. If you see `ERROR:`, retain the error and do not manually delete directories until the cause is understood.
+
+### Docker — install a published image
+
+**1. Prepare the Linux host.** AMD64 and ARM64 are supported. Install Docker Engine and Compose v2 using the [official instructions](https://docs.docker.com/engine/install/). curl, tar and sha256sum are required. Run the following commands with an account that already has Docker access, or from a root console:
+
+```bash
+docker info
+docker compose version
+```
+
+**2. Choose one network mode.** No Go or local build is required. The bootstrap detects the Docker Engine architecture and verifies the archive checksums.
+
+**Bridge (default):** isolated container network, local HTTPS dashboard at https://127.0.0.1:17890/.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+```
+
+**Host (alternative):** Linux host networking, local host applications can use Core's loopback SOCKS5/DNS. Default panel: https://127.0.0.1:17891/. Check for port conflicts and do not run a conflicting native installation.
+
+```bash
+bash -c 'set -eu; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f" --host-network'
+```
+
+For trusted LAN HTTPS access, export variables **before installation**, replacing the example with the host's actual private IPv4:
+- Bridge: `export HR_PANEL_BIND_IP=192.168.1.10 HR_PANEL_HOST=192.168.1.10 HR_PANEL_PORT=17890`.
+- Host: `export HR_PANEL_LISTEN_IP=192.168.1.10 HR_PANEL_HOST=192.168.1.10 HR_PANEL_PORT=17891`.
+
+Persist the selected network variables in the installed bundle's `.env` without removing `HRCORE_IMAGE`. Do not expose the dashboard or SOCKS5 to the internet. Bridge SOCKS5/DNS remain container-loopback-only; simple port publishing does not expose them to the LAN. Trusted client containers may use `network_mode: "service:core"`; remote clients require a separately secured transport.
+
+**3. Set up the administrator.** Press Enter for `hydraroutecore` or choose a username, enter and confirm a password of 12–1024 bytes. There is no default password. Verify the printed HTTPS certificate fingerprint before login. For remote access to the default local Bridge dashboard, use `ssh -N -L 17890:127.0.0.1:17890 USER@SERVER_IP`, then open https://127.0.0.1:17890/. In Host mode use port 17891 on both sides.
+
+**4. Manage the container.** The default Compose directory is `$HOME/.local/share/hydraroute-core/docker` (or HRCORE_DOCKER_DIR). These examples use Bridge; for Host add `-f compose.host.yaml` after `docker compose` in every command.
+
+```bash
+cd "$HOME/.local/share/hydraroute-core/docker"
+docker compose ps
+docker compose logs -f core
+```
+
+Press Ctrl+C to exit log viewing. Restart with `docker compose restart core`, stop with `docker compose stop`, start with `docker compose up -d --wait`.
+
+**5. Update or remove.** Settings, authentication, TLS and GeoData persist in the named volume. Make a private backup before updating. Verify/load the new release image archive or select a reviewed GHCR digest, set the matching image in `.env`, and run `docker compose up -d --wait`. Do not use the system update agent in Docker. `docker compose down` removes the container and preserves data; `docker compose down -v` also deletes the volume — only after backup and checking the correct project. The external bootstrap never overwrites an existing installation directory; resume an interrupted installation using the printed command.
+
+[Detailed GHCR, networking, backup, restore and rollback instructions](deploy/docker/README.md#english). The native systemd installer is not intended for Docker.
 
 ### Verified platforms and limitations
 
