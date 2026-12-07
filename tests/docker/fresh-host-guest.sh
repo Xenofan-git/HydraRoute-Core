@@ -6,10 +6,27 @@ test "$(systemd-detect-virt)" = qemu || test "$(systemd-detect-virt)" = kvm
 test "$EUID" = 0
 cd /var/tmp/hrcore-docker-qa
 export DEBIAN_FRONTEND=noninteractive
+if [[ "$(uname -m)" = aarch64 ]]; then
+ export HRCORE_TEST_INTERACTIVE_TIMEOUT=2700
+fi
+printf 'Guest booted: %s kernel=%s\n' "$(uname -m)" "$(uname -r)"
+cat /etc/os-release
 export HRCORE_DOCKER_DIR=/var/tmp/hrcore-docker-project
 export HR_PANEL_HOST=127.0.0.1
 export HR_PANEL_BIND_IP=127.0.0.1
 export HR_PANEL_LISTEN_IP=127.0.0.1
+diagnostics(){
+ rc=$?
+ if (( rc != 0 )); then
+  printf 'FRESH_HOST_FAILURE rc=%s\n' "$rc" >&2
+  systemctl status docker containerd --no-pager -l || true
+  if command -v docker >/dev/null; then
+   docker ps -a || true
+   docker compose -f "$HRCORE_DOCKER_DIR/compose.yaml" ps || true
+  fi
+ fi
+}
+trap diagnostics EXIT
 mode=$(cat mode)
 case "$mode" in
  bridge) export HR_PANEL_PORT=17890; file=compose.yaml;;
@@ -34,6 +51,7 @@ if [[ $(cat run-as) = sudo ]]; then
 else
   env -u HOME python3 interactive-install.py --docker bash launcher.sh
 fi
+echo FRESH_HOST_INSTALLER_EXIT_OK
 command -v curl
 systemctl is-active --quiet docker
 docker info --format '{{.Architecture}}'

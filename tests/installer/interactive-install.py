@@ -37,11 +37,15 @@ if args[0] in ("--reinstall", "--cancel-reinstall", "--cancel-menu", "--update-c
 if args[0] == "--uninstall":
     args = args[1:]
     answers = [(b"Type yes:", b"yes\n")]
+# Test-harness limit only; real installer deadlines remain unchanged.
+timeout_seconds = int(os.environ.get("HRCORE_TEST_INTERACTIVE_TIMEOUT", "600"))
+if not 1 <= timeout_seconds <= 3600:
+    raise SystemExit("invalid test harness timeout")
 pid, fd = pty.fork()
 if pid == 0:
     os.execvp(args[0], args)
 buf = b""
-deadline = time.monotonic() + 600
+deadline = time.monotonic() + timeout_seconds
 try:
     while time.monotonic() < deadline:
         if not select.select([fd], [], [], 1)[0]:

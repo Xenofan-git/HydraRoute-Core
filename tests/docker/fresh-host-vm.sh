@@ -24,6 +24,58 @@ curl -fsSL --retry 3 "$url/$image" -o "$d/$image"
 # Integrity against the checksum file from the same official HTTPS source.
 (cd "$d"; awk -v n="$image" '$2==n || $2=="*"n {print $1"  "n; found++}END{if(found!=1)exit 1}' "$sums" | "$check" -c -)
 qemu-img create -f qcow2 -F qcow2 -b "$d/$image" "$d/run.qcow2" 16G
+disk="$d/run.qcow2"
+disk_format=qcow2
+# Ubuntu 26.04 ARM64 previously entered emergency mode when udev coldplug
+# exceeded the default 90 s device deadline. Tune only the throwaway guest.
+# No required mount, device or service is masked, and the base image is intact.
+if [[ "$arch:$distro" = arm64:ubuntu2604 ]]; then
+ disk="$d/run.raw"
+ disk_format=raw
+ qemu-img convert -O raw -S 4096 "$d/run.qcow2" "$disk"
+ mountpoint="$d/guest-root"
+ mkdir "$mountpoint"
+ loop=
+ cleanup_mount(){
+  if mountpoint -q "$mountpoint"; then sudo umount "$mountpoint"; fi
+  if [[ -n "$loop" ]]; then sudo losetup -d "$loop"; fi
+ }
+ trap cleanup_mount EXIT
+ loop=$(sudo losetup --find --show --partscan "$disk")
+ [[ "$loop" = /dev/loop[0-9]* ]]
+ sudo udevadm settle --timeout=60
+ lsblk -o NAME,SIZE,FSTYPE,LABEL "$loop"
+ mapfile -t roots < <(lsblk -nrpo NAME,FSTYPE,LABEL "$loop" | awk '$2=="ext4" && ($3=="cloudimg-rootfs" || $3=="writable"){print $1}')
+ [[ "${#roots[@]}" = 1 && "${roots[0]}" = "$loop"p* ]]
+ sudo mount -t ext4 "${roots[0]}" "$mountpoint"
+ sudo grep -qx 'VERSION_ID="26.04"' "$mountpoint/etc/os-release"
+ sudo install -d "$mountpoint/etc/systemd/system.conf.d"
+ printf '[Manager]\nDefaultDeviceTimeoutSec=600s\nDefaultTimeoutStartSec=600s\n' | sudo tee "$mountpoint/etc/systemd/system.conf.d/90-hrcore-lab-boot-timeouts.conf" >/dev/null
+ # Explicit per-mount timeout for the real /boot and /boot/efi devices.
+ sudo python3 - "$mountpoint/etc/fstab" <<'FSTAB'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+lines=[]
+seen=set()
+for line in p.read_text().splitlines():
+    fields=line.split()
+    if line.lstrip().startswith("#") or len(fields)<4 or fields[1] not in ("/boot","/boot/efi"):
+        lines.append(line)
+        continue
+    seen.add(fields[1])
+    opts=[x for x in fields[3].split(",") if not x.startswith("x-systemd.device-timeout=")]
+    fields[3]=",".join(opts+["x-systemd.device-timeout=600s"])
+    lines.append("\t".join(fields))
+assert seen=={"/boot","/boot/efi"},seen
+p.write_text("\n".join(lines)+"\n")
+FSTAB
+ sudo sync
+ cleanup_mount
+ loop=
+ trap - EXIT
+ echo ARM64_BOOT_DEVICE_TIMEOUTS_CONFIGURED
+fi
 python3 - "$d" "$mode" "$who" "$core" "$xray" <<'PY'
 import base64,json,shlex,sys
 from pathlib import Path
@@ -53,12 +105,30 @@ cloud={'hostname':'hrcore-docker-qa','manage_etc_hosts':True,'ssh_pwauth':False,
 (dest/'meta-data').write_text('instance-id: hrcore-docker-qa\nlocal-hostname: hrcore-docker-qa\n')
 PY
 cloud-localds "$d/seed.img" "$d/user-data" "$d/meta-data"
-common=(-smp 2 -m 3072 -display none -monitor none -serial stdio -no-reboot -drive "if=virtio,format=qcow2,file=$d/run.qcow2" -drive "if=virtio,format=raw,readonly=on,file=$d/seed.img" -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile=)
+cpus=2
+memory=3072
+vm_timeout=1500
+if [[ "$arch" = arm64 ]]; then
+ cpus=$(nproc)
+ (( cpus <= 4 )) || cpus=4
+ memory=4096
+ vm_timeout=4500
+fi
+common=(-smp "$cpus" -m "$memory" -display none -monitor none -serial stdio -no-reboot -drive "if=virtio,format=$disk_format,file=$disk" -drive "if=virtio,format=raw,readonly=on,file=$d/seed.img" -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile=)
 if [[ "$arch" = amd64 ]]; then
- timeout 1500 qemu-system-x86_64 -machine q35 -accel tcg,thread=multi -cpu max "${common[@]}" 2>&1 | tee "$d/console.log"
+ timeout "$vm_timeout" qemu-system-x86_64 -machine q35 -accel tcg,thread=multi -cpu max "${common[@]}" 2>&1 | tee "$d/console.log"
 else
  cp /usr/share/AAVMF/AAVMF_VARS.fd "$d/vars.fd"
- timeout 1500 qemu-system-aarch64 -machine virt,gic-version=3 -accel tcg,thread=multi -cpu max -drive if=pflash,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd -drive "if=pflash,format=raw,file=$d/vars.fd" "${common[@]}" 2>&1 | tee "$d/console.log"
+ qemu-system-aarch64 --version
+ accel=tcg,thread=multi
+ cpu=cortex-a76
+ if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+  probe_rc=0
+  timeout 4 qemu-system-aarch64 -machine virt,gic-version=3 -accel kvm -cpu host -smp 1 -m 128 -nodefaults -display none -monitor none -serial none -S >"$d/kvm-probe.log" 2>&1 || probe_rc=$?
+  if [[ "$probe_rc" = 124 ]]; then accel=kvm; cpu=host; fi
+ fi
+ printf 'ARM64 VM accelerator=%s cpu=%s vcpus=%s ram=%sMB deadline=%ss\n' "$accel" "$cpu" "$cpus" "$memory" "$vm_timeout"
+ timeout "$vm_timeout" qemu-system-aarch64 -machine virt,gic-version=3 -accel "$accel" -cpu "$cpu" -drive if=pflash,format=raw,readonly=on,file=/usr/share/AAVMF/AAVMF_CODE.fd -drive "if=pflash,format=raw,file=$d/vars.fd" "${common[@]}" 2>&1 | tee "$d/console.log"
 fi
 grep -q FRESH_HOST_ACCEPTANCE_PASS "$d/console.log"
 grep -q HRC_FRESH_VM_EXIT=0 "$d/console.log"
