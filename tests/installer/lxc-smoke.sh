@@ -31,8 +31,12 @@ cleanup() {
   sudo journalctl -k -b --no-pager -n 250 | grep -Ei 'apparmor|denied|audit' | tail -60 || true
   sudo lxc-attach -n "$name" -- systemctl --failed --no-pager || true
   sudo lxc-attach -n "$name" -- journalctl -b -u systemd-networkd -u systemd-resolved --no-pager -n 80 || true
+  if [[ -n ${mirror_dir:-} && -f "$mirror_dir/https.log" ]]; then tail -60 "$mirror_dir/https.log" || true; fi
   sudo tail -100 /tmp/hrcore-lxc-start.log 2>/dev/null || true
   sudo tail -80 /tmp/hrcore-lxc-console.log 2>/dev/null || true
+ fi
+ if [[ ${api_redirect_active:-false} = true ]]; then
+  sudo iptables -t nat -D PREROUTING -i lxcbr0 -s 10.0.3.50/32 -d 10.0.3.1/32 -p tcp --dport 443 -j REDIRECT --to-ports 18443 || true
  fi
  sudo lxc-stop -n "$name" -k 2>/dev/null || true
  sudo lxc-destroy -n "$name" 2>/dev/null || true
@@ -161,7 +165,7 @@ else
  mirror_dir=$(mktemp -d)
  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=HRCore CI temporary root' -keyout "$mirror_dir/ca.key" -out "$mirror_dir/ca.crt" >/dev/null 2>&1
  openssl req -new -newkey rsa:2048 -nodes -subj '/CN=10.0.3.1' -keyout "$mirror_dir/server.key" -out "$mirror_dir/server.csr" >/dev/null 2>&1
- printf 'subjectAltName=IP:10.0.3.1\nextendedKeyUsage=serverAuth\n' > "$mirror_dir/extensions"
+ printf 'subjectAltName=IP:10.0.3.1,DNS:api.github.com\nextendedKeyUsage=serverAuth\n' > "$mirror_dir/extensions"
  openssl x509 -req -in "$mirror_dir/server.csr" -CA "$mirror_dir/ca.crt" -CAkey "$mirror_dir/ca.key" -CAcreateserial -days 1 -extfile "$mirror_dir/extensions" -out "$mirror_dir/server.crt" >/dev/null 2>&1
  attach sh -c 'cat > /usr/local/share/ca-certificates/hrcore-ci-temporary.crt' < "$mirror_dir/ca.crt"
  attach update-ca-certificates
@@ -169,7 +173,8 @@ else
  cp -a "$LAB_BUNDLE/." "$mirror_dir/files/"
  sed 's@^release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2$@release=https://10.0.3.1:18443@' deploy/install.sh > "$mirror_dir/files/install.sh"
  test "$(diff -u deploy/install.sh "$mirror_dir/files/install.sh" | grep -c '^[+-]release=')" -eq 2
- python3 tests/installer/https-bundle.py "$mirror_dir/files" "$mirror_dir/server.crt" "$mirror_dir/server.key" >"$mirror_dir/https.log" 2>&1 &
+ printf '403\n' > "$mirror_dir/release-status"
+ python3 tests/installer/https-bundle.py "$mirror_dir/files" "$mirror_dir/server.crt" "$mirror_dir/server.key" "$mirror_dir/release-status" >"$mirror_dir/https.log" 2>&1 &
  mirror_pid=$!
  for i in $(seq 1 20); do
   if curl --noproxy '*' --cacert "$mirror_dir/ca.crt" -fsS https://10.0.3.1:18443/SHA256SUMS >/dev/null 2>&1; then break; fi
@@ -244,9 +249,43 @@ attach test ! -e /var/backups/hydraroute
 check_peer
 echo LXC_REINSTALL_CANCEL_PASS
 if [[ "$LAB_MODE" = online ]]; then
+ # The current-release test must not depend on a public API rate limit,
+ # runner IP or future public release. Keep the actual agent, its pinned
+ # hostname, TLS verification and installer menu unchanged. Redirect only
+ # this disposable guest's request to the private, trusted HTTPS fixture.
+ attach cp -p /etc/hosts /root/hrcore-hosts-before-api-test
+ attach sh -c 'printf "\n10.0.3.1 api.github.com\n" >> /etc/hosts'
+ test "$(attach getent ahostsv4 api.github.com | awk '{print $1}' | sort -u)" = 10.0.3.1
+ sudo iptables -t nat -I PREROUTING 1 -i lxcbr0 -s 10.0.3.50/32 -d 10.0.3.1/32 -p tcp --dport 443 -j REDIRECT --to-ports 18443
+ api_redirect_active=true
+ before_binary=$(attach sha256sum /usr/local/libexec/hydraroute/hrapi)
+ check_update_unchanged() {
+  test "$(attach systemctl show hydraroute-core -p MainPID --value)" = "$before_pid"
+  test "$(attach sha256sum /var/lib/hydraroute/state/auth/credentials.json)" = "$before_state"
+  test "$(attach sha256sum /usr/local/libexec/hydraroute/hrapi)" = "$before_binary"
+  attach test ! -e /var/backups/hydraroute
+  check_peer
+ }
+ # A genuine 403 is an expected negative control, never a successful update.
+ if run_install --update-current >"$mirror_dir/forbidden.log" 2>&1; then
+  echo 'Updater unexpectedly succeeded on HTTP 403' >&2
+  exit 1
+ fi
+ cat "$mirror_dir/forbidden.log"
+ grep -F 'Update check ended: error' "$mirror_dir/forbidden.log"
+ attach curl --noproxy '*' --unix-socket /run/hydraroute-update/agent.sock -fsS http://localhost/status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["phase"]=="error" and d["message"]=="GitHub HTTP 403" and not d["ready"] and d["installed"]=="v1.0.2" and not d.get("available"), d'
+ grep -F 'LXC_RELEASE_API_FIXTURE_RESPONSE=403' "$mirror_dir/https.log"
+ check_update_unchanged
+ echo LXC_UPDATE_HTTP403_SAFE_FAILURE_PASS
+ # Test a successful retry through the very same running updater.
+ printf '200\n' > "$mirror_dir/release-status"
  run_install --update-current
- test "$(attach systemctl show hydraroute-core -p MainPID --value)" = "$before_pid"
- test "$(attach sha256sum /var/lib/hydraroute/state/auth/credentials.json)" = "$before_state"
+ attach curl --noproxy '*' --unix-socket /run/hydraroute-update/agent.sock -fsS http://localhost/status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["phase"]=="current" and d["installed"]==d["available"]=="v1.0.2" and not d["ready"], d'
+ grep -F 'LXC_RELEASE_API_FIXTURE_RESPONSE=200' "$mirror_dir/https.log"
+ check_update_unchanged
+ attach sh -c 'cat /root/hrcore-hosts-before-api-test > /etc/hosts; rm /root/hrcore-hosts-before-api-test'
+ sudo iptables -t nat -D PREROUTING -i lxcbr0 -s 10.0.3.50/32 -d 10.0.3.1/32 -p tcp --dport 443 -j REDIRECT --to-ports 18443
+ api_redirect_active=false
  echo LXC_CURRENT_UPDATE_NOOP_PASS
 fi
 run_install --reinstall
