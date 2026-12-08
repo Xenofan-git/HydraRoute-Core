@@ -74,7 +74,7 @@ Each profile has an independent loopback SOCKS5 endpoint. The optional shared in
 | VLESS | TCP, WebSocket, gRPC, XHTTP, HTTPUpgrade; TLS and REALITY where compatible |
 | VMess | TCP, WebSocket, gRPC, XHTTP; TLS |
 | Trojan | TCP, WebSocket, gRPC, XHTTP; TLS |
-| Hysteria2 | Native Hysteria2 outbound, QUIC/TLS; Salamander via the bundled Xray 26.11.9 UDP finalmask |
+| Hysteria2 | Native Hysteria2 outbound, QUIC/TLS; Salamander and Gecko via the bundled Xray 26.11.9 UDP finalmask |
 | Shadowsocks | SIP002 and legacy links |
 | SOCKS5 | Proxy links |
 | HTTP / HTTPS | Proxy links |
@@ -184,7 +184,7 @@ Mutating endpoints require a same-origin JSON request. The dashboard does not ex
 
 ## Current limitations
 
-- Hysteria2 requires Xray 26.1.18 or newer. The bundled Xray 26.11.9 supports Salamander; `obfs=salamander` and a nonempty `obfs-password` are accepted together and translated to its UDP finalmask. Other obfuscation types, incomplete or duplicate mask options, and unknown Hysteria2 URL options are rejected. TLS verification remains enabled.
+- Hysteria2 requires Xray 26.1.18 or newer. The bundled Xray 26.11.9 supports Salamander and Gecko; `obfs=salamander` or `obfs=gecko` requires a nonempty `obfs-password`. Gecko uses the bundled Xray default packet-size range. Unknown obfuscation types, incomplete or duplicate mask options, and unknown Hysteria2 URL options are rejected. TLS verification remains enabled.
 - IDN hostname normalization is not implemented.
 - Host routing, firewall, DNS, and router-policy integration are intentionally outside the core's scope.
 - Review dependency provenance and licensing before redistribution or public binary releases.

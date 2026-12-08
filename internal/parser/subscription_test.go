@@ -66,14 +66,15 @@ func TestProviderSubscriptionKeepsSupportedLinks(t *testing.T) {
 	}
 }
 
-func TestProviderSubscriptionSalamanderMixed(t *testing.T) {
+func TestProviderSubscriptionObfuscationMixed(t *testing.T) {
 	body := "vless://" + uuid1 + "@edge.example:443#same\n" +
 		"hysteria2://auth@edge.example:443?obfs=salamander&obfs-password=mask#same\n" +
 		"hy2://auth@edge.example:443?obfs=salamander#invalid\n" +
+		"hy2://auth@edge.example:443?obfs=gecko&obfs-password=mask#same\n" +
 		"hy2://auth@edge.example:443#plain"
 	for _, source := range []string{body, base64.StdEncoding.EncodeToString([]byte(body))} {
 		nodes, skipped, err := ParseProviderSubscription("source", source)
-		if err != nil || len(nodes) != 3 || skipped != 1 || nodes[0].Key.Nth != 0 || nodes[1].Key.Nth != 1 {
+		if err != nil || len(nodes) != 4 || skipped != 1 || nodes[0].Key.Nth != 0 || nodes[1].Key.Nth != 1 || nodes[2].Key.Nth != 2 {
 			t.Fatalf("mixed subscription: nodes=%d skipped=%d err=%v", len(nodes), skipped, err)
 		}
 	}

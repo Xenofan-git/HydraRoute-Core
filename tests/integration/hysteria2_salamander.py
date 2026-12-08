@@ -35,7 +35,7 @@ class Endpoint(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def main():
+def run_mode(mode):
     with tempfile.TemporaryDirectory(prefix="hrc-salamander-") as tmp:
         d = Path(tmp)
         cert, key = d / "cert.pem", d / "key.pem"
@@ -89,7 +89,7 @@ def main():
 
         try:
             link = (f"hysteria2://{auth}@127.0.0.1:{udp}?sni=localhost&alpn=h3"
-                    f"&obfs=salamander&obfs-password={quote(mask_password, safe='')}&insecure=1#fixture")
+                    f"&obfs={mode}&obfs-password={quote(mask_password, safe='')}&insecure=1#fixture")
             request = {"source": "fixture",
                        "profile": {"id": "fixture", "enabled": True, "port": socks,
                                    "strategy": "leastPing"}, "links": [link]}
@@ -102,8 +102,11 @@ def main():
             outbound = outbounds[0]
             stream = outbound["streamSettings"]
             assert stream["hysteriaSettings"]["auth"] == auth
+            mask_settings = {"password": mask_password}
+            if mode == "gecko":
+                mask_settings["packetSize"] = "512-1200"
             assert stream["finalmask"]["udp"] == [
-                {"type": "salamander", "settings": {"password": mask_password}}]
+                {"type": "salamander", "settings": mask_settings}]
             assert "allowInsecure" not in stream["tlsSettings"]
             # Trust only the synthetic certificate for this isolated fixture.
             stream["tlsSettings"]["certificates"] = [
@@ -117,7 +120,7 @@ def main():
                      "tlsSettings": {"alpn": ["h3"], "certificates": [
                          {"certificateFile": str(cert), "keyFile": str(key)}]},
                      "finalmask": {"udp": [
-                         {"type": "salamander", "settings": {"password": mask_password}}]}}}],
+                         {"type": "salamander", "settings": mask_settings}]}}}],
                 "outbounds": [{"protocol": "freedom", "settings": {"firewall": [
                     {"action": "allow", "ip": ["127.0.0.1/32"], "network": "tcp",
                      "port": str(httpd.server_port)}]}}]}
@@ -129,7 +132,7 @@ def main():
             r = transfer()
             assert r.returncode == 0 and r.stdout == b"HRC_SALAMANDER_TEST_OK", (
                 "payload transfer failed: " + str(r.returncode))
-            print("Parsed link / compiled outbound / actual Salamander TCP transfer PASS", flush=True)
+            print("Parsed link / compiled outbound / actual " + mode + " TCP transfer PASS", flush=True)
             stop(p)
             bad = copy.deepcopy(client)
             bad["outbounds"][0]["streamSettings"]["finalmask"]["udp"][0]["settings"]["password"] = "wrong"
@@ -153,4 +156,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    for mode in ("salamander", "gecko"):
+        print("MODE:", mode, flush=True)
+        run_mode(mode)

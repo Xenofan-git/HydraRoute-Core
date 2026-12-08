@@ -70,11 +70,11 @@ func TestHysteria2Salamander(t *testing.T) {
 	}
 }
 
-func TestHysteria2SalamanderRejectsInvalidOptions(t *testing.T) {
+func TestHysteria2ObfuscationRejectsInvalidOptions(t *testing.T) {
 	for _, query := range []string{
 		"obfs=salamander", "obfs=salamander&obfs-password=",
 		"obfs-password=mask-secret", "obfs=&obfs-password=mask-secret",
-		"obfs=gecko&obfs-password=mask-secret",
+		"obfs=unknown&obfs-password=mask-secret", "obfs=gecko", "obfs=gecko&obfs-password=",
 		"obfs=salamander&obfs=salamander&obfs-password=mask-secret",
 		"obfs=salamander&OBFS=salamander&obfs-password=mask-secret",
 		"obfs=salamander&obfs-password=mask-secret&obfs-password=other",
@@ -100,5 +100,32 @@ func TestHysteria2WithoutSalamanderUnchanged(t *testing.T) {
 	out := decodeOutbound(t, got[0].Outbound)
 	if _, ok := out["streamSettings"].(map[string]any)["finalmask"]; ok {
 		t.Fatal("mask added to ordinary Hysteria2")
+	}
+}
+
+func TestHysteria2Gecko(t *testing.T) {
+	for _, scheme := range []string{"hysteria2", "hy2"} {
+		raw := scheme + "://auth-secret@edge.example:443?sni=front.example&alpn=h3&insecure=1&obfs=gecko&obfs-password=mask%2B%26%25%20secret#node"
+		got, err := ParseLinks("test", []string{raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := decodeOutbound(t, got[0].Outbound)
+		stream := out["streamSettings"].(map[string]any)
+		masks := stream["finalmask"].(map[string]any)["udp"].([]any)
+		if len(masks) != 1 {
+			t.Fatal("wrong number of UDP masks")
+		}
+		m := masks[0].(map[string]any)
+		settings := m["settings"].(map[string]any)
+		if m["type"] != "salamander" || settings["packetSize"] != "512-1200" || settings["password"] != "mask+&% secret" {
+			t.Fatal("incorrect Gecko mapping")
+		}
+		if stream["hysteriaSettings"].(map[string]any)["auth"] != "auth-secret" {
+			t.Fatal("authentication changed")
+		}
+		if _, ok := stream["tlsSettings"].(map[string]any)["allowInsecure"]; ok {
+			t.Fatal("TLS verification disabled")
+		}
 	}
 }

@@ -74,14 +74,14 @@ func parseHysteria2(raw string) (parsedVLESS, error) {
 			return parsedVLESS{}, fmt.Errorf("unsupported Hysteria2 option %q", key)
 		}
 	}
-	if hasObfs && obfs != "salamander" {
+	if hasObfs && obfs != "salamander" && obfs != "gecko" {
 		return parsedVLESS{}, fmt.Errorf("unsupported Hysteria2 obfuscation type")
 	}
 	if hasObfs && (!hasObfsPassword || obfsPassword == "") {
-		return parsedVLESS{}, fmt.Errorf("Hysteria2 Salamander requires a nonempty obfs-password")
+		return parsedVLESS{}, fmt.Errorf("Hysteria2 obfuscation requires a nonempty obfs-password")
 	}
 	if hasObfsPassword && !hasObfs {
-		return parsedVLESS{}, fmt.Errorf("Hysteria2 obfs-password requires obfs=salamander")
+		return parsedVLESS{}, fmt.Errorf("Hysteria2 obfs-password requires obfs=salamander or obfs=gecko")
 	}
 	sni := q.Get("sni")
 	if sni == "" {
@@ -108,8 +108,14 @@ func parseHysteria2(raw string) (parsedVLESS, error) {
 	}
 	stream := map[string]any{"network": "hysteria", "security": "tls", "tlsSettings": tls, "hysteriaSettings": map[string]any{"version": 2, "auth": auth}}
 	if hasObfs {
+		settings := map[string]any{"password": obfsPassword}
+		if obfs == "gecko" {
+			// Xray 26.11.9 selects Gecko via Salamander's packetSize.
+			// These are the defaults in the bundled Xray implementation.
+			settings["packetSize"] = "512-1200"
+		}
 		stream["finalmask"] = map[string]any{"udp": []any{
-			map[string]any{"type": "salamander", "settings": map[string]any{"password": obfsPassword}},
+			map[string]any{"type": "salamander", "settings": settings},
 		}}
 	}
 	outbound := map[string]any{"protocol": "hysteria", "settings": map[string]any{"address": host, "port": port, "version": 2}, "streamSettings": stream}
