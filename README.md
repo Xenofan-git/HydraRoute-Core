@@ -2,11 +2,13 @@
 
 **Debian / Ubuntu · Linux ARM64 & AMD64 · Modified Xray 26.11.9**
 
-[Русский](#русский) · [English](#english) · [Releases](https://github.com/Xenofan-git/HydraRoute-Core/releases) · [Issues](https://github.com/Xenofan-git/HydraRoute-Core/issues)
+[Русский](#русский) · [English](#english) · [Wiki](https://github.com/Xenofan-git/HydraRoute-Core/wiki) · [Releases](https://github.com/Xenofan-git/HydraRoute-Core/releases) · [Issues](https://github.com/Xenofan-git/HydraRoute-Core/issues)
 
 ---
 
 ## Русский
+
+**[Подробная инструкция по использованию панели (Wiki)](https://github.com/Xenofan-git/HydraRoute-Core/wiki/User-Guide-RU)** — добавление подключений, выбор серверов, балансировка, настройка правил, GeoIP/GeoSite, DNS и диагностика.
 
 ### Быстрый старт — выберите способ установки
 
@@ -77,6 +79,8 @@ bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/de
 ### О проекте
 
 **HydraRoute Core** — самостоятельная система управления прокси-подключениями, балансировкой и раздельной маршрутизацией для Debian и Ubuntu. Она рассчитана на одноплатные компьютеры (NanoPi, NanoPC и другие ARM64-устройства), обычные компьютеры и серверы AMD64. Не требует KeeneticOS или Entware.
+
+**Подробная инструкция по настройке и использованию HydraRoute Core находится в [Wiki — Руководство пользователя](https://github.com/Xenofan-git/HydraRoute-Core/wiki/User-Guide-RU).**
 
 Проект развивает идеи оригинального **[HydraRoute Neo для Keenetic / Entware](https://github.com/Ground-Zerro/HydraRoute/tree/main/Neo)** (автор Ground-Zerro). [Оригинальный репозиторий HydraRoute](https://github.com/Ground-Zerro/HydraRoute). Core — самостоятельная реализация для Linux с иной архитектурой, а не пакет Entware и не официальная сборка автора HRNeo.
 
@@ -396,6 +400,8 @@ docker compose logs -f core
 
 ## English
 
+**[Detailed panel user guide (Wiki, in Russian)](https://github.com/Xenofan-git/HydraRoute-Core/wiki/User-Guide-RU)** — connections, server selection, balancing, routing rules, GeoIP/GeoSite, DNS and troubleshooting.
+
 ### Quick start — choose your installation method
 
 **Choose just one option. Do not run all three commands.** AMD64 (x86-64) and ARM64 (AArch64) are supported with automatic architecture detection.
@@ -465,6 +471,8 @@ Default dashboard: https://127.0.0.1:17891/. The container uses the host network
 ### About the project
 
 **HydraRoute Core** is a standalone proxy connection manager, load balancer and split-routing service for Debian and Ubuntu. It targets ARM64 single-board computers (NanoPi, NanoPC and others) as well as AMD64 computers and servers. It does not require KeeneticOS or Entware.
+
+**For detailed setup and usage instructions, see the [Wiki user guide (in Russian)](https://github.com/Xenofan-git/HydraRoute-Core/wiki/User-Guide-RU).**
 
 The project builds on the ideas of **[HydraRoute Neo for Keenetic / Entware](https://github.com/Ground-Zerro/HydraRoute/tree/main/Neo)** by Ground-Zerro. [Original HydraRoute repository](https://github.com/Ground-Zerro/HydraRoute). Core is an independent Linux implementation with a different architecture, not an Entware package or an official HRNeo build.
 
