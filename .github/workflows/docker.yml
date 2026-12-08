@@ -58,7 +58,7 @@ jobs:
           docker compose -f deploy/docker/compose.yaml config --quiet
           docker compose -f deploy/docker/compose.host.yaml config --quiet
       - name: Build native candidate image with pinned modified Xray
-        run: bash deploy/docker/build.sh hydraroute-core:ci v1.0.2
+        run: bash deploy/docker/build.sh hydraroute-core:ci v1.0.3
       - name: Accept bridge deployment
         run: bash tests/docker/smoke.sh bridge
       - name: Accept Linux host networking deployment
@@ -70,8 +70,8 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/accepted-image"
           docker image inspect hydraroute-core:ci > "$RUNNER_TEMP/accepted-image/image-inspect.json"
-          docker tag hydraroute-core:ci hydraroute-core:v1.0.2
-          docker save hydraroute-core:v1.0.2 | gzip -1 > "$RUNNER_TEMP/accepted-image/hydraroute-core.tar.gz"
+          docker tag hydraroute-core:ci hydraroute-core:v1.0.3
+          docker save hydraroute-core:v1.0.3 | gzip -1 > "$RUNNER_TEMP/accepted-image/hydraroute-core.tar.gz"
           tar -C deploy/docker -czf "$RUNNER_TEMP/accepted-image/docker-compose-bundle.tar.gz" compose.yaml compose.host.yaml install.sh README.md
           (cd "$RUNNER_TEMP/accepted-image"; sha256sum hydraroute-core.tar.gz image-inspect.json docker-compose-bundle.tar.gz > SHA256SUMS)
       - name: Validate ready-to-load release archive and interactive installer

@@ -2,10 +2,13 @@ name: Hysteria2 obfuscation acceptance
 
 on:
   push:
+    branches:
+      - "**"
     paths:
       - 'internal/parser/**'
       - 'internal/compiler/**'
       - 'cmd/hrparse/**'
+      - 'deploy/install.sh'
       - 'tests/integration/hysteria2_salamander.py'
       - '.github/workflows/hysteria2-salamander.yml'
   workflow_dispatch:

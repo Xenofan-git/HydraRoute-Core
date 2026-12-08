@@ -7,7 +7,7 @@ archive=$(realpath "${1:?accepted image directory}")
 bash -n deploy/docker/bootstrap.sh
 tmp=$(mktemp -d)
 export COMPOSE_PROJECT_NAME="hrcore-archive-ci-${GITHUB_RUN_ID:-$$}"
-export HRCORE_IMAGE=hydraroute-core:v1.0.2
+export HRCORE_IMAGE=hydraroute-core:v1.0.3
 export HR_PANEL_HOST=127.0.0.1 HR_PANEL_PORT=17890 HR_PANEL_BIND_IP=127.0.0.1
 cleanup(){
  rc=$?
@@ -21,11 +21,11 @@ cleanup(){
 }
 trap cleanup EXIT
 docker load -i "$archive/hydraroute-core.tar.gz"
-test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$HRCORE_IMAGE")" = v1.0.2
+test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$HRCORE_IMAGE")" = v1.0.3
 tar -xzf "$archive/docker-compose-bundle.tar.gz" -C "$tmp" --no-same-owner
 python3 tests/installer/interactive-install.py --docker bash "$tmp/install.sh"
 compose=(docker compose -f "$tmp/compose.yaml")
-"${compose[@]}" exec -T core /usr/local/libexec/hydraroute/hrapi -version | grep -Fx v1.0.2
+"${compose[@]}" exec -T core /usr/local/libexec/hydraroute/hrapi -version | grep -Fx v1.0.3
 "${compose[@]}" exec -T core cat /var/lib/hydraroute/state/auth/credentials.json | python3 -c 'import json,sys;assert json.load(sys.stdin)["username"]=="hydraroutecore"'
 "${compose[@]}" exec -T core cat /var/lib/hydraroute/panel-tls/cert.pem > "$tmp/cert.pem"
 test "$(curl --noproxy '*' --cacert "$tmp/cert.pem" -sS -o /dev/null -w '%{http_code}' https://127.0.0.1:17890/login)" = 200

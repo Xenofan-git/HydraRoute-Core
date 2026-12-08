@@ -1,6 +1,6 @@
 # HydraRoute Core in Docker / HydraRoute Core в Docker
 
-**Docker deployment for v1.0.2.** Verified release image archives can be loaded without Go or a registry account. Use the matching source revision for local builds.
+**Docker deployment for v1.0.3.** Verified release image archives can be loaded without Go or a registry account. Use the matching source revision for local builds.
 
 ## Русский
 
@@ -17,7 +17,7 @@ Core и собственный модифицированный Xray 26.11.9 (р
 Для установки готового образа используйте команду ниже. На чистых Debian 13 и Ubuntu 24.04/26.04 (AMD64/ARM64, systemd) недостающие Docker Engine, Compose и утилиты устанавливаются автоматически через настроенные APT-репозитории. Нужны root/sudo и интернет. На остальных Linux Docker и Compose с поддержкой `up --wait` подготавливаются заранее. Компиляция и Go не нужны. Работающий Docker не заменяется, конфликтующие пакеты не удаляются, недоступный демон не перезапускается. APT выводит план установки. На чистом хосте допускаются необходимые обновления зависимостей; удаления, понижения версий и полное обновление системы не выполняются. При существующем Docker обновления установленных пакетов отклоняются. Новый Docker может настроить собственные сетевые правила. При первой установке через sudo проект принадлежит root (управление через `sudo -i`); группа docker не изменяется.
 
 ```bash
-bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" env LC_ALL=C apt-get -s --no-remove --no-install-recommends install curl ca-certificates); printf "%s\\n" "$plan"; if grep -Eq "^Remv |^Purg |[1-9][0-9]* downgraded" <<<"$plan"; then echo "APT requires removal or downgrade; review manually." >&2; exit 1; fi; if command -v docker >/dev/null || command -v dockerd >/dev/null || [[ -e /var/lib/docker || -e /var/lib/containerd || -e /etc/docker || -e /var/run/docker.sock ]]; then if grep -Eq "^Inst [^ ]+ \\[" <<<"$plan"; then echo "Existing Docker: prepare curl/CA dependencies manually to avoid upgrading installed packages." >&2; exit 1; fi; fi; "${admin[@]}" env LC_ALL=C apt-get -y --no-remove --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" env LC_ALL=C apt-get -s --no-remove --no-install-recommends install curl ca-certificates); printf "%s\\n" "$plan"; if grep -Eq "^Remv |^Purg |[1-9][0-9]* downgraded" <<<"$plan"; then echo "APT requires removal or downgrade; review manually." >&2; exit 1; fi; if command -v docker >/dev/null || command -v dockerd >/dev/null || [[ -e /var/lib/docker || -e /var/lib/containerd || -e /etc/docker || -e /var/run/docker.sock ]]; then if grep -Eq "^Inst [^ ]+ \\[" <<<"$plan"; then echo "Existing Docker: prepare curl/CA dependencies manually to avoid upgrading installed packages." >&2; exit 1; fi; fi; "${admin[@]}" env LC_ALL=C apt-get -y --no-remove --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.3/docker-install.sh -o "$f"; bash "$f"'
 ```
 
 Каталог установки по умолчанию: `$HOME/.local/share/hydraroute-core/docker` (можно изменить через `HRCORE_DOCKER_DIR`). Скрипт определяет архитектуру **Docker Engine**, проверяет SHA-256 архива образа и комплекта Compose, загружает образ и ставит панель. Для Host замените заключительное `bash "$f"` в однострочной команде на `bash "$f" --host-network`. Команда не заменяет существующий каталог.
@@ -28,7 +28,7 @@ bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/de
 (
   set -eu
   umask 077
-  base=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2
+  base=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.3
   dest="${HRCORE_DOCKER_DIR:-$HOME/.local/share/hydraroute-core/docker}"
   image=ghcr.io/xenofan-git/hydraroute-core@sha256:e6ed5216b526156bf2bb3b4a73a52b04eacc30879001535c7ed576641efa8aea
   test ! -e "$dest" && test ! -L "$dest"
@@ -225,7 +225,7 @@ docker compose up -d --wait
 )
 ```
 
-Проверьте вход, отпечаток, настройки и передачу трафика. Для отката сначала сохраните текущий том, затем выберите прежний проверенный дайджест/образ в `.env` и запустите `docker compose up -d --wait` с прежним режимом сети. Если старый образ несовместим с новым состоянием, не открывайте им рабочий том: восстановите сохранённую до обновления копию в отдельный том, проверьте и только затем переключайте. У базового v1.0.2 нет предыдущего официального Docker-релиза для автоматического отката.
+Проверьте вход, отпечаток, настройки и передачу трафика. Для отката сначала сохраните текущий том, затем выберите прежний проверенный дайджест/образ в `.env` и запустите `docker compose up -d --wait` с прежним режимом сети. Если старый образ несовместим с новым состоянием, не открывайте им рабочий том: восстановите сохранённую до обновления копию в отдельный том, проверьте и только затем переключайте. У базового v1.0.3 нет предыдущего официального Docker-релиза для автоматического отката.
 
 Удалить контейнеры и сеть, оставив настройки:
 ```bash
@@ -260,7 +260,7 @@ their embedded historical notice remains unchanged.
 On clean Debian 13 and Ubuntu 24.04/26.04 hosts (AMD64/ARM64, systemd), the one-line launcher and archive bootstrap automatically install missing Docker Engine, Compose and utilities through configured APT repositories. Internet and root/sudo are required. Other Linux hosts need Docker and Compose with `up --wait` prepared first. A working engine is retained, no conflicting packages are removed, an unavailable daemon is not restarted, and APT plans requiring removals or downgrades are refused. On a fresh host, required dependency updates are allowed and the plan is printed; no system-wide upgrade is performed. With existing Docker, upgrades to installed packages are refused. A newly installed Docker daemon may configure its own networking rules. Initial provisioning via sudo creates a root-owned project (manage it via `sudo -i`); docker group membership is not changed. The archive bootstrap selects the Docker Engine architecture, verifies the image archive and Compose bundle against SHA256SUMS, and requires no Go. It refuses to overwrite an existing Compose directory. The default directory is `$HOME/.local/share/hydraroute-core/docker`; set `HRCORE_DOCKER_DIR` to change it. For Host, replace the final `bash "$f"` with `bash "$f" --host-network`.
 
 ```bash
-bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" env LC_ALL=C apt-get -s --no-remove --no-install-recommends install curl ca-certificates); printf "%s\\n" "$plan"; if grep -Eq "^Remv |^Purg |[1-9][0-9]* downgraded" <<<"$plan"; then echo "APT requires removal or downgrade; review manually." >&2; exit 1; fi; if command -v docker >/dev/null || command -v dockerd >/dev/null || [[ -e /var/lib/docker || -e /var/lib/containerd || -e /etc/docker || -e /var/run/docker.sock ]]; then if grep -Eq "^Inst [^ ]+ \\[" <<<"$plan"; then echo "Existing Docker: prepare curl/CA dependencies manually to avoid upgrading installed packages." >&2; exit 1; fi; fi; "${admin[@]}" env LC_ALL=C apt-get -y --no-remove --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"; bash "$f"'
+bash -c 'set -eu; export PATH="$PATH:/usr/sbin:/sbin"; if ! command -v curl >/dev/null || [[ -f /etc/debian_version && ! -s /etc/ssl/certs/ca-certificates.crt ]]; then . /etc/os-release; case "${ID:-}:${VERSION_ID:-}" in debian:13|ubuntu:24.04|ubuntu:26.04) ;; *) echo "Install curl and CA certificates manually on this system." >&2; exit 1;; esac; admin=(); if (( EUID != 0 )); then admin=(sudo); fi; "${admin[@]}" apt-get update; plan=$("${admin[@]}" env LC_ALL=C apt-get -s --no-remove --no-install-recommends install curl ca-certificates); printf "%s\\n" "$plan"; if grep -Eq "^Remv |^Purg |[1-9][0-9]* downgraded" <<<"$plan"; then echo "APT requires removal or downgrade; review manually." >&2; exit 1; fi; if command -v docker >/dev/null || command -v dockerd >/dev/null || [[ -e /var/lib/docker || -e /var/lib/containerd || -e /etc/docker || -e /var/run/docker.sock ]]; then if grep -Eq "^Inst [^ ]+ \\[" <<<"$plan"; then echo "Existing Docker: prepare curl/CA dependencies manually to avoid upgrading installed packages." >&2; exit 1; fi; fi; "${admin[@]}" env LC_ALL=C apt-get -y --no-remove --no-install-recommends install curl ca-certificates; fi; f=$(mktemp); trap "rm -f -- $(printf %q "$f")" EXIT; curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.3/docker-install.sh -o "$f"; bash "$f"'
 ```
 
 For a direct GHCR install, verify the Compose bundle before unpacking it and pin the multi-platform index digest. Docker selects the AMD64 or ARM64 image. Check that the inspect output shows your architecture and source revision `69c51d29f3039ae6c20ee7e4b5ac4623badd3e17`. A digest identifies image content; it is not an independent publisher signature. For Host, use `bash install.sh --host-network` as the last command.
@@ -269,7 +269,7 @@ For a direct GHCR install, verify the Compose bundle before unpacking it and pin
 (
   set -eu
   umask 077
-  base=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2
+  base=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.3
   dest="${HRCORE_DOCKER_DIR:-$HOME/.local/share/hydraroute-core/docker}"
   image=ghcr.io/xenofan-git/hydraroute-core@sha256:e6ed5216b526156bf2bb3b4a73a52b04eacc30879001535c7ed576641efa8aea
   test ! -e "$dest" && test ! -L "$dest"
@@ -387,7 +387,7 @@ For restoration, use your own verified backup with its `.sha256` file and a comp
 )
 ```
 
-Verify login, certificate fingerprint, settings and traffic. For an update, verify/load the new release archive or choose a reviewed registry digest, set `HRCORE_IMAGE` in `.env`, and run `docker compose up -d --wait` using the same network mode. For rollback, back up current state, select the previous verified image/digest and recreate. If state is incompatible, do not point the earlier image at the active volume: restore the pre-update backup separately, verify, then switch. There is no earlier official Docker image baseline for v1.0.2.
+Verify login, certificate fingerprint, settings and traffic. For an update, verify/load the new release archive or choose a reviewed registry digest, set `HRCORE_IMAGE` in `.env`, and run `docker compose up -d --wait` using the same network mode. For rollback, back up current state, select the previous verified image/digest and recreate. If state is incompatible, do not point the earlier image at the active volume: restore the pre-update backup separately, verify, then switch. There is no earlier official Docker image baseline for v1.0.3.
 
 `docker compose down` removes containers and keeps the data volume.
 `docker compose down -v` also permanently removes that volume, including configuration, credentials and keys; use it only after backing up and confirming the correct Compose project. Optional external SmartDNS is not bundled. Provider-specific connectivity and host-interface operations are outside the initial Docker CI smoke tests.
@@ -395,7 +395,7 @@ Verify login, certificate fingerprint, settings and traffic. For an update, veri
 ## Development acceptance
 
 ```bash
-bash deploy/docker/build.sh hydraroute-core:ci v1.0.2
+bash deploy/docker/build.sh hydraroute-core:ci v1.0.3
 bash tests/docker/smoke.sh bridge
 bash tests/docker/smoke.sh host
 ```

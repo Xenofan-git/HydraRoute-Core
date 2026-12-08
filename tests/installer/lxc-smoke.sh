@@ -149,7 +149,7 @@ attach getent ahostsv4 github.com >/dev/null || { echo "LAB_NETWORK_DNS_FAILED" 
 echo LAB_NETWORK_DNS_PASS
 attach bash -c 'command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && apt-get install -y --no-install-recommends curl ca-certificates)'
 # Candidate Core and pinned Xray are built/prepared by an earlier CI job.
-# No v1.0.2 release, draft or public download is needed.
+# No v1.0.3 release, draft or public download is needed.
 if [[ "$LAB_MODE" = offline ]]; then
  attach apt-get update
  attach apt-get install -y --no-install-recommends python3 openssl iproute2 util-linux mawk coreutils
@@ -171,7 +171,7 @@ else
  attach update-ca-certificates
  mkdir "$mirror_dir/files"
  cp -a "$LAB_BUNDLE/." "$mirror_dir/files/"
- sed 's@^release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2$@release=https://10.0.3.1:18443@' deploy/install.sh > "$mirror_dir/files/install.sh"
+ sed 's@^release=https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.3$@release=https://10.0.3.1:18443@' deploy/install.sh > "$mirror_dir/files/install.sh"
  test "$(diff -u deploy/install.sh "$mirror_dir/files/install.sh" | grep -c '^[+-]release=')" -eq 2
  printf '403\n' > "$mirror_dir/release-status"
  python3 tests/installer/https-bundle.py "$mirror_dir/files" "$mirror_dir/server.crt" "$mirror_dir/server.key" "$mirror_dir/release-status" >"$mirror_dir/https.log" 2>&1 &
@@ -273,14 +273,14 @@ if [[ "$LAB_MODE" = online ]]; then
  fi
  cat "$mirror_dir/forbidden.log"
  grep -F 'Update check ended: error' "$mirror_dir/forbidden.log"
- attach curl --noproxy '*' --unix-socket /run/hydraroute-update/agent.sock -fsS http://localhost/status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["phase"]=="error" and d["message"]=="GitHub HTTP 403" and not d["ready"] and d["installed"]=="v1.0.2" and not d.get("available"), d'
+ attach curl --noproxy '*' --unix-socket /run/hydraroute-update/agent.sock -fsS http://localhost/status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["phase"]=="error" and d["message"]=="GitHub HTTP 403" and not d["ready"] and d["installed"]=="v1.0.3" and not d.get("available"), d'
  grep -F 'LXC_RELEASE_API_FIXTURE_RESPONSE=403' "$mirror_dir/https.log"
  check_update_unchanged
  echo LXC_UPDATE_HTTP403_SAFE_FAILURE_PASS
  # Test a successful retry through the very same running updater.
  printf '200\n' > "$mirror_dir/release-status"
  run_install --update-current
- attach curl --noproxy '*' --unix-socket /run/hydraroute-update/agent.sock -fsS http://localhost/status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["phase"]=="current" and d["installed"]==d["available"]=="v1.0.2" and not d["ready"], d'
+ attach curl --noproxy '*' --unix-socket /run/hydraroute-update/agent.sock -fsS http://localhost/status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["phase"]=="current" and d["installed"]==d["available"]=="v1.0.3" and not d["ready"], d'
  grep -F 'LXC_RELEASE_API_FIXTURE_RESPONSE=200' "$mirror_dir/https.log"
  check_update_unchanged
  attach sh -c 'cat /root/hrcore-hosts-before-api-test > /etc/hosts; rm /root/hrcore-hosts-before-api-test'

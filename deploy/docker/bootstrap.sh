@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 umask 077
-version=v1.0.2
+version=v1.0.3
 base="https://github.com/Xenofan-git/HydraRoute-Core/releases/download/$version"
 case "${1:-}" in ""|--host-network) ;; *) echo "Usage: $0 [--host-network]" >&2; exit 1;; esac
 test "$#" -le 1

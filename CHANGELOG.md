@@ -1,3 +1,13 @@
+# v1.0.3 — 2026-12-08
+
+- Hysteria2: support both official obfuscation modes, Salamander and Gecko, in `hysteria2://` and `hy2://` links and subscriptions. Plain Hysteria2 remains supported.
+- Preserve TLS certificate verification; reject missing/duplicate obfuscation parameters and unknown types.
+- Verify actual isolated TCP tunnels for both modes on AMD64 and ARM64, including wrong-password and untrusted-TLS rejection.
+- Live NanoPC T6 test: both subscriptions imported all 198 links (21 Hysteria2, 177 VLESS), no skipped links. 17/21 Hysteria2 nodes passed a complete Google probe round; a further node transferred HTTPS data to another destination but failed the Google probe. Mixed-protocol balancing and removal of temporary handoff reserves verified.
+- Stabilize LXC acceptance tests: verify safe HTTP 403 update refusal and successful retry against a private HTTPS fixture; no change to the production updater.
+- Keep modified Xray 26.11.9 (4e91203), Google Observatory target, routing and monitoring logic unchanged.
+- Synchronize native and Docker release version and installation instructions. Live Gecko provider interoperability and Hysteria2-specific WAN outage recovery were not independently tested.
+
 # v1.0.2 — 2026-12-06
 
 - Native Docker Engine and Compose deployment for Linux AMD64/ARM64, bridge and explicit host network modes.

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 image="${1:-hydraroute-core:local}"
-version="${2:-v1.0.2}"
+version="${2:-v1.0.3}"
 [[ "$version" =~ ^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$ ]] || { echo "Invalid version" >&2; exit 1; }
 case "$(uname -m)" in
  x86_64) arch=amd64; digest=eb3a8528f9efb3984fdca6d09d9fb456d0fc471e0dfe49a253123337f3c2e9ce;;

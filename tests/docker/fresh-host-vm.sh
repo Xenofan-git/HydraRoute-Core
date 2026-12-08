@@ -86,7 +86,7 @@ readme=Path('README.md').read_text()
 commands=[l for l in readme.splitlines() if l.startswith("bash -c '") and 'docker-install.sh' in l]
 cmd=next(l for l in commands if ('--host-network' in l)==(mode=='host'))
 inner=shlex.split(cmd)[2]
-needle='curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/docker-install.sh -o "$f"'
+needle='curl -fsSL --proto "=https" --proto-redir "=https" --retry 2 https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.3/docker-install.sh -o "$f"'
 assert inner.count(needle)==1
 # Only substitute candidate bootstrap retrieval: no changes to APT logic.
 launcher='#!/bin/bash\n'+inner.replace(needle,'cp -- /var/tmp/hrcore-docker-qa/bootstrap.sh "$f"')+'\n'
