@@ -53,12 +53,35 @@ func parseHysteria2(raw string) (parsedVLESS, error) {
 	if err != nil {
 		return parsedVLESS{}, fmt.Errorf("invalid Hysteria2 query")
 	}
-	for key := range q {
+	// Preserve the two credentials independently. Reject ambiguous duplicate
+	// options instead of silently choosing a different mask or password.
+	var obfs, obfsPassword string
+	var hasObfs, hasObfsPassword bool
+	for key, values := range q {
 		switch strings.ToLower(key) {
 		case "sni", "peer", "alpn", "insecure", "allowinsecure":
+		case "obfs":
+			if hasObfs || len(values) != 1 {
+				return parsedVLESS{}, fmt.Errorf("duplicate Hysteria2 obfs option")
+			}
+			hasObfs, obfs = true, values[0]
+		case "obfs-password":
+			if hasObfsPassword || len(values) != 1 {
+				return parsedVLESS{}, fmt.Errorf("duplicate Hysteria2 obfs-password option")
+			}
+			hasObfsPassword, obfsPassword = true, values[0]
 		default:
 			return parsedVLESS{}, fmt.Errorf("unsupported Hysteria2 option %q", key)
 		}
+	}
+	if hasObfs && obfs != "salamander" {
+		return parsedVLESS{}, fmt.Errorf("unsupported Hysteria2 obfuscation type")
+	}
+	if hasObfs && (!hasObfsPassword || obfsPassword == "") {
+		return parsedVLESS{}, fmt.Errorf("Hysteria2 Salamander requires a nonempty obfs-password")
+	}
+	if hasObfsPassword && !hasObfs {
+		return parsedVLESS{}, fmt.Errorf("Hysteria2 obfs-password requires obfs=salamander")
 	}
 	sni := q.Get("sni")
 	if sni == "" {
@@ -83,7 +106,13 @@ func parseHysteria2(raw string) (parsedVLESS, error) {
 		// Xray 26.10+ removed allowInsecure; always retain TLS verification.
 		_ = b
 	}
-	outbound := map[string]any{"protocol": "hysteria", "settings": map[string]any{"address": host, "port": port, "version": 2}, "streamSettings": map[string]any{"network": "hysteria", "security": "tls", "tlsSettings": tls, "hysteriaSettings": map[string]any{"version": 2, "auth": auth}}}
+	stream := map[string]any{"network": "hysteria", "security": "tls", "tlsSettings": tls, "hysteriaSettings": map[string]any{"version": 2, "auth": auth}}
+	if hasObfs {
+		stream["finalmask"] = map[string]any{"udp": []any{
+			map[string]any{"type": "salamander", "settings": map[string]any{"password": obfsPassword}},
+		}}
+	}
+	outbound := map[string]any{"protocol": "hysteria", "settings": map[string]any{"address": host, "port": port, "version": 2}, "streamSettings": stream}
 	data, err := json.Marshal(outbound)
 	if err != nil {
 		return parsedVLESS{}, fmt.Errorf("cannot encode Hysteria2 outbound")

@@ -589,3 +589,37 @@ func TestCompileRejectsFallbackOutsideEligiblePool(t *testing.T) {
 		t.Fatalf("expected profile-local fallback validation error, got %v", err)
 	}
 }
+
+func TestCompilePreservesHysteria2SalamanderMask(t *testing.T) {
+	profile := Profile{ID: "hy2", Enabled: true, Port: 23044, Strategy: "leastPing", Nodes: []Node{
+		{Key: "masked", Outbound: json.RawMessage(`{"protocol":"hysteria","settings":{"version":2,"address":"edge.example","port":443},"streamSettings":{"network":"hysteria","security":"tls","tlsSettings":{"serverName":"edge.example"},"hysteriaSettings":{"version":2,"auth":"fixture-auth"},"finalmask":{"udp":[{"type":"salamander","settings":{"password":"fixture-mask"}}]}}}`)},
+	}}
+	for _, noise := range []bool{false, true} {
+		profile.DPIBypass.NoiseTraffic = noise
+		got, err := Compile(CompileRequest{Profiles: []Profile{profile}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := decode(t, got)
+		found := false
+		for _, raw := range cfg["outbounds"].([]any) {
+			out := raw.(map[string]any)
+			if out["protocol"] != "hysteria" {
+				continue
+			}
+			found = true
+			stream := out["streamSettings"].(map[string]any)
+			masks := stream["finalmask"].(map[string]any)["udp"].([]any)
+			first := masks[0].(map[string]any)
+			if first["type"] != "salamander" || first["settings"].(map[string]any)["password"] != "fixture-mask" {
+				t.Fatal("original Salamander settings not preserved")
+			}
+			if !noise && len(masks) != 1 || noise && (len(masks) != 2 || masks[1].(map[string]any)["type"] != "noise") {
+				t.Fatal("unexpected mask list")
+			}
+		}
+		if !found {
+			t.Fatal("Hysteria outbound missing")
+		}
+	}
+}

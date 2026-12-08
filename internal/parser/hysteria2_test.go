@@ -40,3 +40,65 @@ func TestHysteria2RejectsUnsupportedAndInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestHysteria2Salamander(t *testing.T) {
+	for _, scheme := range []string{"hysteria2", "hy2"} {
+		t.Run(scheme, func(t *testing.T) {
+			raw := scheme + "://auth-secret@edge.example:443?sni=front.example&alpn=h3&insecure=1&obfs=salamander&obfs-password=mask%2B%26%25%20secret#node"
+			got, err := ParseLinks("test", []string{raw})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := decodeOutbound(t, got[0].Outbound)
+			stream := out["streamSettings"].(map[string]any)
+			mask := stream["finalmask"].(map[string]any)["udp"].([]any)
+			m := mask[0].(map[string]any)
+			if len(mask) != 1 || m["type"] != "salamander" || m["settings"].(map[string]any)["password"] != "mask+&% secret" {
+				t.Fatal("Salamander mask or password lost")
+			}
+			if stream["hysteriaSettings"].(map[string]any)["auth"] != "auth-secret" {
+				t.Fatal("Hysteria authentication changed")
+			}
+			tls := stream["tlsSettings"].(map[string]any)
+			if tls["serverName"] != "front.example" || tls["alpn"].([]any)[0] != "h3" {
+				t.Fatal("TLS parameters changed")
+			}
+			if _, ok := tls["allowInsecure"]; ok {
+				t.Fatal("TLS verification disabled")
+			}
+		})
+	}
+}
+
+func TestHysteria2SalamanderRejectsInvalidOptions(t *testing.T) {
+	for _, query := range []string{
+		"obfs=salamander", "obfs=salamander&obfs-password=",
+		"obfs-password=mask-secret", "obfs=&obfs-password=mask-secret",
+		"obfs=gecko&obfs-password=mask-secret",
+		"obfs=salamander&obfs=salamander&obfs-password=mask-secret",
+		"obfs=salamander&OBFS=salamander&obfs-password=mask-secret",
+		"obfs=salamander&obfs-password=mask-secret&obfs-password=other",
+		"obfs=salamander&obfs-password=mask-secret&OBFS-PASSWORD=other",
+		"obfs=salamander&obfs-password=%ZZ",
+		"obfs=salamander&obfs-password=mask-secret&unknown=1",
+	} {
+		_, err := ParseLinks("test", []string{"hysteria2://auth-secret@edge.example:443?" + query})
+		if err == nil {
+			t.Fatal("accepted invalid Salamander options")
+		}
+		if strings.Contains(err.Error(), "mask-secret") || strings.Contains(err.Error(), "auth-secret") {
+			t.Fatal("credential leaked in error")
+		}
+	}
+}
+
+func TestHysteria2WithoutSalamanderUnchanged(t *testing.T) {
+	got, err := ParseLinks("test", []string{"hy2://auth@edge.example:443?alpn=h3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := decodeOutbound(t, got[0].Outbound)
+	if _, ok := out["streamSettings"].(map[string]any)["finalmask"]; ok {
+		t.Fatal("mask added to ordinary Hysteria2")
+	}
+}

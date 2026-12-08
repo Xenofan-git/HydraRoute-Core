@@ -1,0 +1,64 @@
+name: Hysteria2 Salamander acceptance
+
+on:
+  push:
+    paths:
+      - 'internal/parser/**'
+      - 'internal/compiler/**'
+      - 'cmd/hrparse/**'
+      - 'tests/integration/hysteria2_salamander.py'
+      - '.github/workflows/hysteria2-salamander.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-tunnel:
+    name: Published Xray / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            sha256: eb3a8528f9efb3984fdca6d09d9fb456d0fc471e0dfe49a253123337f3c2e9ce
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            sha256: 913432ba34b5775dbbfbaca5507f7e6c68ef6bfe1a44c1445bbd1d024d64301d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test parser, compiler and subscription service
+        run: go test -count=1 ./internal/parser ./internal/compiler ./internal/service
+      - name: Build candidate parser
+        run: go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/hrparse" ./cmd/hrparse
+      - name: Verify the exact released Xray
+        env:
+          ARCH: ${{ matrix.arch }}
+          EXPECTED: ${{ matrix.sha256 }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' "https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.2/xray-linux-$ARCH" -o "$RUNNER_TEMP/xray"
+          printf '%s  %s\n' "$EXPECTED" "$RUNNER_TEMP/xray" | sha256sum -c -
+          chmod 700 "$RUNNER_TEMP/xray"
+          "$RUNNER_TEMP/xray" version
+      - name: Test actual tunnel and rejection cases
+        run: |
+          XRAY_BINARY="$RUNNER_TEMP/xray" HRPARSE_BINARY="$RUNNER_TEMP/hrparse" python3 tests/integration/hysteria2_salamander.py
+      - name: Archive parser for read-only subscription acceptance
+        run: |
+          cd "$RUNNER_TEMP"
+          sha256sum hrparse > hrparse.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: salamander-parser-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/hrparse
+            ${{ runner.temp }}/hrparse.sha256
+          retention-days: 7
