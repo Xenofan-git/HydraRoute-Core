@@ -11,13 +11,15 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 const AgentStateDir = "/var/lib/hydraroute-tproxy"
 
 type nativeOps interface {
 	Preflight(context.Context, Config) error
-	Install(context.Context, Config) (KernelSnapshot, error)
+	InstallCheckpoint(context.Context, Config, func(KernelSnapshot) error) (KernelSnapshot, error)
+	Recover(context.Context, KernelSnapshot) error
 	Owned(context.Context) (KernelSnapshot, error)
 	Remove(context.Context, KernelSnapshot) error
 }
@@ -123,8 +125,21 @@ func (c *Controller) install(ctx context.Context, config Config) (agentState, er
 	if e := c.save(s); e != nil {
 		return s, e
 	}
-	snap, e := c.kernel.Install(ctx, config)
+	snap, e := c.kernel.InstallCheckpoint(ctx, config, func(snapshot KernelSnapshot) error {
+		s.Snapshot = snapshot
+		return c.save(s)
+	})
 	if e != nil {
+		// Recover only durable, verified objects. Reload journal rather than
+		// using a checkpoint whose fsync may have failed.
+		stored, found, loadErr := c.load()
+		if loadErr == nil && found {
+			recovery, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			if re := c.recover(recovery, stored); re == nil {
+				return s, fmt.Errorf("TProxy activation rolled back: %w", e)
+			}
+		}
 		return s, fmt.Errorf("TProxy activation incomplete: %w", e)
 	}
 	s.Snapshot = snap
@@ -133,6 +148,19 @@ func (c *Controller) install(ctx context.Context, config Config) (agentState, er
 		return s, e
 	}
 	return s, nil
+}
+
+// recover uses only fingerprints durably recorded in this boot. On a new
+// boot, a reserved occupant cannot be assumed to be ours.
+func (c *Controller) recover(ctx context.Context, s agentState) error {
+	expected := s.Snapshot
+	if s.BootID != c.bootID {
+		expected = KernelSnapshot{}
+	}
+	if e := c.kernel.Recover(ctx, expected); e != nil {
+		return e
+	}
+	return c.clear()
 }
 
 // ReconcileBoot restores a previously active setting only after a real boot
@@ -144,7 +172,7 @@ func (c *Controller) ReconcileBoot(ctx context.Context) error {
 		return e
 	}
 	if s.Phase != "active" {
-		return fmt.Errorf("TProxy operation incomplete; manual review required")
+		return c.recover(ctx, s)
 	}
 	if s.BootID == c.bootID {
 		snap, e := c.kernel.Owned(ctx)
@@ -167,7 +195,13 @@ func (c *Controller) Handle(ctx context.Context, req AgentRequest) AgentResponse
 	}
 	if found {
 		if s.Phase != "active" {
-			return bad(fmt.Errorf("TProxy operation incomplete; review native agent state"))
+			if req.Method == "disable" {
+				if e := c.recover(ctx, s); e != nil {
+					return bad(e)
+				}
+				return AgentResponse{OK: true, Available: true}
+			}
+			return bad(fmt.Errorf("TProxy operation incomplete; disable to attempt verified recovery"))
 		}
 		if s.BootID != c.bootID {
 			return bad(fmt.Errorf("TProxy startup reconciliation required"))

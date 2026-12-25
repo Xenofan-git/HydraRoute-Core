@@ -4,6 +4,7 @@ package tproxy
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"strings"
@@ -87,4 +88,47 @@ func TestNativeKernelIsolated(t *testing.T) {
 	if e := k.Preflight(ctx, c); e != nil {
 		t.Fatal("not clean after removal", e)
 	}
+	// Interrupt between the route and rule. Only the durably recorded route
+	// may be removed; a foreign reserved object must block recovery.
+	var recorded KernelSnapshot
+	injected := &NativeKernel{run: func(ctx context.Context, name string, args []string, input string) ([]byte, error) {
+		if name == "ip" && strings.Join(args, " ") == strings.Join(ruleArgs("add"), " ") {
+			return nil, fmt.Errorf("injected rule failure")
+		}
+		return kernelCommand(ctx, name, args, input)
+	}}
+	if _, e := injected.InstallCheckpoint(ctx, c, func(s KernelSnapshot) error { recorded = s; return nil }); e == nil {
+		t.Fatal("injected fault ignored")
+	}
+	if recorded.Route == "" || recorded.Rule != "" || recorded.NFT != "" {
+		t.Fatal("wrong checkpoint", recorded)
+	}
+	// Uncheckpointed reserved route must not be removed.
+	if e := k.Recover(ctx, KernelSnapshot{}); e == nil {
+		t.Fatal("uncheckpointed route removed")
+	}
+	if live, e := k.Partial(ctx); e != nil || live != recorded {
+		t.Fatal("unknown ownership changed", live, e)
+	}
+	if e := k.Recover(ctx, recorded); e != nil {
+		t.Fatal("verified rollback", e)
+	}
+	if e := k.Preflight(ctx, c); e != nil {
+		t.Fatal("rollback left objects", e)
+	}
+	// Simulate a process death after deleting the nft table while disabling.
+	s, e = k.Install(ctx, c)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = k.apply(ctx, "nft", "delete", "table", "inet", Table); e != nil {
+		t.Fatal(e)
+	}
+	if e = k.Recover(ctx, s); e != nil {
+		t.Fatal("partial disable", e)
+	}
+	if e = k.Preflight(ctx, c); e != nil {
+		t.Fatal("partial disable left objects", e)
+	}
+
 }

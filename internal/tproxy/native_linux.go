@@ -179,7 +179,7 @@ func ownedNFTDigest(data []byte) (string, error) {
 	}
 	return digestRecord(entries), nil
 }
-func ruleRouteDigest(rules, routes []byte) (string, string, error) {
+func partialRuleRouteDigest(rules, routes []byte) (string, string, error) {
 	rr, e := routeJSON(rules)
 	if e != nil {
 		return "", "", e
@@ -210,11 +210,70 @@ func ruleRouteDigest(rules, routes []byte) (string, string, error) {
 			route = r
 		}
 	}
-	if rule == nil || route == nil {
-		return "", "", fmt.Errorf("reserved policy objects missing")
+	var rd, td string
+	if rule != nil {
+		rd = digestRecord(rule)
 	}
-	return digestRecord(rule), digestRecord(route), nil
+	if route != nil {
+		td = digestRecord(route)
+	}
+	return rd, td, nil
 }
+func ruleRouteDigest(rules, routes []byte) (string, string, error) {
+	r, t, e := partialRuleRouteDigest(rules, routes)
+	if e == nil && (r == "" || t == "") {
+		e = fmt.Errorf("reserved policy objects missing")
+	}
+	return r, t, e
+}
+
+// Partial ownership is needed for interrupted transactions; missing entries
+// are representable, but a malformed or foreign reserved occupant is an error.
+func partialNFTDigest(data []byte) (string, error) {
+	var doc struct {
+		NFT []map[string]any `json:"nftables"`
+	}
+	if e := json.Unmarshal(data, &doc); e != nil || doc.NFT == nil {
+		return "", fmt.Errorf("invalid nft snapshot")
+	}
+	var entries []map[string]any
+	for _, entry := range doc.NFT {
+		for typ, v := range entry {
+			if typ == "metainfo" {
+				continue
+			}
+			obj, ok := v.(map[string]any)
+			if !ok {
+				return "", fmt.Errorf("invalid nft entry")
+			}
+			if (typ == "table" && obj["name"] == Table) || obj["table"] == Table {
+				entries = append(entries, entry)
+			}
+		}
+	}
+	if len(entries) == 0 {
+		return "", nil
+	}
+	b, e := json.Marshal(map[string]any{"nftables": entries})
+	if e != nil {
+		return "", e
+	}
+	return ownedNFTDigest(b)
+}
+func (k *NativeKernel) Partial(ctx context.Context) (KernelSnapshot, error) {
+	var s KernelSnapshot
+	n, r, t, e := k.snapshots(ctx)
+	if e != nil {
+		return s, e
+	}
+	s.NFT, e = partialNFTDigest(n)
+	if e != nil {
+		return s, e
+	}
+	s.Rule, s.Route, e = partialRuleRouteDigest(r, t)
+	return s, e
+}
+
 func (k *NativeKernel) Owned(ctx context.Context) (KernelSnapshot, error) {
 	var s KernelSnapshot
 	data, e := k.run(ctx, "nft", []string{"-j", "list", "table", "inet", Table}, "")
@@ -237,33 +296,113 @@ func (k *NativeKernel) Owned(ctx context.Context) (KernelSnapshot, error) {
 	return s, e
 }
 
-// Install is called only under the agent's exclusive lock, after persisting a
-// pending operation. Rule and route first, interception last (atomic nft batch).
-// On ambiguous kernel errors, never clear a potentially active guard; leave the
-// recorded pending operation for recovery rather than guessing ownership.
+// Install is called under the agent's exclusive lock. Persist each
+// successfully created and verified object before proceeding. A process death
+// between mutation and checkpoint leaves an unknown object, not authorization
+// to remove it. This is intentionally conservative about foreign rules.
 func (k *NativeKernel) Install(ctx context.Context, c Config) (KernelSnapshot, error) {
-	var s KernelSnapshot
+	return k.InstallCheckpoint(ctx, c, func(KernelSnapshot) error { return nil })
+}
+func (k *NativeKernel) InstallCheckpoint(ctx context.Context, c Config, checkpoint func(KernelSnapshot) error) (KernelSnapshot, error) {
+	var saved KernelSnapshot
 	if e := k.Preflight(ctx, c); e != nil {
-		return s, e
+		return saved, e
 	}
 	if e := k.apply(ctx, "ip", routeArgs("add")...); e != nil {
-		return s, e
+		return saved, e
 	}
-	if e := k.apply(ctx, "ip", ruleArgs("add")...); e != nil {
-		return s, e
+	next, e := k.Partial(ctx)
+	if e != nil || next.Route == "" || next.Rule != "" || next.NFT != "" {
+		return saved, fmt.Errorf("cannot verify installed route: %v", e)
+	}
+	saved = next
+	if e = checkpoint(saved); e != nil {
+		return saved, e
+	}
+	if e = k.apply(ctx, "ip", ruleArgs("add")...); e != nil {
+		return saved, e
+	}
+	next, e = k.Partial(ctx)
+	if e != nil || next.Route != saved.Route || next.Rule == "" || next.NFT != "" {
+		return saved, fmt.Errorf("cannot verify installed rule: %v", e)
+	}
+	saved = next
+	if e = checkpoint(saved); e != nil {
+		return saved, e
 	}
 	plan, e := Rules(c, false)
 	if e != nil {
-		return s, e
+		return saved, e
 	}
 	if _, e = k.run(ctx, "nft", []string{"-f", "-"}, plan); e != nil {
-		return s, e
+		return saved, e
 	}
-	return k.Owned(ctx)
+	next, e = k.Partial(ctx)
+	if e != nil || next.Rule != saved.Rule || next.Route != saved.Route || next.NFT == "" {
+		return saved, fmt.Errorf("cannot verify installed table: %v", e)
+	}
+	saved = next
+	if e = checkpoint(saved); e != nil {
+		return saved, e
+	}
+	return saved, nil
 }
 
-// Remove only the exact table, rule and route proven by the recorded snapshot.
-// Remove interception before policy routing; never flush a table or rule list.
+func subsetOwned(actual, expected KernelSnapshot) bool {
+	return (actual.NFT == "" || actual.NFT == expected.NFT) &&
+		(actual.Rule == "" || actual.Rule == expected.Rule) &&
+		(actual.Route == "" || actual.Route == expected.Route)
+}
+
+// Recover permits already-absent objects after a verified partial removal,
+// never unexpected or uncheckpointed occupants. Reobserve between stages so a
+// foreign new rule cannot be removed using stale knowledge.
+func (k *NativeKernel) Recover(ctx context.Context, expected KernelSnapshot) error {
+	for _, stage := range []string{"nft", "rule", "route"} {
+		actual, e := k.Partial(ctx)
+		if e != nil {
+			return e
+		}
+		if !subsetOwned(actual, expected) {
+			return fmt.Errorf("TProxy ownership changed or uncheckpointed; refusing recovery")
+		}
+		switch stage {
+		case "nft":
+			if actual.NFT != "" {
+				if e = k.apply(ctx, "nft", "delete", "table", "inet", Table); e != nil {
+					return e
+				}
+			}
+		case "rule":
+			if actual.NFT != "" {
+				return fmt.Errorf("interception still present")
+			}
+			if actual.Rule != "" {
+				if e = k.apply(ctx, "ip", ruleArgs("del")...); e != nil {
+					return e
+				}
+			}
+		case "route":
+			if actual.NFT != "" || actual.Rule != "" {
+				return fmt.Errorf("interception or policy rule still present")
+			}
+			if actual.Route != "" {
+				if e = k.apply(ctx, "ip", routeArgs("del")...); e != nil {
+					return e
+				}
+			}
+		}
+	}
+	actual, e := k.Partial(ctx)
+	if e != nil {
+		return e
+	}
+	if actual != (KernelSnapshot{}) {
+		return fmt.Errorf("reserved TProxy objects remain")
+	}
+	return nil
+}
+
 func (k *NativeKernel) Remove(ctx context.Context, expected KernelSnapshot) error {
 	actual, e := k.Owned(ctx)
 	if e != nil {
@@ -272,11 +411,5 @@ func (k *NativeKernel) Remove(ctx context.Context, expected KernelSnapshot) erro
 	if actual != expected || expected.NFT == "" {
 		return fmt.Errorf("TProxy ownership changed; refusing to remove")
 	}
-	if e = k.apply(ctx, "nft", "delete", "table", "inet", Table); e != nil {
-		return e
-	}
-	if e = k.apply(ctx, "ip", ruleArgs("del")...); e != nil {
-		return e
-	}
-	return k.apply(ctx, "ip", routeArgs("del")...)
+	return k.Recover(ctx, expected)
 }
