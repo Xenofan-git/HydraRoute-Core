@@ -305,6 +305,11 @@ func (k *NativeKernel) Install(ctx context.Context, c Config) (KernelSnapshot, e
 }
 func (k *NativeKernel) InstallCheckpoint(ctx context.Context, c Config, checkpoint func(KernelSnapshot) error) (KernelSnapshot, error) {
 	var saved KernelSnapshot
+	unlock, err := lockHostInterception()
+	if err != nil {
+		return saved, err
+	}
+	defer unlock()
 	if e := k.Preflight(ctx, c); e != nil {
 		return saved, e
 	}
@@ -358,6 +363,11 @@ func subsetOwned(actual, expected KernelSnapshot) bool {
 // never unexpected or uncheckpointed occupants. Reobserve between stages so a
 // foreign new rule cannot be removed using stale knowledge.
 func (k *NativeKernel) Recover(ctx context.Context, expected KernelSnapshot) error {
+	unlock, err := lockHostInterception()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	for _, stage := range []string{"nft", "rule", "route"} {
 		actual, e := k.Partial(ctx)
 		if e != nil {
