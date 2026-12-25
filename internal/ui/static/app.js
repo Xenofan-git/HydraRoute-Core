@@ -170,7 +170,10 @@ function geoCatalogRows(){
   const available=assets.filter(a=>a.available).length;
   const status=base?(geoStatusPending&&!g.ready?'Проверка состояния…':g.status_unavailable?'Статус недоступен':g.ready?'Активные файлы':'Не готовы'):(g.status_unavailable?'Статус недоступен':!assets.length?'Не загружен':available===assets.length?'Установлен':available?'Частично доступен':'Недоступен');
   const good=base?g.ready&&!g.status_unavailable:available>0&&available===assets.length&&!g.status_unavailable;
-  const actions=saved?'<div class="geo-source-actions"><button type="button" class="copy-btn" data-geo-edit="'+index+'" title="Изменить источник">✎</button><button type="button" class="copy-btn" data-geo-delete="'+index+'" title="Удалить запись источника">×</button></div>':'';
+  const extras=assets.filter(a=>!a.base);
+  const canDelete=!g.status_unavailable&&(base?extras.length>0:extras.length>0||!!saved);
+  const deleteTitle=base?(extras.length?'Удалить только дополнительные копии; активные базы защищены':'Активные базы защищены'):'Удалить список и его неиспользуемые файлы';
+  const actions='<div class="geo-source-actions">'+(saved?'<button type="button" class="copy-btn" data-geo-edit="'+index+'" title="Изменить источник">✎</button>':'')+'<button type="button" class="button danger geo-delete-btn" data-geo-delete="'+esc(name)+'" title="'+esc(deleteTitle)+'"'+(canDelete?'':' disabled')+'>Удалить</button></div>';
   return '<div class="geo-source-card"><div class="geo-source-heading"><strong>'+esc(name)+'</strong>'+actions+'</div><div class="geo-source-status"><span class="pill '+(good?'good':'')+'">'+esc(status)+'</span></div>'
   +ordered.map(a=>geoGroupedAsset(a,ordered.filter(x=>x.kind===a.kind).length>1)).join('')
   +(saved?'<div class="geo-source-status">'+esc(geoStatusText(saved))+'</div><button type="button" class="button secondary" data-geo-load="'+index+'">'+geoLoadLabel(saved)+'</button>':'')+'</div>';
@@ -249,7 +252,27 @@ function geoNetworkDownloadReady(){
 }
 
 function geodataCard(){const g=state.geodata||{};return '<article class="card geodata-card"><div class="section-title"><h2>GeoIP / GeoSite</h2><button type="button" class="copy-btn" id="geoReload">↻ Обновить состояние</button></div><div class="geo-summary">Установленные геобазы</div><div id="geoSources">'+geoCatalogRows()+'</div><button type="button" class="button secondary geo-add" id="geoAdd">+ Список</button>'+'<div id="geoStatusError" class="muted-note" role="status" '+(g.error?'':'hidden')+'>'+esc(g.error||'')+'</div><div id="geoDownloadChannel">'+geoDownloadChannelHTML()+'</div></article>';}
-function bindGeoCatalogRows(){document.querySelectorAll('[data-geo-edit]').forEach(b=>b.onclick=()=>openGeoList(Number(b.dataset.geoEdit)));document.querySelectorAll('[data-geo-load]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.geoLoad),e=geoCatalog[i],preset=geoPresets.find(p=>p.name===e?.name&&['geoip','geosite'].every(k=>(p[k+'_url']||'')===(e[k+'_url']||'')&&!e[k+'_sha256']));if(!preset){openGeoList(i);return;}openGeoList(-1);document.querySelector('[data-preset-open="'+geoPresets.indexOf(preset)+'"]')?.click();});document.querySelectorAll('[data-geo-delete]').forEach(b=>b.onclick=async()=>{if(geoInstallBusy)return;const i=Number(b.dataset.geoDelete);if(confirm('Удалить запись источника? Установленные файлы и правила сохранятся.'))await saveGeoCatalog(geoCatalog.filter((_,j)=>i!==j));});}
+function bindGeoCatalogRows(){document.querySelectorAll('[data-geo-edit]').forEach(b=>b.onclick=()=>openGeoList(Number(b.dataset.geoEdit)));document.querySelectorAll('[data-geo-load]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.geoLoad),e=geoCatalog[i],preset=geoPresets.find(p=>p.name===e?.name&&['geoip','geosite'].every(k=>(p[k+'_url']||'')===(e[k+'_url']||'')&&!e[k+'_sha256']));if(!preset){openGeoList(i);return;}openGeoList(-1);document.querySelector('[data-preset-open="'+geoPresets.indexOf(preset)+'"]')?.click();});document.querySelectorAll('[data-geo-delete]').forEach(b=>b.onclick=()=>geoDeleteSource(b));}
+async function geoDeleteSource(button){
+ if(geoInstallBusy||geoCatalogBusy||button.disabled)return;
+ if(!geoCatalogLoaded){await loadGeoCatalog();if(!geoCatalogLoaded)return;}
+ const group=geoGroupedSources(state.geodata||{}).find(g=>g.name===button.dataset.geoDelete);
+ if(!group||state.geodata?.status_unavailable)return;
+ const files=group.assets.filter(a=>!a.base).map(a=>a.name);
+ if(group.base&&!files.length)return;
+ if(!confirm(group.base?'Удалить дополнительные копии «'+group.name+'»? Активные GeoIP и GeoSite сохранятся.':'Удалить список «'+group.name+'» и его дополнительные файлы? Файлы, используемые правилами, защищены.'))return;
+ button.disabled=true;
+ geoInstallBusy=true;
+ try{
+  if(files.length)await api('/v1/geodata/delete-extra','POST',{files});
+  if(!group.base&&group.saved){
+   if(!await saveGeoCatalog(geoCatalog.filter(e=>e!==group.saved)))throw Error('Не удалось удалить запись списка');
+  }
+  state.geodata=await dashboardGeoStatus();redrawGeoCatalog();
+  toast(group.base?'Дополнительные копии удалены':'Список удалён');
+ }catch(e){try{state.geodata=await dashboardGeoStatus();redrawGeoCatalog();}catch{}toast('Не удалось удалить: '+e.message,true);}
+ finally{geoInstallBusy=false;button.disabled=false;}
+}
 function geoLoadFields(e,k,local){return '<div class="field full"><label>'+geoType(k)+' — HTTPS URL</label><input type="url" name="'+k+'_url" value="'+esc(e[k+'_url']||'')+'" placeholder="https://…"><label>'+geoType(k)+' — SHA-256</label><input name="'+k+'_sha256" value="'+esc(e[k+'_sha256']||'')+'" pattern="[A-Fa-f0-9]{64}" autocomplete="off">'+(local?'<label>Или файл '+geoType(k)+'.dat</label><input type="file" name="'+k+'_file" accept=".dat">':'')+'</div>';}
 // Browser upload progress measures only transmission, not server validation.
 function geoUploadLocalFile(file,name,kind,onProgress){

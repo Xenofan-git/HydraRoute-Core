@@ -1701,3 +1701,9 @@ body{min-height:100vh}
 .geo-preset-base-action .button:hover:not(:disabled),.geo-preset-base-action .button:focus-visible{background:var(--surface3);border-color:var(--accent);color:var(--text)}
 .geo-preset-base-action[hidden],.geo-preset-base-action .button[hidden]{display:none}
 .geo-preset-base-action small{flex:1;min-width:min(160px,100%);overflow-wrap:anywhere}
+
+/* Explicit, themed source deletion; active standard files are protected. */
+.geo-source-actions .geo-delete-btn{min-height:29px;padding:4px 8px;white-space:nowrap;font-size:11px;line-height:1.35;border-color:var(--bad);color:var(--bad);background:var(--surface2)}
+.geo-source-actions .geo-delete-btn:hover:not(:disabled){background:var(--surface3);border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}
+.geo-source-actions .geo-delete-btn:focus-visible{outline:2px solid var(--bad);outline-offset:2px}
+.geo-source-actions .geo-delete-btn:disabled{opacity:.55;color:var(--muted);border-color:var(--line)}

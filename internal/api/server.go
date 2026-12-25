@@ -267,6 +267,7 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 	s.mux.HandleFunc("/v1/geodata/status", s.geoDataStatus)
 	s.mux.HandleFunc("/v1/geodata/browse", s.geoDataBrowse)
 	s.mux.HandleFunc("/v1/geodata/install-extra", s.geoDataInstallExtra)
+	s.mux.HandleFunc("/v1/geodata/delete-extra", s.geoDataDeleteExtra)
 	s.mux.HandleFunc("/v1/geodata/preset-update", s.geoPresetUpdate)
 	s.mux.HandleFunc("/v1/geodata/catalog", s.geoDataCatalog)
 	s.mux.HandleFunc("/v1/geodata/download-channel", s.geoDataDownloadChannel)
