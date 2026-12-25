@@ -18,11 +18,11 @@ test('Hydra TProxy second accordion, default off and real request controls',asyn
    window.$=id=>document.getElementById(id);
    window.esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
    window.toast=()=>{};
-   window.calls=[];window.available=false;window.block=true;window.active=null;
+   window.calls=[];window.available=false;window.block=true;window.active=null;window.recovery=false;
    window.api=async(path,method,payload)=>{
     if(path!='/v1/tproxy')throw Error('wrong endpoint');
-    if(method==='PUT'){calls.push(payload);if(block&&payload.enabled)throw Error('Сначала отключите M-UI TProxy');active=payload.enabled?payload:null}
-    return {available,enabled:!!active,prepared:!!active,config:active,networks:[{interface:'eth0',address:'192.168.1.250',subnet:'192.168.1.0/24',gateway:'192.168.1.1'}],shared_socks:'127.0.0.1:1088',shared_socks_port:1088,error:available?'':'Помощник недоступен'};
+    if(method==='PUT'){calls.push(payload);if(!payload.enabled)recovery=false;if(block&&payload.enabled)throw Error('Сначала отключите M-UI TProxy');active=payload.enabled?payload:null}
+    return {available:available&&!recovery,recovery_possible:recovery,enabled:!!active,prepared:!!active,config:active,networks:[{interface:'eth0',address:'192.168.1.250',subnet:'192.168.1.0/24',gateway:'192.168.1.1'}],shared_socks:'127.0.0.1:1088',shared_socks_port:1088,error:available?'':'Помощник недоступен'};
    };
   });
   await page.addScriptTag({content:source.slice(start,end)+'\nwindow.loadHydraTProxy=loadHydraTProxy;'});
@@ -41,6 +41,11 @@ test('Hydra TProxy second accordion, default off and real request controls',asyn
   assert.deepEqual(await page.evaluate(()=>calls.at(-1)),{enabled:true,interface:'eth0',subnet:'192.168.1.0/24',gateway:'192.168.1.1'});
   await page.locator('#hydraTProxyEnabled').click();await page.getByText('Перехват выключен',{exact:true}).waitFor();
   assert.equal(await page.locator('#hydraTProxyEnabled').isChecked(),false);assert.deepEqual(await page.evaluate(()=>calls.at(-1)),{enabled:false});
+  await page.evaluate(()=>{window.recovery=true;return loadHydraTProxy();});
+  await page.getByText('Статус перехвата неизвестен',{exact:true}).waitFor();
+  await page.locator('#hydraTProxyRecover').click();
+  await page.getByText('Перехват выключен',{exact:true}).waitFor();
+  assert.deepEqual(await page.evaluate(()=>calls.at(-1)),{enabled:false});
   await page.close();
  }
  }finally{await browser.close()}

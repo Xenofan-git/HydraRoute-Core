@@ -14,14 +14,15 @@ import (
 
 type tproxyAgentCall func(context.Context, tproxy.AgentRequest) (tproxy.AgentResponse, error)
 type tproxyView struct {
-	Available       bool               `json:"available"`
-	Enabled         bool               `json:"enabled"`
-	Prepared        bool               `json:"prepared"`
-	Config          *tproxy.Config     `json:"config,omitempty"`
-	Networks        []tproxy.LANChoice `json:"networks"`
-	SharedSOCKS     string             `json:"shared_socks,omitempty"`
-	SharedSOCKSPort uint16             `json:"shared_socks_port,omitempty"`
-	Error           string             `json:"error,omitempty"`
+	Available        bool               `json:"available"`
+	Enabled          bool               `json:"enabled"`
+	Prepared         bool               `json:"prepared"`
+	RecoveryPossible bool               `json:"recovery_possible,omitempty"`
+	Config           *tproxy.Config     `json:"config,omitempty"`
+	Networks         []tproxy.LANChoice `json:"networks"`
+	SharedSOCKS      string             `json:"shared_socks,omitempty"`
+	SharedSOCKSPort  uint16             `json:"shared_socks_port,omitempty"`
+	Error            string             `json:"error,omitempty"`
 }
 
 // Only the managed transparent compiler can create this reserved inbound.
@@ -81,6 +82,7 @@ func (s *Server) tproxyStatusLocked(ctx context.Context) tproxyView {
 	r, e := s.tproxyCall(ctx, tproxy.AgentRequest{Method: "status"})
 	if e != nil {
 		result.Error = e.Error()
+		result.RecoveryPossible = true
 		return result
 	}
 	result.Available = r.Available && r.OK
@@ -138,18 +140,15 @@ func (s *Server) tproxyHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 func (s *Server) setTProxyLocked(ctx context.Context, input tproxy.Config) error {
-	status, e := s.tproxyCall(ctx, tproxy.AgentRequest{Method: "status"})
-	if e != nil {
-		return e
-	}
-	if !status.Available || !status.OK {
-		return fmt.Errorf("Нативный помощник TProxy недоступен")
-	}
 	if !input.Enabled {
-		if status.Enabled {
-			if _, e = s.tproxyCall(ctx, tproxy.AgentRequest{Method: "disable"}); e != nil {
-				return e
-			}
+		// A pending root transaction may refuse status. Disable is also
+		// the explicit recovery operation; require a positive OFF result.
+		result, e := s.tproxyCall(ctx, tproxy.AgentRequest{Method: "disable"})
+		if e != nil {
+			return e
+		}
+		if !result.OK || result.Enabled {
+			return fmt.Errorf("Не подтверждено отключение TProxy")
 		}
 		if !s.transparentProxy {
 			return nil
@@ -158,9 +157,17 @@ func (s *Server) setTProxyLocked(ctx context.Context, input tproxy.Config) error
 		// managed config; a failed refresh cannot re-enable interception.
 		s.transparentProxy = false
 		if _, e = s.refreshProfilesCachedLocked(ctx); e != nil {
+			s.transparentProxy = true
 			return fmt.Errorf("Перехват отключён, но обновить вход Xray не удалось: %w", e)
 		}
 		return nil
+	}
+	status, e := s.tproxyCall(ctx, tproxy.AgentRequest{Method: "status"})
+	if e != nil {
+		return e
+	}
+	if !status.Available || !status.OK {
+		return fmt.Errorf("Нативный помощник TProxy недоступен")
 	}
 	c, e := tproxy.Normalize(input)
 	if e != nil {

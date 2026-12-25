@@ -573,7 +573,7 @@ function hydraTProxyContent(){
  const disabled=busy||!available||(!active&&(!choice||!d?.shared_socks));
  const options='<option value="">Выберите сетевой интерфейс</option>'+(d?.networks||[]).map(n=>'<option value="'+esc(hydraTProxyNetworkKey(n))+'" '+(hydraTProxyNetworkKey(n)===s.selected?'selected':'')+'>'+esc(n.interface+' · '+n.address+' ('+n.subnet+')')+'</option>').join('');
  const local=choice&&d?.shared_socks_port?choice.address+':'+d.shared_socks_port:'—';
- const name=active?'Перехват активен':d?'Перехват выключен':'Статус не получен';
+ const name=active?'Перехват активен':d?.recovery_possible?'Статус перехвата неизвестен':d?'Перехват выключен':'Статус не получен';
  const err=s.error||d?.error||'';
  return '<article class="card hydra-port-card hydra-tproxy-card"><div class="section-title"><h2>Прозрачный прокси</h2><span class="pill '+(active?'good':'')+'">'+esc(busy?'Операция выполняется…':name)+'</span></div>'+
  '<label class="health-switch-row hydra-shared-switch" for="hydraTProxyEnabled"><span class="health-switch-caption">Перехватывать трафик клиентов</span><span class="health-switch"><input id="hydraTProxyEnabled" type="checkbox" role="switch" '+(active?'checked ':'')+(disabled?'disabled':'')+'><span class="health-switch-track" aria-hidden="true"></span></span></label>'+
@@ -582,7 +582,7 @@ function hydraTProxyContent(){
  '<div class="field"><label for="hydraTProxyGateway">Адрес роутера (если LAN и WAN на одном интерфейсе)</label><input id="hydraTProxyGateway" type="text" inputmode="decimal" autocomplete="off" placeholder="Например, 192.168.1.1" value="'+esc(s.gateway)+'" '+(busy||active||!available?'disabled':'')+'></div></div>'+
  '<div class="muted-note"><b>Используются правила общего SOCKS5</b><div>Внутренний адрес: <code>'+esc(d?.shared_socks||'—')+'</code></div><div>Локальный адрес: <code>'+esc(local)+'</code> (доступ к SOCKS5 из локальной сети не открыт)</div></div>'+
  (err?'<div class="muted-note hydra-tproxy-error" role="alert">'+esc(err)+'</div>':'')+
- '<div class="row"><button id="hydraTProxyRefresh" type="button" class="button secondary" '+(busy?'disabled':'')+'>Обновить статус</button></div></article>';
+ '<div class="row"><button id="hydraTProxyRefresh" type="button" class="button secondary" '+(busy?'disabled':'')+'>Обновить статус</button>'+(d?.recovery_possible?'<button id="hydraTProxyRecover" type="button" class="button secondary" '+(busy?'disabled':'')+'>Безопасно отключить</button>':'')+'</div></article>';
 }
 function hydraTProxySection(){return '<div id="hydraTProxyBox">'+hydraTProxyContent()+'</div>'}
 function renderHydraTProxy(){const box=$('hydraTProxyBox');if(!box)return;box.innerHTML=hydraTProxyContent();bindHydraTProxy();}
@@ -601,6 +601,12 @@ function bindHydraTProxy(){
  const s=hydraTProxyUI,sw=$('hydraTProxyEnabled'),net=$('hydraTProxyInterface'),gw=$('hydraTProxyGateway'),refresh=$('hydraTProxyRefresh');
  if(!sw||!net||!gw||!refresh)return;
  refresh.onclick=loadHydraTProxy;
+ const recover=$('hydraTProxyRecover');if(recover)recover.onclick=async()=>{
+  if(s.pending)return;s.pending=true;s.error='';renderHydraTProxy();
+  try{acceptHydraTProxy(await api('/v1/tproxy','PUT',{enabled:false}));toast('TProxy отключён');}
+  catch(e){s.error=e.message;toast(e.message,true);}
+  finally{s.pending=false;renderHydraTProxy();}
+ };
  net.onchange=()=>{s.selected=net.value;s.gateway=hydraTProxyChoice()?.gateway||'';s.error='';renderHydraTProxy();};
  gw.oninput=()=>{s.gateway=gw.value;};
  sw.onchange=async()=>{

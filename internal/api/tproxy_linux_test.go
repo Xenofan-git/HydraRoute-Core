@@ -131,3 +131,18 @@ func TestTProxyManagedTransitionPreservesSharedPolicy(t *testing.T) {
 		t.Fatal("shared policy changed", e)
 	}
 }
+
+func TestTProxyDisableRecoversUnknownAgentStatus(t *testing.T) {
+	h := NewWithStateDir(apiSupervisor(t), filepath.Join(t.TempDir(), "state"))
+	calls := 0
+	h.tproxyCall = func(_ context.Context, r tproxy.AgentRequest) (tproxy.AgentResponse, error) {
+		calls++
+		if r.Method == "disable" {
+			return tproxy.AgentResponse{OK: true, Available: true}, nil
+		}
+		return tproxy.AgentResponse{}, fmt.Errorf("interrupted transaction")
+	}
+	if e := h.setTProxyLocked(context.Background(), tproxy.Config{}); e != nil || calls != 1 {
+		t.Fatal("recovery request blocked", e, calls)
+	}
+}
