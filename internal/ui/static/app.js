@@ -564,10 +564,62 @@ const hydraExpanded=new Set();
 function hydraSection(id,title,body,extra=''){
  return '<details class="card hydra-section '+extra+'" data-hydra-section="'+id+'" '+(hydraExpanded.has(id)?'open':'')+'><summary><span class="hydra-section-arrow" aria-hidden="true">›</span><strong>'+esc(title)+'</strong><span class="hydra-section-hint">'+(hydraExpanded.has(id)?'Свернуть':'Раскрыть')+'</span></summary><div class="hydra-section-body">'+body+'</div></details>';
 }
+
+const hydraTProxyUI={data:null,selected:'',gateway:'',pending:false,error:''};
+function hydraTProxyNetworkKey(n){return n.interface+'|'+n.subnet;}
+function hydraTProxyChoice(){return (hydraTProxyUI.data?.networks||[]).find(n=>hydraTProxyNetworkKey(n)===hydraTProxyUI.selected);}
+function hydraTProxyContent(){
+ const s=hydraTProxyUI,d=s.data,active=!!d?.enabled,choice=hydraTProxyChoice(),available=!!d?.available,busy=s.pending;
+ const disabled=busy||!available||(!active&&(!choice||!d?.shared_socks));
+ const options='<option value="">Выберите сетевой интерфейс</option>'+(d?.networks||[]).map(n=>'<option value="'+esc(hydraTProxyNetworkKey(n))+'" '+(hydraTProxyNetworkKey(n)===s.selected?'selected':'')+'>'+esc(n.interface+' · '+n.address+' ('+n.subnet+')')+'</option>').join('');
+ const local=choice&&d?.shared_socks_port?choice.address+':'+d.shared_socks_port:'—';
+ const name=active?'Перехват активен':d?'Перехват выключен':'Статус не получен';
+ const err=s.error||d?.error||'';
+ return '<article class="card hydra-port-card hydra-tproxy-card"><div class="section-title"><h2>Прозрачный прокси</h2><span class="pill '+(active?'good':'')+'">'+esc(busy?'Операция выполняется…':name)+'</span></div>'+
+ '<label class="health-switch-row hydra-shared-switch" for="hydraTProxyEnabled"><span class="health-switch-caption">Перехватывать трафик клиентов</span><span class="health-switch"><input id="hydraTProxyEnabled" type="checkbox" role="switch" '+(active?'checked ':'')+(disabled?'disabled':'')+'><span class="health-switch-track" aria-hidden="true"></span></span></label>'+
+ '<div class="muted-note">Перед включением отключите TProxy в M-UI Fusion. Используется выбранный входящий LAN-интерфейс; частные адреса и Tailscale исключены из перехвата.</div>'+
+ '<div class="hydra-tproxy-fields"><div class="field"><label for="hydraTProxyInterface">Входящий сетевой интерфейс</label><select id="hydraTProxyInterface" '+(busy||active||!available?'disabled':'')+'>'+options+'</select></div>'+
+ '<div class="field"><label for="hydraTProxyGateway">Адрес роутера (если LAN и WAN на одном интерфейсе)</label><input id="hydraTProxyGateway" type="text" inputmode="decimal" autocomplete="off" placeholder="Например, 192.168.1.1" value="'+esc(s.gateway)+'" '+(busy||active||!available?'disabled':'')+'></div></div>'+
+ '<div class="muted-note"><b>Используются правила общего SOCKS5</b><div>Внутренний адрес: <code>'+esc(d?.shared_socks||'—')+'</code></div><div>Локальный адрес: <code>'+esc(local)+'</code> (доступ к SOCKS5 из локальной сети не открыт)</div></div>'+
+ (err?'<div class="muted-note hydra-tproxy-error" role="alert">'+esc(err)+'</div>':'')+
+ '<div class="row"><button id="hydraTProxyRefresh" type="button" class="button secondary" '+(busy?'disabled':'')+'>Обновить статус</button></div></article>';
+}
+function hydraTProxySection(){return '<div id="hydraTProxyBox">'+hydraTProxyContent()+'</div>'}
+function renderHydraTProxy(){const box=$('hydraTProxyBox');if(!box)return;box.innerHTML=hydraTProxyContent();bindHydraTProxy();}
+function acceptHydraTProxy(result){
+ const s=hydraTProxyUI; s.data=result;
+ if(result?.config){const key=hydraTProxyNetworkKey(result.config);s.selected=key;s.gateway=result.config.gateway||'';}
+ else if(s.selected&&!hydraTProxyChoice()){s.selected='';s.gateway='';}
+}
+async function loadHydraTProxy(){
+ const s=hydraTProxyUI;if(s.pending)return;
+ s.pending=true;s.error='';renderHydraTProxy();
+ try{acceptHydraTProxy(await api('/v1/tproxy'));}catch(e){s.error=e.message;s.data=null;}
+ finally{s.pending=false;renderHydraTProxy();}
+}
+function bindHydraTProxy(){
+ const s=hydraTProxyUI,sw=$('hydraTProxyEnabled'),net=$('hydraTProxyInterface'),gw=$('hydraTProxyGateway'),refresh=$('hydraTProxyRefresh');
+ if(!sw||!net||!gw||!refresh)return;
+ refresh.onclick=loadHydraTProxy;
+ net.onchange=()=>{s.selected=net.value;s.gateway=hydraTProxyChoice()?.gateway||'';s.error='';renderHydraTProxy();};
+ gw.oninput=()=>{s.gateway=gw.value;};
+ sw.onchange=async()=>{
+  if(s.pending)return;
+  const enabled=sw.checked,choice=hydraTProxyChoice();
+  if(enabled&&!choice){s.error='Выберите входящий интерфейс';renderHydraTProxy();return;}
+  const payload=enabled?{enabled:true,interface:choice.interface,subnet:choice.subnet,gateway:s.gateway.trim()}:{enabled:false};
+  s.pending=true;s.error='';renderHydraTProxy();
+  try{acceptHydraTProxy(await api('/v1/tproxy','PUT',payload));toast(enabled?'TProxy включён':'TProxy отключён');}
+  catch(e){s.error=e.message;toast(e.message,true);try{acceptHydraTProxy(await api('/v1/tproxy'));}catch(_){s.data=null;}}
+  finally{s.pending=false;renderHydraTProxy();}
+ };
+}
+
 function connectPage(){
  const running=!!state.runtime?.running;
  return '<div class="hydra-admin"><article class="card hydra-overview"><strong class="hydra-overview-title">HydraRoute Core</strong><span class="hydra-api-status '+(state.health?.status==='ok'?'is-ready':'')+'">API: '+(state.health?.status==='ok'?'доступен':'нет подтверждения')+'</span><span class="pill '+(running?'good':'')+'">Xray '+(running?'работает':'остановлен')+'</span><button type="button" class="button secondary" data-page="network">Подключения</button></article>'+
  hydraSection('ports','Настройки SOCKS5',hydraPortSettings())+
+ hydraSection('tproxy','Настройки TProxy',hydraTProxySection())+
  hydraSection('geo','GeoIP / GeoSite',geodataCard()+watchlistCard())+
  hydraSection('diag','Диагностика',domainDiagnosticCard())+
  hydraSection('journal','Журнал Core',eventJournal())+'</div>';
@@ -608,6 +660,8 @@ function bindDomainDiagnostic(){
  };
 }
 function bindHydraAdmin(){
+ bindHydraTProxy();
+ if(hydraExpanded.has("tproxy")&&!hydraTProxyUI.data&&!hydraTProxyUI.pending)loadHydraTProxy();
  bindDomainDiagnostic();
  bindGeoCatalog();
  document.querySelectorAll('[data-hydra-section]').forEach(el=>el.addEventListener('toggle',()=>{
@@ -615,6 +669,7 @@ function bindHydraAdmin(){
   const id=el.dataset.hydraSection;
   if(el.open)hydraExpanded.add(id);else hydraExpanded.delete(id);
   if(id==='journal'&&el.open){positionCoreJournal();refreshCoreJournal();}
+  if(id==='tproxy'&&el.open)loadHydraTProxy();
   el.querySelector('.hydra-section-hint').textContent=el.open?'Свернуть':'Раскрыть';
  }));
  bindCoreJournal();
@@ -685,7 +740,7 @@ function bindMonitorRefresh(){const box=$('networkMonitorBody');if(box){box.quer
 function networkSmartHealth(){return '<div class="grid smart-health-workspace">'+healthMonitorCard()+healthSettingsCard()+diagnosticCard()+'</div>';}
 function tunnelPage(){return '<div class="network-workspace">'+networkTabs()+(state.networkTab==='monitor'?networkMonitor():state.networkTab==='smart-health'?networkSmartHealth():networkConnections())+'</div>'+(state.preview?serverPickerPage():'');}
 
-function rulesHelpPanel(){return '<section class="rules-help-panel" id="rulesHelpPanel" hidden><div class="rules-help-grid"><div><h3>Правила</h3><ul><li><b>Правило</b> направляет трафик через выбранное подключение. Порядок правил задаёт приоритет: первое совпадение выигрывает.</li><li>Правила действуют только на трафик, поступающий в общий входящий SOCKS5 HydraRoute Core; системную маршрутизацию устройства они не изменяют.</li><li>Переключатель «Общий SOCKS5» исключает правило из общей маршрутизации, не отключая SOCKS5 профиля. Если выбран DIRECT или BLOCKED и общий SOCKS5 выключен, правило не участвует в маршрутизации.</li><li>Переключатель «Правило включено» отключает правило без удаления.</li><li>Завершающее правило «По умолчанию» обрабатывает трафик без совпадений. Оно всегда последнее, действует только на общий SOCKS5, не удаляется и не перемещается. Выберите его исходящее прямо в таблице.</li><li>Изменения применяются кнопкой «Сохранить».</li></ul><h3>Группы</h3><ul><li>В одном правиле можно указать домены и подсети. ИЛИ — любая группа; И — одновременно доменная и IP-группа. Внутри группы достаточно одного совпадения. Порты назначения, TCP/UDP, IP и порты источника, а также протоколы L7 ограничивают каждую ветвь через И. Источник — непосредственный клиент SOCKS5.</li><li>Используйте <code>domain:</code>, <code>geosite:</code>, <code>geoip:</code>, IP или CIDR в соответствии с типом правила.</li><li>При необходимости создайте отдельные правила для разных подключений.</li></ul></div><div><h3>Записи</h3><ul><li><b>domain:example.com</b> — домен и его поддомены.</li><li><b>geosite:google</b> — категория доменов из базы GeoSite; <b>geoip:ru</b> — диапазоны адресов из GeoIP.</li><li>Адрес, совпавший с несколькими правилами, обрабатывается первым подходящим правилом сверху.</li><li>Порядок правил меняется перетаскиванием за маркер слева.</li><li>Редактирование и удаление доступны через значки в строке правила.</li></ul><h3>Экспорт и импорт</h3><ul><li>Правила можно сохранить в файл JSON и загрузить обратно. Завершающее действие пока не входит в экспорт списка правил.</li><li>После импорта проверьте список и нажмите «Сохранить».</li></ul></div></div><p class="rules-help-foot">Входящие показывают SOCKS5 выбранного профиля (информационно) и общий SOCKS5, если правило участвует в общей таблице. SOCKS5 профиля работает независимо. Исходящие показывают выбранный балансировщик или действие. DNS и Watchlist не подтверждают условия И без IP и ограничения по порту, транспорту и источнику без данных соединения. При неопределённости DNS использует общие настройки; Watchlist показывает частичное покрытие. IP-условия проверяются в Xray.</p></section>';}
+function rulesHelpPanel(){return '<section class="rules-help-panel" id="rulesHelpPanel" hidden><div class="rules-help-grid"><div><h3>Правила</h3><ul><li><b>Правило</b> направляет трафик через выбранное подключение. Порядок правил задаёт приоритет: первое совпадение выигрывает.</li><li>Правила действуют на трафик общего входящего SOCKS5 и включённого TProxy HydraRoute Core; системную маршрутизацию устройства они не изменяют.</li><li>Переключатель «Общий SOCKS5» исключает правило из общей маршрутизации, не отключая SOCKS5 профиля. Если выбран DIRECT или BLOCKED и общий SOCKS5 выключен, правило не участвует в маршрутизации.</li><li>Переключатель «Правило включено» отключает правило без удаления.</li><li>Завершающее правило «По умолчанию» обрабатывает трафик без совпадений. Оно всегда последнее, действует только на общий SOCKS5, не удаляется и не перемещается. Выберите его исходящее прямо в таблице.</li><li>Изменения применяются кнопкой «Сохранить».</li></ul><h3>Группы</h3><ul><li>В одном правиле можно указать домены и подсети. ИЛИ — любая группа; И — одновременно доменная и IP-группа. Внутри группы достаточно одного совпадения. Порты назначения, TCP/UDP, IP и порты источника, а также протоколы L7 ограничивают каждую ветвь через И. Источник — непосредственный клиент SOCKS5.</li><li>Используйте <code>domain:</code>, <code>geosite:</code>, <code>geoip:</code>, IP или CIDR в соответствии с типом правила.</li><li>При необходимости создайте отдельные правила для разных подключений.</li></ul></div><div><h3>Записи</h3><ul><li><b>domain:example.com</b> — домен и его поддомены.</li><li><b>geosite:google</b> — категория доменов из базы GeoSite; <b>geoip:ru</b> — диапазоны адресов из GeoIP.</li><li>Адрес, совпавший с несколькими правилами, обрабатывается первым подходящим правилом сверху.</li><li>Порядок правил меняется перетаскиванием за маркер слева.</li><li>Редактирование и удаление доступны через значки в строке правила.</li></ul><h3>Экспорт и импорт</h3><ul><li>Правила можно сохранить в файл JSON и загрузить обратно. Завершающее действие пока не входит в экспорт списка правил.</li><li>После импорта проверьте список и нажмите «Сохранить».</li></ul></div></div><p class="rules-help-foot">Входящие показывают SOCKS5 выбранного профиля (информационно) и общий SOCKS5, если правило участвует в общей таблице. SOCKS5 профиля работает независимо. Исходящие показывают выбранный балансировщик или действие. DNS и Watchlist не подтверждают условия И без IP и ограничения по порту, транспорту и источнику без данных соединения. При неопределённости DNS использует общие настройки; Watchlist показывает частичное покрытие. IP-условия проверяются в Xray.</p></section>';}
 function rulesPage(){return '<div class="rules-workspace"><div class="rules-toolbar"><button type="button" class="rules-tool-btn rules-add-action" id="addRuleButton" title="Добавить правило"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Добавить правило</span></button><div class="rules-toolbar-spacer"></div><button type="button" class="rules-tool-btn" id="exportRules">Экспорт</button><button type="button" class="rules-tool-btn" id="importRules">Импорт</button><button type="button" class="rules-tool-btn" id="rulesHelp" aria-expanded="false" aria-controls="rulesHelpPanel"><svg class="rules-help-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.5" r=".8" fill="currentColor" stroke="none"/></svg><span>Справка</span></button><button type="button" class="rules-tool-btn save" id="saveRouting">Сохранить</button><input type="file" id="importRulesFile" accept="application/json,.json" hidden></div>'+rulesHelpPanel()+rulesHtml()+(state.ruleEditorOpen?'<div class="connection-modal-backdrop open rules-modal-backdrop">'+ruleEditorHtml()+'</div>':'')+'</div>';}
 function deployPage(){const running=!!(state.runtime&&state.runtime.running),configured=!!(state.runtime&&state.runtime.configured);return '<div class="grid two-col"><article class="card"><div class="section-title"><h2>Управление Xray</h2><span class="pill '+(running?"good":"")+'">'+(running?"ONLINE":"OFFLINE")+'</span></div><div class="stat-value">'+(running?"Процесс активен":configured?"Конфигурация подготовлена":"Конфигурация не подготовлена")+'</div><div class="muted-note" style="margin-top:12px">Core управляет только собственным процессом Xray. Системные маршруты, DNS, firewall и сетевые интерфейсы не меняются.</div><div class="runtime-actions" style="margin-top:16px"><button class="button primary" data-runtime="start" '+(!configured||running?"disabled":"")+'>▶ Запустить</button><button class="button danger" data-runtime="stop" '+(!running?"disabled":"")+'>■ Остановить</button></div></article><article class="card"><div class="section-title"><h2>Применение конфигурации</h2><span class="tag">DEPLOY</span></div><div class="info-list"><div class="info-row"><span>Профилей</span><b>'+state.profiles.length+'</b></div><div class="info-row"><span>Общий SOCKS5</span><b>'+(state.routing.enabled?"Включён":"Выключен")+'</b></div><div class="info-row"><span>Правил</span><b>'+(state.routing.rules||[]).length+'</b></div></div><button class="button primary" style="margin-top:16px;width:100%" data-refresh>↻ Обновить профили и подготовить конфигурацию</button></article></div>';}
 

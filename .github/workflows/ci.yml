@@ -109,6 +109,8 @@ jobs:
           npx --no-install playwright install --with-deps chromium
       - name: Run GeoData install state regression tests
         run: node --test tests/browser/geodata-install-status.test.cjs
+      - name: Test native TProxy panel control and default-off state
+        run: node --test tests/browser/tproxy-controls.test.cjs
       - name: Run dashboard browser interaction tests
         run: node --test tests/browser/dashboard.test.cjs
 
