@@ -21,10 +21,10 @@ const PresetMaxBytes = 64 << 20
 const presetMetaMax = 2 << 20
 
 // GeoIP files can be tens of MiB. Metadata remains short-lived, but each
-// validated asset can take up to five minutes on a slow mobile uplink.
+// validated asset can take up to ten minutes on a slow mobile uplink.
 // The whole update has an independent bounded deadline in the API.
 const presetMetadataTimeout = 45 * time.Second
-const presetAssetTimeout = 5 * time.Minute
+const presetAssetTimeout = 10 * time.Minute
 
 func presetRequestTimeout(u *url.URL) time.Duration {
 	if u.Hostname() == "api.github.com" {

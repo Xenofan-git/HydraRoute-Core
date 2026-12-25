@@ -131,7 +131,7 @@ func TestPresetProviderLive(t *testing.T) {
 func TestPresetDeadlinesAndTransferErrors(t *testing.T) {
 	meta, _ := url.Parse("https://api.github.com/repos/example/example/commits/main")
 	asset, _ := url.Parse("https://raw.githubusercontent.com/example/example/main/geoip.dat")
-	if presetRequestTimeout(meta) != 45*time.Second || presetRequestTimeout(asset) < 3*time.Minute || presetRequestTimeout(asset) > 5*time.Minute {
+	if presetRequestTimeout(meta) != 45*time.Second || presetRequestTimeout(asset) != 10*time.Minute {
 		t.Fatal("metadata and bounded asset deadlines must differ")
 	}
 	for _, tc := range []struct {
