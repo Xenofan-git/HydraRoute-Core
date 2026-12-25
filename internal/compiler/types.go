@@ -88,6 +88,7 @@ type DNSConfig struct {
 }
 
 type CompileRequest struct {
+	TransparentProxy                bool             `json:"-"` // native controller only; public compile inputs cannot enable interception
 	Profiles                        []Profile        `json:"profiles"`
 	Routing                         *RoutingConfig   `json:"routing,omitempty"`
 	DNS                             *DNSConfig       `json:"dns,omitempty"`

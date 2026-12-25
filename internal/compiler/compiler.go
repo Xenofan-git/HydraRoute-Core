@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"hydraroute.local/core/internal/tproxy"
 )
 
 var profileIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
@@ -28,6 +30,9 @@ func OutboundTag(profileID, key string) string {
 }
 
 func Compile(req CompileRequest) ([]byte, error) {
+	if req.TransparentProxy && (req.Routing == nil || !req.Routing.Enabled) {
+		return nil, fmt.Errorf("transparent proxy requires enabled shared routing")
+	}
 	if req.L7Sniffing.Enabled && !req.L7Sniffing.HTTP && !req.L7Sniffing.TLS && !req.L7Sniffing.QUIC {
 		return nil, fmt.Errorf("L7 sniffing is enabled but no protocol is selected")
 	}
@@ -225,6 +230,17 @@ func Compile(req CompileRequest) ([]byte, error) {
 			}
 			applyL7Sniffing(sharedInbound, req.L7Sniffing)
 			inbounds = append(inbounds, sharedInbound)
+			if req.TransparentProxy {
+				if other, ok := seenPorts[tproxy.Port]; ok || routing.Port == tproxy.Port {
+					return nil, fmt.Errorf("transparent proxy port %d is already used by %s", tproxy.Port, other)
+				}
+				transparent := map[string]any{"tag": tproxy.InboundTag, "listen": "127.0.0.1", "port": tproxy.Port, "protocol": "dokodemo-door", "settings": map[string]any{"network": "tcp,udp", "followRedirect": true}, "streamSettings": map[string]any{"sockopt": map[string]any{"tproxy": "tproxy"}}}
+				// TCP/UDP are intercepted by the native controller; sniffing extracts
+				// destinations for domain policy without rewriting them.
+				applyL7Sniffing(transparent, L7SniffingConfig{Enabled: true, HTTP: true, TLS: true, QUIC: true})
+				inbounds = append(inbounds, transparent)
+			}
+
 			seenRuleIDs := map[string]bool{}
 			for i, rule := range routing.Rules {
 				if !rule.AppliesToShared() {
@@ -246,6 +262,16 @@ func Compile(req CompileRequest) ([]byte, error) {
 						return nil, fmt.Errorf("shared routing rule %s: %w", rule.ID, err)
 					}
 					rules = append(rules, entry)
+					if req.TransparentProxy {
+						mirrored := map[string]any{}
+						for k, v := range entry {
+							mirrored[k] = v
+						}
+						mirrored["inboundTag"] = []string{tproxy.InboundTag}
+						mirrored["ruleTag"] = "tproxy:" + fmt.Sprint(entry["ruleTag"])
+						rules = append(rules, mirrored)
+					}
+
 				}
 			}
 			// Explicit catch-all prevents Xray's implicit first-outbound fallback
@@ -255,6 +281,16 @@ func Compile(req CompileRequest) ([]byte, error) {
 				return nil, fmt.Errorf("shared SOCKS5 default: %w", err)
 			}
 			rules = append(rules, fallback)
+			if req.TransparentProxy {
+				mirrored := map[string]any{}
+				for k, v := range fallback {
+					mirrored[k] = v
+				}
+				mirrored["inboundTag"] = []string{tproxy.InboundTag}
+				mirrored["ruleTag"] = "tproxy-default"
+				rules = append(rules, mirrored)
+			}
+
 		}
 	}
 
