@@ -45,6 +45,13 @@ jobs:
         run: python3 tests/installer/uninstall-preflight.py -v
       - name: Run tests
         run: go test -count=1 ./...
+      - name: Native TProxy ownership round-trip in disposable network namespace
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq nftables iproute2
+          go test -c -o /tmp/hrcore-tproxy-netns.test ./internal/tproxy
+          sudo unshare --net --mount --mount-proc env HR_TPROXY_ISOLATED_NETNS=1 /tmp/hrcore-tproxy-netns.test -test.v -test.run '^TestNativeKernelIsolated$'
+
       - name: Validate generated Xray routing config
         shell: bash
         run: |
