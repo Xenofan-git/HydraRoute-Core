@@ -72,6 +72,7 @@ type geoDataStatusResponse struct {
 }
 
 type Options struct {
+	NativeTProxy    bool
 	ContainerMode   bool
 	PanelAuth       *panelauth.Manager
 	HTTPS           *HTTPSConfig
@@ -93,6 +94,8 @@ type RefreshStatus struct {
 }
 
 type Server struct {
+	transparentProxy            bool // guarded by opMu
+	tproxyCall                  tproxyAgentCall
 	supervisor                  *hrruntime.Supervisor
 	stateDir                    string
 	profileStore                *profiles.Store
@@ -263,6 +266,8 @@ func NewWithOptions(supervisor *hrruntime.Supervisor, stateDir string, opts Opti
 	s.mux.HandleFunc("/v1/profiles/ping", s.profilePingStream)
 	s.mux.HandleFunc("/v1/profiles", s.profileCollection)
 	s.mux.HandleFunc("/v1/interfaces", s.interfaces)
+	s.initTProxy(opts)
+	s.mux.HandleFunc("/v1/tproxy", s.tproxyHandler)
 	s.mux.HandleFunc("/v1/routing", s.routingConfig)
 	s.mux.HandleFunc("/v1/routing/diagnostics", s.routingDiagnostics)
 	s.mux.HandleFunc("/v1/geodata/status", s.geoDataStatus)
@@ -1423,6 +1428,10 @@ func (s *Server) routingConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		// Allow users to prepare dormant routing rules before adding their first
 		// profile. Never leave a previously prepared runtime config stale.
+		if !cfg.Enabled && s.transparentProxy {
+			writeError(w, http.StatusConflict, "Сначала отключите TProxy")
+			return
+		}
 		if !cfg.Enabled {
 			stored, listErr := s.profileStore.ListProfiles()
 			if listErr != nil {
@@ -1517,6 +1526,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "request must contain one JSON value")
 		return
 	}
+	req.TransparentProxy = s.transparentProxy
 	req.DNS = s.coreDNSConfig()
 	req.L7Sniffing = s.l7Settings
 	req.ObservatoryProbeIntervalSeconds = s.observatoryInterval
@@ -1561,6 +1571,7 @@ func (s *Server) compileSubscription(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid subscription request")
 		return
 	}
+	req.TransparentProxy = s.transparentProxy
 	req.DNS = s.coreDNSConfig()
 	req.L7Sniffing = s.l7Settings
 	req.ObservatoryProbeIntervalSeconds = s.observatoryInterval
@@ -2122,7 +2133,9 @@ func (s *Server) profileCollection(w http.ResponseWriter, r *http.Request) {
 		if s.supervisor != nil && s.supervisor.Status().Configured {
 			remaining, listErr := s.profileStore.ListProfiles()
 			if listErr == nil {
-				if len(remaining) == 0 {
+				if len(remaining) == 0 && s.transparentProxy {
+					listErr = fmt.Errorf("Сначала отключите TProxy")
+				} else if len(remaining) == 0 {
 					emptyConfig, compileErr := compiler.Compile(compiler.CompileRequest{})
 					if compileErr != nil {
 						listErr = compileErr
@@ -3122,7 +3135,7 @@ func (s *Server) refreshProfilesTransaction(ctx context.Context, forceFetch bool
 			routing = &storedRouting
 		}
 	}
-	result, err := service.CompileSubscriptions(ctx, service.SubscriptionRequest{Profiles: inputs, Routing: routing, DNS: s.coreDNSConfig(), L7Sniffing: s.l7Settings, ObservatoryProbeIntervalSeconds: s.observatoryInterval}, s.stateDir)
+	result, err := service.CompileSubscriptions(ctx, service.SubscriptionRequest{Profiles: inputs, TransparentProxy: s.transparentProxy, Routing: routing, DNS: s.coreDNSConfig(), L7Sniffing: s.l7Settings, ObservatoryProbeIntervalSeconds: s.observatoryInterval}, s.stateDir)
 	if err != nil {
 		return nil, err
 	}

@@ -33,6 +33,7 @@ func main() {
 	version := flag.Bool("version", false, "print panel version")
 	agent := flag.Bool("update-agent", false, "run local privileged update agent")
 	tproxyAgent := flag.Bool("tproxy-agent", false, "run local native TProxy helper on its systemd socket")
+	nativeTProxy := flag.Bool("native-tproxy", false, "enable access to an installed native TProxy helper")
 	containerMode := flag.Bool("container", false, "container deployment; updates are managed by image replacement")
 	authInit := flag.Bool("auth-init", false, "initialize administrator password from stdin; existing credentials are never replaced")
 	authUser := flag.String("auth-user", "hydraroutecore", "administrator username for auth-init")
@@ -131,7 +132,7 @@ func main() {
 		cancel()
 		fatal(err)
 	}
-	server := api.NewWithOptions(supervisor, *stateDir, api.Options{PanelAuth: auth, HTTPS: https, ContainerMode: *containerMode, RefreshInterval: *refreshInterval, RetryMin: *retryMin, RetryMax: *retryMax, AutoStart: *autoStart})
+	server := api.NewWithOptions(supervisor, *stateDir, api.Options{NativeTProxy: *nativeTProxy, PanelAuth: auth, HTTPS: https, ContainerMode: *containerMode, RefreshInterval: *refreshInterval, RetryMin: *retryMin, RetryMax: *retryMax, AutoStart: *autoStart})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Fprintf(os.Stderr, "HydraRoute API listening on %s (loopback only)\n", *listen)
