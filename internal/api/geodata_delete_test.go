@@ -51,7 +51,9 @@ func TestGeoDeleteExtraProtectsBaseAndReferencedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	assets := extraGeoList(dir)
-	h.annotateGeoDeletion(assets)
+	if h.annotateGeoDeletion(assets) {
+		t.Fatal("external reference is not base reference")
+	}
 	for _, asset := range assets {
 		if asset.Name == b && (asset.Deletable || asset.DeleteReason != "Категории используются в правилах") {
 			t.Fatalf("used category must be protected: %+v", asset)
@@ -59,6 +61,13 @@ func TestGeoDeleteExtraProtectsBaseAndReferencedFiles(t *testing.T) {
 		if asset.Name == a && !asset.Deletable {
 			t.Fatalf("unused file should be deletable: %+v", asset)
 		}
+	}
+	cfg.Rules[0].Values = append(cfg.Rules[0].Values, "geosite:vk")
+	if err := h.routingStore.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !h.annotateGeoDeletion(nil) {
+		t.Fatal("standard source reference must be detected even with no extras")
 	}
 	req([]string{a, b}, 409)
 	for _, n := range names {

@@ -164,7 +164,7 @@ function geoGroupedAsset(a,duplicate){
 }
 function geoCatalogRows(){
  const g=state.geodata||{};
- return geoGroupedSources(g).map(group=>{
+ return geoGroupedSources(g).map((group,groupIndex)=>{
   const {name,assets,base,saved,index}=group;
   const ordered=geoOrderedAssets(assets);
   const available=assets.filter(a=>a.available).length;
@@ -174,7 +174,11 @@ function geoCatalogRows(){
   const protectedExtra=extras.find(a=>a.deletable!==true);
   const canDelete=!g.status_unavailable&&!geoStatusPending&&!protectedExtra&&(base?extras.length>0:extras.length>0||!!saved);
   const deleteTitle=protectedExtra?(protectedExtra.delete_reason||'Не удалось проверить использование категорий'):base?(extras.length?'Удалить только дополнительные копии; активные базы защищены':'Активные базы защищены'):'Удалить список и его неиспользуемые файлы';
-  const actions='<div class="geo-source-actions">'+(saved?'<button type="button" class="copy-btn" data-geo-edit="'+index+'" title="Изменить источник">✎</button>':'')+'<button type="button" class="button danger geo-delete-btn" data-geo-delete="'+esc(name)+'" title="'+esc(deleteTitle)+'"'+(canDelete?'':' disabled')+'>Удалить</button></div>';
+  const deletionUsed=!canDelete&&(extras.some(a=>a.delete_reason==='Категории используются в правилах')||(base&&!extras.length&&g.base_in_use===true));
+  const usageHint='Нельзя удалить, так как категории данной базы уже используются в правилах маршрутизации';
+  const hintId='geoDeleteHint'+groupIndex;
+  const usageInfo=deletionUsed?'<span class="geo-delete-info" tabindex="0" aria-label="Причина блокировки удаления" aria-describedby="'+hintId+'">!<span id="'+hintId+'" role="tooltip" class="geo-delete-tooltip">'+usageHint+'</span></span>':'';
+  const actions='<div class="geo-source-actions">'+(saved?'<button type="button" class="copy-btn" data-geo-edit="'+index+'" title="Изменить источник">✎</button>':'')+'<button type="button" class="button danger geo-delete-btn" data-geo-delete="'+esc(name)+'" title="'+esc(deleteTitle)+'"'+(canDelete?'':' disabled')+'>Удалить</button>'+usageInfo+'</div>';
   return '<div class="geo-source-card"><div class="geo-source-heading"><strong>'+esc(name)+'</strong>'+actions+'</div><div class="geo-source-status"><span class="pill '+(good?'good':'')+'">'+esc(status)+'</span></div>'
   +ordered.map(a=>geoGroupedAsset(a,ordered.filter(x=>x.kind===a.kind).length>1)).join('')
   +(saved?'<div class="geo-source-status">'+esc(geoStatusText(saved))+'</div><button type="button" class="button secondary" data-geo-load="'+index+'">'+geoLoadLabel(saved)+'</button>':'')+'</div>';

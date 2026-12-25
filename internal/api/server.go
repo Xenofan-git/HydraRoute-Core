@@ -66,6 +66,7 @@ type geoDataStatusResponse struct {
 	ExtraAssets       []extraGeoAsset      `json:"extra_assets,omitempty"`
 	ExtraInstallReady bool                 `json:"extra_install_ready"`
 	BaseSource        string               `json:"base_source,omitempty"`
+	BaseInUse         bool                 `json:"base_in_use"`
 	Assets            []geoDataAssetStatus `json:"assets"`
 	Error             string               `json:"error,omitempty"`
 }
@@ -1322,7 +1323,7 @@ func (s *Server) geoDataStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "additional database status unavailable")
 		return
 	}
-	s.annotateGeoDeletion(result.ExtraAssets)
+	result.BaseInUse = s.annotateGeoDeletion(result.ExtraAssets)
 	for i := range result.Assets {
 		asset := &result.Assets[i]
 		path := filepath.Join(assetDir, asset.Name)

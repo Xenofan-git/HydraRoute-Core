@@ -127,10 +127,7 @@ func geoReferenced(refs [][]byte, n string) bool {
 	}
 	return false
 }
-func (s *Server) annotateGeoDeletion(assets []extraGeoAsset) {
-	if len(assets) == 0 {
-		return
-	}
+func (s *Server) annotateGeoDeletion(assets []extraGeoAsset) bool {
 	reason := "Не удалось проверить использование категорий"
 	var refs [][]byte
 	if len(extraGeoSlot) == 0 && s.opMu.TryLock() {
@@ -155,6 +152,9 @@ func (s *Server) annotateGeoDeletion(assets []extraGeoAsset) {
 			a.Deletable = true
 		}
 	}
+	// Standard Xray category strings identify the active pair; an external
+	// file reference has a different prefix and must not flag the base.
+	return geoReferenced(refs, `"geoip:`) || geoReferenced(refs, `"geosite:`)
 }
 
 func removeExtraGeoBatch(dir string, names []string) error {
