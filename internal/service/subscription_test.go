@@ -89,6 +89,32 @@ func TestCompileSubscriptionsAppliesSharedRouting(t *testing.T) {
 	}
 }
 
+func TestManagedTransparentProxyIsInternalOnly(t *testing.T) {
+	req := SubscriptionRequest{
+		Profiles: []ProfileRequest{{Source: "foreign", Profile: ProfileInput{ID: "foreign", Enabled: true, Port: 16140}, Links: []string{"vless://00000000-0000-4000-8000-000000000001@foreign.example:443#foreign"}}},
+		Routing:  &compiler.RoutingConfig{Enabled: true, Port: 16141, DefaultAction: "block"},
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	off, e := CompileSubscriptions(context.Background(), req, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if strings.Contains(string(off.Config), "hr_tproxy_in") {
+		t.Fatal("default unexpectedly enabled")
+	}
+	req.TransparentProxy = true
+	on, e := CompileSubscriptions(context.Background(), req, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(string(on.Config), "hr_tproxy_in") {
+		t.Fatal("managed feature missing")
+	}
+	var parsed SubscriptionRequest
+	if e = json.Unmarshal([]byte(`{"TransparentProxy":true}`), &parsed); e != nil || parsed.TransparentProxy {
+		t.Fatal("JSON enabled private feature", e)
+	}
+}
 func TestPersistedSelectionAppliedAndManualFailsClosed(t *testing.T) {
 	links := []string{
 		"vless://00000000-0000-4000-8000-000000000001@a.example:443#A",

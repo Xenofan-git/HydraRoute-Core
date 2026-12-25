@@ -45,6 +45,7 @@ type ProfileRequest struct {
 }
 
 type SubscriptionRequest struct {
+	TransparentProxy                bool                      `json:"-"` // internal managed gateway policy only
 	Source                          string                    `json:"source,omitempty"`
 	Profile                         ProfileInput              `json:"profile,omitempty"`
 	Links                           []string                  `json:"links,omitempty"`
@@ -469,7 +470,7 @@ func CompileSubscriptions(ctx context.Context, req SubscriptionRequest, stateDir
 	if len(failures) > 0 {
 		return CompileResult{}, &RefreshError{Failures: failures}
 	}
-	compiled, err := compiler.Compile(compiler.CompileRequest{Profiles: compiledProfiles, Routing: req.Routing, DNS: req.DNS, L7Sniffing: req.L7Sniffing, ObservatoryProbeIntervalSeconds: req.ObservatoryProbeIntervalSeconds})
+	compiled, err := compiler.Compile(compiler.CompileRequest{Profiles: compiledProfiles, TransparentProxy: req.TransparentProxy, Routing: req.Routing, DNS: req.DNS, L7Sniffing: req.L7Sniffing, ObservatoryProbeIntervalSeconds: req.ObservatoryProbeIntervalSeconds})
 	if err != nil {
 		return CompileResult{}, err
 	}
