@@ -11,9 +11,12 @@ case "$distro" in
  ubuntu2604) url=https://cloud-images.ubuntu.com/resolute/current; image=resolute-server-cloudimg-$arch.img; sums=SHA256SUMS; check=sha256sum;;
  *) exit 2;;
 esac
+# These pins describe the published v1.0.3 Docker image ELF files,
+# independently extracted from the SHA256SUMS-verified release archives.
+# Candidate binaries are tested separately by the native Docker Engine jobs.
 case "$arch" in
- amd64) packages=(qemu-system-x86); core=5e8e13e9c514fd6c059f178e6880ed84df9c7123fadb1a1596933f2a7ad18d67; xray=eb3a8528f9efb3984fdca6d09d9fb456d0fc471e0dfe49a253123337f3c2e9ce;;
- arm64) packages=(qemu-system-arm qemu-efi-aarch64); core=0992f81a9692c7d934025dc311612bb79e355c40bda06661ecec62eee7de1745; xray=913432ba34b5775dbbfbaca5507f7e6c68ef6bfe1a44c1445bbd1d024d64301d;;
+ amd64) packages=(qemu-system-x86); core=0b040ba5144e7634c619f5cb3a0ce2ba81e93c7d97daaafed3e634bfc21b8dd0; xray=eb3a8528f9efb3984fdca6d09d9fb456d0fc471e0dfe49a253123337f3c2e9ce;;
+ arm64) packages=(qemu-system-arm qemu-efi-aarch64); core=ef8e9f516d89a89fbdd83d2c907b1465ac7f4de5694b55d224ad7ce6f29462d9; xray=913432ba34b5775dbbfbaca5507f7e6c68ef6bfe1a44c1445bbd1d024d64301d;;
 esac
 sudo apt-get update
 sudo apt-get -y --no-install-recommends install "${packages[@]}" qemu-utils cloud-image-utils
