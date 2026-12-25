@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"hydraroute.local/core/internal/compiler"
@@ -48,7 +49,7 @@ func TestTProxyDefaultAndOriginGuard(t *testing.T) {
 }
 func TestTProxyManagedTransitionPreservesSharedPolicy(t *testing.T) {
 	sup := apiSupervisor(t)
-	h := NewWithStateDir(sup, t.TempDir())
+	h := NewWithStateDir(sup, filepath.Join(t.TempDir(), "state"))
 	ctx := context.Background()
 	if e := h.profileStore.Save(profiles.Profile{ID: "foreign", SourceID: "providerA", Enabled: true, Port: 16140, Links: []string{"vless://00000000-0000-4000-8000-000000000001@edge.example:443#edge"}}); e != nil {
 		t.Fatal(e)
