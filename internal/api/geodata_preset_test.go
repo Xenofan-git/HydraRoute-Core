@@ -31,6 +31,7 @@ func TestGeoPresetRequestBoundaries(t *testing.T) {
 	}{
 		{"/v1/geodata/preset-update", `{"name":"unknown"}`, 400},
 		{"/v1/geodata/preset-update", `{"name":"Geo-Aggregator","url":"https://example.test"}`, 400},
+		{"/v1/geodata/preset-update", `{"name":"RU-Block","activate_base":true}`, 400},
 		{"/v1/geodata/preset-update", `{"name":"Geo-Aggregator"}`, 409},
 	} {
 		w := httptest.NewRecorder()
@@ -184,7 +185,9 @@ func fixturePresetAsset(kind, tag string) geodata.PresetAsset {
 	return geodata.PresetAsset{Kind: kind, Data: data, SHA256: hex.EncodeToString(sum[:])}
 }
 
-func TestGeoPresetLiveHandoffAssetRestart(t *testing.T) {
+func TestGeoPresetLiveHandoffAssetRestart(t *testing.T)   { testGeoPresetLiveAssetRestart(t, false) }
+func TestGeoPresetLiveInitialBaseActivation(t *testing.T) { testGeoPresetLiveAssetRestart(t, true) }
+func testGeoPresetLiveAssetRestart(t *testing.T, initial bool) {
 	binary := os.Getenv("HRCORE_TEST_XRAY")
 	if binary == "" {
 		t.Skip("isolated real Xray not configured")
@@ -205,8 +208,14 @@ func TestGeoPresetLiveHandoffAssetRestart(t *testing.T) {
 		}
 	}
 	marker, _ := json.Marshal(map[string]string{"Name": "Geo-Aggregator", "IP": oldIP.SHA256, "Site": oldSite.SHA256})
-	if err := os.WriteFile(filepath.Join(dir, ".hr-base-source.json"), marker, 0600); err != nil {
-		t.Fatal(err)
+	if !initial {
+		if err := os.WriteFile(filepath.Join(dir, ".hr-base-source.json"), marker, 0600); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := os.Remove(filepath.Join(dir, "geoip.dat")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	defer target.Close()
@@ -282,7 +291,7 @@ func TestGeoPresetLiveHandoffAssetRestart(t *testing.T) {
 	fetch := func(context.Context, string) ([]geodata.PresetAsset, error) {
 		return []geodata.PresetAsset{ip, site}, nil
 	}
-	result, err := h.performGeoPreset(ctx, "Geo-Aggregator", func(string) {}, fetch)
+	result, err := h.performGeoPresetWithMode(ctx, "Geo-Aggregator", initial, func(string) {}, fetch)
 	if err != nil || result != "activated" {
 		t.Fatalf("activate %s %v", result, err)
 	}

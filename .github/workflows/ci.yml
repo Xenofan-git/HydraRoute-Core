@@ -66,6 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           go test -count=1 -v ./internal/geodata -run '^TestLiveXray(GeoDataActivationAndRollback|ServiceAssetPathMigrationAndRevert)$'
+          go test -count=1 -v ./internal/api -run '^TestGeoPresetLive(HandoffAssetRestart|InitialBaseActivation)$'
           bash tests/integration/geodata_hrapi_smoke.sh
 
       - name: Set up Python for L7 integration tests

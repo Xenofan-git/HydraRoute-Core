@@ -1695,3 +1695,9 @@ body{min-height:100vh}
 .geo-download-option:disabled{color:var(--muted);cursor:default}
 .geo-download-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 @media(max-width:520px){.geo-download-settings{grid-template-columns:minmax(0,1fr)}}
+
+.geo-preset-base-action{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:5px 0}
+.geo-preset-base-action .button{flex-shrink:0;border-color:var(--accent);color:var(--text);background:var(--surface)}
+.geo-preset-base-action .button:hover:not(:disabled),.geo-preset-base-action .button:focus-visible{background:var(--surface3);border-color:var(--accent);color:var(--text)}
+.geo-preset-base-action[hidden],.geo-preset-base-action .button[hidden]{display:none}
+.geo-preset-base-action small{flex:1;min-width:min(160px,100%);overflow-wrap:anywhere}

@@ -2208,7 +2208,7 @@ test('GeoData download channel saves a profile, survives reload and is sent with
   });
   const open=async()=>{await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();await page.locator('.nav-item[data-page="hydra"]').click();const summary=page.locator('[data-hydra-section="geo"] > summary');if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();await page.waitForFunction(()=>document.querySelector('#geoDownloadUseProxy')&&!document.querySelector('#geoDownloadUseProxy').disabled);};
   await open();
-  const toggle=page.getByRole('switch',{name:'Использовать подключение для загрузки'});
+  const toggle=page.getByRole('switch',{name:'Использовать подключение для загрузки Geo-файлов'});
   assert.equal(await toggle.isChecked(),false);
   assert.equal(await page.locator('#geoDownloadProfile').count(),0);
   assert.ok(await page.locator('#geoDownloadChannel').evaluate(el=>el.previousElementSibling?.id==='geoStatusError'));
@@ -2251,7 +2251,7 @@ test('GeoData options scroll with themed custom list and support keyboard select
    await page.route('**/v1/profiles',r=>r.request().method()==='GET'?r.fulfill({json:{profiles:[...profiles,...Array.from({length:16},(_,i)=>({...profiles[0],id:'fixture-'+i,port:16100+i}))]}}):r.continue());
    await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();await page.locator('.nav-item[data-page="hydra"]').click();
    const summary=page.locator('[data-hydra-section="geo"] > summary');if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
-   const toggle=page.getByRole('switch',{name:'Использовать подключение для загрузки'});await toggle.check();
+   const toggle=page.getByRole('switch',{name:'Использовать подключение для загрузки Geo-файлов'});await toggle.check();
    const trigger=page.locator('#geoDownloadProfileTrigger');await trigger.click();
    const menu=page.locator('#geoDownloadProfileMenu');await menu.waitFor({state:'visible'});
    const info=await menu.evaluate(el=>({scroll:el.scrollHeight>el.clientHeight,color:getComputedStyle(el).scrollbarColor, width:getComputedStyle(el).scrollbarWidth, background:getComputedStyle(el).backgroundColor}));
@@ -2262,4 +2262,30 @@ test('GeoData options scroll with themed custom list and support keyboard select
    await trigger.focus();await page.keyboard.press('ArrowDown');await menu.waitFor({state:'visible'});await page.keyboard.press('Escape');assert.equal(await trigger.getAttribute('aria-expanded'),'false');
   }finally{savedGeoDownloadChannel={mode:'direct'};await page.close();}
  }
+});
+
+test('Geo-Aggregator explicit standard-base loading requires confirmation and preserves selected SOCKS5',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:900}});page.setDefaultTimeout(7000);
+ try{
+  savedGeoDownloadChannel={mode:'socks5',profile_id:'foreign'};
+  let captured,activated=false,accept=false;
+  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:activated,extra_install_ready:true,base_source:activated?'Geo-Aggregator':'',assets:[{name:'geoip.dat',available:activated,sha256:activated?'a'.repeat(64):''},{name:'geosite.dat',available:true,sha256:'b'.repeat(64)}],extra_assets:[]}}));
+  await page.route('**/v1/geodata/preset-update*',r=>{
+   if(r.request().method()==='POST'){
+    captured=r.request().postDataJSON();activated=true;
+   }
+   return r.fulfill({json:{id:'fixture-base',phase:'finished',done:true,result:'activated'}});
+  });
+  page.on('dialog',d=>accept?d.accept():d.dismiss());
+  await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();await page.locator('.nav-item[data-page="hydra"]').click();
+  const summary=page.locator('[data-hydra-section="geo"] > summary');if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  await page.waitForFunction(()=>document.querySelector('#geoDownloadUseProxy')?.checked&&!document.querySelector('#geoDownloadUseProxy')?.disabled);
+  await page.locator('#geoAdd').click();
+  const button=page.getByRole('button',{name:'Загрузить как основные'});
+  await button.click();assert.equal(captured,undefined);
+  accept=true;await button.click();
+  await page.getByText('Базы обновлены и применены',{exact:true}).waitFor();
+  assert.deepEqual(captured,{name:'Geo-Aggregator',download_channel:{mode:'socks5',profile_id:'foreign'},activate_base:true});
+  await button.waitFor({state:'hidden'});
+ }finally{savedGeoDownloadChannel={mode:'direct'};await page.close();}
 });

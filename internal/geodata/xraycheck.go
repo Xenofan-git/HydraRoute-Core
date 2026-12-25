@@ -20,6 +20,17 @@ type XrayCheck struct {
 }
 
 func (v XrayCheck) Check(assetDir string) error {
+	return v.check(assetDir, false)
+}
+
+// CheckExisting is only for a pre-existing, potentially incomplete rollback
+// target. The real Xray configuration must still validate. Candidate pairs
+// always use Check, which requires both valid base files.
+func (v XrayCheck) CheckExisting(assetDir string) error {
+	return v.check(assetDir, true)
+}
+
+func (v XrayCheck) check(assetDir string, allowMissing bool) error {
 	if v.Binary == "" || v.Config == "" {
 		return errors.New("xray binary and config required")
 	}
@@ -31,6 +42,9 @@ func (v XrayCheck) Check(assetDir string) error {
 	}
 	for _, name := range []string{"geoip.dat", "geosite.dat"} {
 		data, err := readCandidate(filepath.Join(assetDir, name))
+		if allowMissing && os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}

@@ -221,3 +221,105 @@ func TestLiveXrayLegacyPresetActivation(t *testing.T) {
 	}
 	t.Log("real provider pair applied; additional asset retained; previous pair restored after simulated health failure")
 }
+
+func TestExplicitLegacyBasePreservesIncompleteRollback(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		state, dir, _, oldSite := legacyFixture(t)
+		if err := os.Remove(filepath.Join(dir, "geoip.dat")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(filepath.Join(dir, legacySourceFile)); err != nil {
+			t.Fatal(err)
+		}
+		ip, site := presetFixture("geoip", "NEW"), presetFixture("geosite", "NEW")
+		f := &fakeRuntime{running: true, configured: true}
+		check := func(path string) error {
+			for _, name := range []string{"geoip.dat", "geosite.dat", "additional.dat"} {
+				if _, err := os.Stat(filepath.Join(path, name)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		checkExisting := func(path string) error {
+			_, err := os.Stat(filepath.Join(path, "geosite.dat"))
+			return err
+		}
+		calls := 0
+		health := func(context.Context) error {
+			calls++
+			if fail && calls == 1 {
+				return errors.New("unhealthy")
+			}
+			return nil
+		}
+		if err := ActivateLegacyPair(context.Background(), state, ip, site, check, f, health); err == nil || f.stops != 0 {
+			t.Fatal("implicit replacement accepted")
+		}
+		err := ActivateLegacyPairExplicit(context.Background(), state, ip, site, check, checkExisting, f, health)
+		got, _ := os.ReadFile(filepath.Join(dir, "geosite.dat"))
+		if fail {
+			if err == nil || string(got) != string(oldSite) || !f.running {
+				t.Fatalf("incomplete rollback failed: %v", err)
+			}
+			if _, e := os.Stat(filepath.Join(dir, "geoip.dat")); !os.IsNotExist(e) {
+				t.Fatal("old missing GeoIP not preserved", e)
+			}
+		} else {
+			if err != nil || string(got) != string(site) || BaseSource(dir) != "Geo-Aggregator" {
+				t.Fatalf("initial activation failed: %v", err)
+			}
+		}
+		if err := CheckLegacyReady(state); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "additional.dat")); err != nil {
+			t.Fatal("additional asset lost")
+		}
+	}
+}
+
+func TestExplicitLegacyStartupRecoveryWithMissingPreviousGeoIP(t *testing.T) {
+	state, dir, _, oldSite := legacyFixture(t)
+	if err := os.Remove(filepath.Join(dir, "geoip.dat")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, legacySourceFile)); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := StagePair(state, presetFixture("geoip", "NEW"), presetFixture("geosite", "NEW"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldID, _ := legacyID(dir)
+	newID, _ := legacyID(stage)
+	if err := writeLegacyTxn(state, legacyTxn{Stage: filepath.Base(stage), Previous: oldID, Candidate: newID, ExplicitBase: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := exchangeLegacy(state, stage); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(state, "fake-xray")
+	config := filepath.Join(state, "config.json")
+	// The old config requires GeoSite only; no fabricated GeoIP is needed.
+	if err := os.WriteFile(binary, []byte("#!/bin/sh\n[ -s \"$XRAY_LOCATION_ASSET/geosite.dat\" ] && [ ! -e \"$XRAY_LOCATION_ASSET/geoip.dat\" ]\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	recovered, err := RecoverLegacyStartup(state, dir, binary, config)
+	if err != nil || !recovered {
+		t.Fatalf("recovery failed: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "geosite.dat"))
+	if err != nil || string(got) != string(oldSite) {
+		t.Fatal("old GeoSite not restored")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "geoip.dat")); !os.IsNotExist(err) {
+		t.Fatal("old incomplete state not restored")
+	}
+	if err := CheckLegacyReady(state); err != nil {
+		t.Fatal(err)
+	}
+}

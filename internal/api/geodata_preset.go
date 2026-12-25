@@ -17,12 +17,13 @@ import (
 )
 
 type presetGeoJob struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Phase  string `json:"phase"`
-	Result string `json:"result,omitempty"`
-	Error  string `json:"error,omitempty"`
-	Done   bool   `json:"done"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Phase        string `json:"phase"`
+	Result       string `json:"result,omitempty"`
+	Error        string `json:"error,omitempty"`
+	Done         bool   `json:"done"`
+	ActivateBase bool   `json:"activate_base,omitempty"`
 }
 
 func (s *Server) geoPresetUpdate(w http.ResponseWriter, r *http.Request) {
@@ -50,11 +51,16 @@ func (s *Server) geoPresetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name     string              `json:"name"`
-		Expected *geoDownloadChannel `json:"download_channel,omitempty"`
+		Name         string              `json:"name"`
+		Expected     *geoDownloadChannel `json:"download_channel,omitempty"`
+		ActivateBase bool                `json:"activate_base,omitempty"`
 	}
 	if decodeStrictJSON(w, r, &req, 4096) != nil || !geodata.KnownPreset(req.Name) {
 		writeError(w, 400, "unknown ready GeoData source")
+		return
+	}
+	if req.ActivateBase && req.Name != "Geo-Aggregator" {
+		writeError(w, 400, "standard base activation requires Geo-Aggregator")
 		return
 	}
 	if s.extraGeoDir() == "" {
@@ -64,7 +70,7 @@ func (s *Server) geoPresetUpdate(w http.ResponseWriter, r *http.Request) {
 	s.presetGeoMu.Lock()
 	defer s.presetGeoMu.Unlock()
 	if s.presetGeoJob.ID != "" && !s.presetGeoJob.Done {
-		if s.presetGeoJob.Name == req.Name {
+		if s.presetGeoJob.Name == req.Name && s.presetGeoJob.ActivateBase == req.ActivateBase {
 			writeJSON(w, 202, s.presetGeoJob)
 		} else {
 			writeError(w, 409, "another GeoData update is running")
@@ -83,7 +89,7 @@ func (s *Server) geoPresetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.presetGeoSeq++
-	job := presetGeoJob{ID: strconv.FormatInt(time.Now().UnixNano(), 10) + "-" + strconv.FormatUint(s.presetGeoSeq, 10), Name: req.Name, Phase: "download"}
+	job := presetGeoJob{ID: strconv.FormatInt(time.Now().UnixNano(), 10) + "-" + strconv.FormatUint(s.presetGeoSeq, 10), Name: req.Name, Phase: "download", ActivateBase: req.ActivateBase}
 	s.presetGeoJob = job
 	go s.runGeoPresetJob(job, socksAddr)
 	writeJSON(w, 202, job)
@@ -100,7 +106,7 @@ func (s *Server) runGeoPresetJob(job presetGeoJob, socksAddr string) {
 	defer func() { <-extraGeoSlot }()
 	ctx, cancel := context.WithTimeout(context.Background(), 23*time.Minute)
 	defer cancel()
-	result, err := s.performGeoPreset(ctx, job.Name, func(phase string) { s.setPresetPhase(job.ID, phase) }, func(ctx context.Context, name string) ([]geodata.PresetAsset, error) {
+	result, err := s.performGeoPresetWithMode(ctx, job.Name, job.ActivateBase, func(phase string) { s.setPresetPhase(job.ID, phase) }, func(ctx context.Context, name string) ([]geodata.PresetAsset, error) {
 		return geodata.FetchPresetWithSOCKS(ctx, name, socksAddr)
 	})
 	s.presetGeoMu.Lock()
@@ -142,6 +148,13 @@ func geoLocalHash(path string) (string, error) {
 }
 
 func (s *Server) performGeoPreset(ctx context.Context, name string, phase func(string), fetch func(context.Context, string) ([]geodata.PresetAsset, error)) (string, error) {
+	return s.performGeoPresetWithMode(ctx, name, false, phase, fetch)
+}
+
+func (s *Server) performGeoPresetWithMode(ctx context.Context, name string, activateBase bool, phase func(string), fetch func(context.Context, string) ([]geodata.PresetAsset, error)) (string, error) {
+	if activateBase && name != "Geo-Aggregator" {
+		return "", errors.New("standard base activation requires Geo-Aggregator")
+	}
 	dir := s.extraGeoDir()
 	if dir == "" {
 		return "", errors.New("GeoData storage unavailable")
@@ -194,18 +207,18 @@ func (s *Server) performGeoPreset(ctx context.Context, name string, phase func(s
 	if err != nil {
 		return "", errors.New("Не удалось проверить состояние перехода подписок; действующие базы сохранены")
 	}
-	if name == "Geo-Aggregator" && geodata.IsAggregatorBase(dir) {
+	if name == "Geo-Aggregator" && (activateBase || geodata.IsAggregatorBase(dir)) {
 		if !seen["geoip"] || !seen["geosite"] {
 			return "", errors.New("both base files required")
 		}
 		var ip, site []byte
-		unchanged := true
+		unchanged := geodata.IsAggregatorBase(dir)
 		for _, a := range assets {
 			old, e := geoLocalHash(filepath.Join(dir, a.Kind+".dat"))
-			if e != nil {
+			if e != nil && !activateBase {
 				return "", e
 			}
-			if old != a.SHA256 {
+			if e != nil || old != a.SHA256 {
 				unchanged = false
 			}
 			if a.Kind == "geoip" {
@@ -226,15 +239,25 @@ func (s *Server) performGeoPreset(ctx context.Context, name string, phase func(s
 			return "", errors.New("Не удалось проверить текущую конфигурацию Xray")
 		}
 		preparedDigest := sha256.Sum256(prepared)
-		check := func(assetDir string) error {
+		validator := geodata.XrayCheck{Binary: binary, Config: config}
+		checkConfig := func(assetDir string, existing bool) error {
 			current, err := s.supervisor.SnapshotConfig()
 			if err != nil || sha256.Sum256(current) != preparedDigest {
 				return errors.New("Конфигурация Xray изменилась во время обновления")
 			}
-			return (geodata.XrayCheck{Binary: binary, Config: config}).Check(assetDir)
+			if existing {
+				return validator.CheckExisting(assetDir)
+			}
+			return validator.Check(assetDir)
 		}
+		check := func(assetDir string) error { return checkConfig(assetDir, false) }
+		checkExisting := func(assetDir string) error { return checkConfig(assetDir, true) }
 		phase("activate")
-		err = geodata.ActivateLegacyPair(ctx, s.stateDir, ip, site, check, geodata.SupervisorAdapter{Supervisor: s.supervisor}, s.geoRuntimeProbe)
+		if activateBase {
+			err = geodata.ActivateLegacyPairExplicit(ctx, s.stateDir, ip, site, check, checkExisting, geodata.SupervisorAdapter{Supervisor: s.supervisor}, s.geoRuntimeProbe)
+		} else {
+			err = geodata.ActivateLegacyPair(ctx, s.stateDir, ip, site, check, geodata.SupervisorAdapter{Supervisor: s.supervisor}, s.geoRuntimeProbe)
+		}
 		// A restarted runtime must acquire two fresh rounds before any
 		// retained fallback is retired. Never remove persisted records here.
 		if len(pending) > 0 {

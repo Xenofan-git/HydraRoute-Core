@@ -28,6 +28,7 @@ type legacyIdentity struct {
 type legacyTxn struct {
 	Stage               string
 	Previous, Candidate legacyIdentity
+	ExplicitBase        bool
 }
 type baseSource struct {
 	Name string
@@ -200,7 +201,11 @@ func RecoverLegacyStartup(state, assetPath, binary, config string) (bool, error)
 	if assetPath != filepath.Join(state, "geo-assets") {
 		return false, errors.New("legacy update asset path changed")
 	}
-	check := (XrayCheck{Binary: binary, Config: config}).Check
+	validator := XrayCheck{Binary: binary, Config: config}
+	check := validator.Check
+	if tx.ExplicitBase {
+		check = validator.CheckExisting
+	}
 	if err = recoverLegacy(state, tx, check); err != nil {
 		return false, err
 	}
@@ -215,7 +220,19 @@ func RecoverLegacyStartup(state, assetPath, binary, config string) (bool, error)
 // available for rollback and is retained after success. No file is overwritten
 // in place. Only the exact private state/geo-assets layout is supported.
 func ActivateLegacyPair(ctx context.Context, state string, ip, site []byte, check func(string) error, runtime Runtime, healthy func(context.Context) error) error {
-	if check == nil || runtime == nil || healthy == nil || !runtime.IsRunning() || !runtime.IsConfigured() {
+	return activateLegacyPair(ctx, state, ip, site, check, check, runtime, healthy, false)
+}
+
+// ActivateLegacyPairExplicit is the explicitly confirmed initial assignment
+// of a verified Geo-Aggregator pair as Xray's base. A previously incomplete
+// or manually installed pair can be replaced only if its existing Xray
+// configuration validates before the switch and remains recoverable.
+func ActivateLegacyPairExplicit(ctx context.Context, state string, ip, site []byte, check, checkExisting func(string) error, runtime Runtime, healthy func(context.Context) error) error {
+	return activateLegacyPair(ctx, state, ip, site, check, checkExisting, runtime, healthy, true)
+}
+
+func activateLegacyPair(ctx context.Context, state string, ip, site []byte, check, checkExisting func(string) error, runtime Runtime, healthy func(context.Context) error, explicit bool) error {
+	if check == nil || checkExisting == nil || runtime == nil || healthy == nil || !runtime.IsRunning() || !runtime.IsConfigured() {
 		return errors.New("running configured Xray required")
 	}
 	if !filepath.IsAbs(state) {
@@ -235,8 +252,13 @@ func ActivateLegacyPair(ctx context.Context, state string, ip, site []byte, chec
 	if err != nil {
 		return err
 	}
-	if !IsAggregatorBase(active) {
+	if !explicit && !IsAggregatorBase(active) {
 		return errors.New("active base source not verified as Geo-Aggregator")
+	}
+	if explicit {
+		if err := checkExisting(active); err != nil {
+			return fmt.Errorf("previous Xray configuration cannot be safely restored: %w", err)
+		}
 	}
 	if err := ValidateTyped("geoip.dat", ip); err != nil {
 		return err
@@ -315,7 +337,7 @@ func ActivateLegacyPair(ctx context.Context, state string, ip, site []byte, chec
 	if err != nil {
 		return err
 	}
-	tx := legacyTxn{Stage: filepath.Base(stage), Previous: previous, Candidate: candidate}
+	tx := legacyTxn{Stage: filepath.Base(stage), Previous: previous, Candidate: candidate, ExplicitBase: explicit}
 	if err := writeLegacyTxn(state, tx); err != nil {
 		// A durable link may exist even when the directory sync returned an error.
 		journaled = true
@@ -350,7 +372,7 @@ func ActivateLegacyPair(ctx context.Context, state string, ip, site []byte, chec
 	if err := stop(); err != nil {
 		return errors.Join(failure, err)
 	}
-	if err := recoverLegacy(state, &tx, check); err != nil {
+	if err := recoverLegacy(state, &tx, checkExisting); err != nil {
 		return errors.Join(failure, err)
 	}
 	if err := start(); err != nil {

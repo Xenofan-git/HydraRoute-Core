@@ -34,6 +34,19 @@ func TestXrayCheckCandidateIsolation(t *testing.T) {
 	if err := check.Check(root); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(root, "geoip.dat")); err != nil {
+		t.Fatal(err)
+	}
+	if err := check.Check(root); err == nil {
+		t.Fatal("candidate without GeoIP accepted")
+	}
+	if err := check.CheckExisting(root); err != nil {
+		t.Fatal("known existing incomplete rollback target rejected", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "geoip.dat"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := os.WriteFile(script, []byte("#!/bin/sh\nexit 13\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
