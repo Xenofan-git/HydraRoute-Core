@@ -64,6 +64,10 @@ jobs:
           unzip -q "$xray_zip" -d "$RUNNER_TEMP/xray"
           go run ./cmd/hrcore -input internal/compiler/testdata/shared-routing.json -output "$RUNNER_TEMP/shared-routing.json"
           (cd "$RUNNER_TEMP/xray" && XRAY_LOCATION_ASSET="$RUNNER_TEMP/xray" ./xray run -test -config "$RUNNER_TEMP/shared-routing.json")
+      - name: Real native transparent TCP and UDP with minimal Xray capability
+        run: |
+          go test -c -o /tmp/hrcore-native-tproxy.test ./tests/integration
+          sudo unshare --net --mount --mount-proc env HR_TPROXY_REAL_ISOLATED=1 XRAY_BINARY="$RUNNER_TEMP/xray/xray" /tmp/hrcore-native-tproxy.test -test.v -test.run '^TestNativeTransparentDataPath$'
       - name: Verify GeoData migration with real isolated Xray
         env:
           HRCORE_TEST_XRAY: ${{ runner.temp }}/xray/xray
