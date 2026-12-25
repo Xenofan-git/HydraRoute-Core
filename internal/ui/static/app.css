@@ -1707,3 +1707,9 @@ body{min-height:100vh}
 .geo-source-actions .geo-delete-btn:hover:not(:disabled){background:var(--surface3);border-color:var(--bad);box-shadow:0 0 0 1px var(--bad)}
 .geo-source-actions .geo-delete-btn:focus-visible{outline:2px solid var(--bad);outline-offset:2px}
 .geo-source-actions .geo-delete-btn:disabled{opacity:.55;color:var(--muted);border-color:var(--line)}
+
+/* Small contextual help inside the ready GeoData tab. */
+#geoPresetTab{position:relative;display:inline-flex;align-items:center;gap:6px;overflow:visible}
+.geo-preset-info{display:inline-grid;place-items:center;width:13px;height:13px;border:1px solid currentColor;border-radius:50%;font-size:9px;font-weight:800;line-height:1;cursor:help;flex:none}
+.geo-preset-tooltip{position:absolute;z-index:90;top:calc(100% + 6px);left:0;padding:7px 10px;max-width:min(240px,calc(100vw - 72px));white-space:normal;text-align:left;background:var(--surface3);color:var(--text);border:1px solid var(--accent);border-radius:8px;box-shadow:0 6px 21px rgba(0,0,0,.24);font-size:11px;font-weight:500;line-height:1.35;visibility:hidden;opacity:0;pointer-events:none;transition:opacity .15s ease;width:max-content}
+.geo-preset-info:hover+.geo-preset-tooltip,#geoPresetTab:focus-visible .geo-preset-tooltip{visibility:visible;opacity:1}

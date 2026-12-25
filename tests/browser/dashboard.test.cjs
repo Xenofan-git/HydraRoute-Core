@@ -2309,3 +2309,20 @@ test('GeoData source deletion uses explicit confirmation and protects active bas
  assert.equal(await active.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
  }finally{await page.close();}
 });
+
+test('GeoData ready tab information is visible on icon hover and keyboard focus in both themes',async()=>{
+ for(const theme of ['dark','light']){
+  const page=await browser.newPage({viewport:{width:390,height:900}});page.setDefaultTimeout(7000);
+  try{
+   await page.addInitScript(t=>localStorage.setItem('hr-theme',t),theme);
+   await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();await page.locator('#menuToggle').click();await page.locator('.nav-item[data-page="hydra"]').click();
+   const summary=page.locator('[data-hydra-section="geo"] > summary');if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();await page.locator('#geoAdd').click();
+   const button=page.getByRole('button',{name:'Готовый',exact:true});const icon=button.locator('.geo-preset-info');const tip=page.locator('#geoPresetTooltip');
+   assert.equal(await icon.innerText(),'!');assert.equal(await tip.innerText(),'Публичные базы с GitHub');assert.equal(await tip.isVisible(),false);
+   await icon.hover();await tip.waitFor({state:'visible'});assert.equal(await tip.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=0&&r.right<=window.innerWidth}),true);
+   await page.locator('#geoCustomTab').hover();await tip.waitFor({state:'hidden'});
+   await page.locator('#geoListClose').focus();await page.keyboard.press('Tab');assert.equal(await button.evaluate(el=>el===document.activeElement),true);await tip.waitFor({state:'visible'});
+   await page.locator('#geoCustomTab').click();assert.equal(await page.locator('#geoListForm').isVisible(),true);await button.click();assert.equal(await page.locator('#geoPresetRows').isVisible(),true);
+  }finally{await page.close();}
+ }
+});
