@@ -78,3 +78,23 @@ func CheckFreshPolicy(rules, routes []byte) error {
 	}
 	return nil
 }
+
+// CheckUpstreamGateway prevents capturing the modem/router's own traffic on a
+// one-arm gateway. Every default route using the ingress LAN must name the
+// same explicit on-link upstream gateway.
+func CheckUpstreamGateway(c Config, routes []byte) error {
+	rr, e := routeJSON(routes)
+	if e != nil {
+		return e
+	}
+	for _, r := range rr {
+		if r["dst"] != "default" || r["dev"] != c.Interface {
+			continue
+		}
+		g, _ := r["gateway"].(string)
+		if c.Gateway == "" || g != c.Gateway {
+			return fmt.Errorf("explicit matching upstream router required for shared LAN/WAN")
+		}
+	}
+	return nil
+}
