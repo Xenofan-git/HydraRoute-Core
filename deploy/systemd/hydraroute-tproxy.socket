@@ -1,0 +1,14 @@
+[Unit]
+Description=HydraRoute native TProxy private control socket
+ConditionPathExists=/usr/local/libexec/hydraroute/hrapi
+
+[Socket]
+ListenStream=/run/hydraroute-tproxy/control.sock
+SocketUser=root
+SocketGroup=hydraroute
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

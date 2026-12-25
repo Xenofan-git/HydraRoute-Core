@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"hydraroute.local/core/internal/panelauth"
 	"hydraroute.local/core/internal/panelupdate"
 	hrruntime "hydraroute.local/core/internal/runtime"
+	"hydraroute.local/core/internal/tproxy"
 )
 
 func main() {
@@ -29,6 +32,7 @@ func main() {
 	retryMax := flag.Duration("retry-max", 15*time.Minute, "maximum automatic refresh retry delay")
 	version := flag.Bool("version", false, "print panel version")
 	agent := flag.Bool("update-agent", false, "run local privileged update agent")
+	tproxyAgent := flag.Bool("tproxy-agent", false, "run local native TProxy helper on its systemd socket")
 	containerMode := flag.Bool("container", false, "container deployment; updates are managed by image replacement")
 	authInit := flag.Bool("auth-init", false, "initialize administrator password from stdin; existing credentials are never replaced")
 	authUser := flag.String("auth-user", "hydraroutecore", "administrator username for auth-init")
@@ -40,6 +44,31 @@ func main() {
 	flag.Parse()
 	if *version {
 		fmt.Println(panelupdate.Version)
+		return
+	}
+	if *tproxyAgent {
+		if *containerMode || *agent {
+			fatal(fmt.Errorf("native TProxy helper cannot run in container or update mode"))
+		}
+		account, err := user.Lookup("hydraroute")
+		fatal(err)
+		uid, err := strconv.ParseUint(account.Uid, 10, 32)
+		fatal(err)
+		if uid == 0 || os.Geteuid() != 0 {
+			fatal(fmt.Errorf("invalid native TProxy helper identity"))
+		}
+		controller, err := tproxy.NewController()
+		fatal(err)
+		listener, err := tproxy.SystemdAgentListener()
+		fatal(err)
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		bootCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		if err := controller.ReconcileBoot(bootCtx); err != nil {
+			fmt.Fprintln(os.Stderr, "native TProxy startup:", err)
+		}
+		cancel()
+		fatal(tproxy.ServeAgent(ctx, listener, uint32(uid), controller.Handle))
 		return
 	}
 	if *agent {
