@@ -14,10 +14,11 @@ type AgentRequest struct {
 	Config *Config `json:"config,omitempty"`
 }
 type AgentResponse struct {
-	OK        bool   `json:"ok"`
-	Enabled   bool   `json:"enabled"`
-	Available bool   `json:"available"`
-	Error     string `json:"error,omitempty"`
+	OK        bool    `json:"ok"`
+	Enabled   bool    `json:"enabled"`
+	Config    *Config `json:"config,omitempty"`
+	Available bool    `json:"available"`
+	Error     string  `json:"error,omitempty"`
 }
 
 // DecodeAgentRequest is the only parser used by the local privileged helper.
@@ -45,7 +46,7 @@ func DecodeAgentRequest(data []byte) (AgentRequest, error) {
 		if req.Config != nil {
 			return req, fmt.Errorf("unexpected config")
 		}
-	case "enable":
+	case "preflight", "enable":
 		if req.Config == nil || !req.Config.Enabled {
 			return req, fmt.Errorf("enabled configuration required")
 		}

@@ -52,6 +52,9 @@ func TestAgentLifecycle(t *testing.T) {
 	}
 	cfg := Config{Enabled: true, Interface: "eth0", Subnet: "192.168.1.0/24"}
 	enable := AgentRequest{Method: "enable", Config: &cfg}
+	if r := c.Handle(ctx, AgentRequest{Method: "preflight", Config: &cfg}); !r.OK || f.installs != 0 {
+		t.Fatal("preflight mutated", r)
+	}
 	if r := c.Handle(ctx, enable); !r.OK || !r.Enabled || f.installs != 1 {
 		t.Fatal(r)
 	}

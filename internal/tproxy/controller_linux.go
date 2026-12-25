@@ -182,7 +182,22 @@ func (c *Controller) Handle(ctx context.Context, req AgentRequest) AgentResponse
 	}
 	switch req.Method {
 	case "status":
-		return AgentResponse{OK: true, Available: true, Enabled: found}
+		result := AgentResponse{OK: true, Available: true, Enabled: found}
+		if found {
+			result.Config = &s.Config
+		}
+		return result
+	case "preflight":
+		if req.Config == nil || !req.Config.Enabled {
+			return bad(fmt.Errorf("enabled configuration required"))
+		}
+		if found {
+			return bad(fmt.Errorf("disable current TProxy scope before changing it"))
+		}
+		if e := c.kernel.Preflight(ctx, *req.Config); e != nil {
+			return bad(e)
+		}
+		return AgentResponse{OK: true, Available: true}
 	case "enable":
 		if req.Config == nil || !req.Config.Enabled {
 			return bad(fmt.Errorf("enabled configuration required"))
@@ -191,12 +206,12 @@ func (c *Controller) Handle(ctx context.Context, req AgentRequest) AgentResponse
 			if s.Config != *req.Config {
 				return bad(fmt.Errorf("disable current TProxy scope before changing it"))
 			}
-			return AgentResponse{OK: true, Available: true, Enabled: true}
+			return AgentResponse{OK: true, Available: true, Enabled: true, Config: req.Config}
 		}
 		if _, e = c.install(ctx, *req.Config); e != nil {
 			return bad(e)
 		}
-		return AgentResponse{OK: true, Available: true, Enabled: true}
+		return AgentResponse{OK: true, Available: true, Enabled: true, Config: req.Config}
 	case "disable":
 		if !found {
 			return AgentResponse{OK: true, Available: true}
