@@ -98,7 +98,7 @@ func (s *Server) setPresetPhase(id, phase string) {
 }
 func (s *Server) runGeoPresetJob(job presetGeoJob, socksAddr string) {
 	defer func() { <-extraGeoSlot }()
-	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 13*time.Minute)
 	defer cancel()
 	result, err := s.performGeoPreset(ctx, job.Name, func(phase string) { s.setPresetPhase(job.ID, phase) }, func(ctx context.Context, name string) ([]geodata.PresetAsset, error) {
 		return geodata.FetchPresetWithSOCKS(ctx, name, socksAddr)

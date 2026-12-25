@@ -354,7 +354,7 @@ async function geoRunPreset(p,button,status){
   progress.show(null,'Проверка источника и обновление');
   job=await api('/v1/geodata/preset-update','POST',{name:geoSourceKey(p.name),download_channel:geoDownloadSaved});
   if(!job.id)throw Error('Сервер не подтвердил запуск');
-  const id=job.id,deadline=Date.now()+300000;
+  const id=job.id,deadline=Date.now()+14*60*1000;
   let failures=0;
   while(!job.done){
    status.textContent=phases[job.phase]||'Обновление геобаз…';

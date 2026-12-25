@@ -9,13 +9,50 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 )
 
 const PresetMaxBytes = 64 << 20
 const presetMetaMax = 2 << 20
+
+// GeoIP files can be tens of MiB. Metadata remains short-lived, but each
+// validated asset can take up to five minutes on a slow mobile uplink.
+// The whole update has an independent bounded deadline in the API.
+const presetMetadataTimeout = 45 * time.Second
+const presetAssetTimeout = 5 * time.Minute
+
+func presetRequestTimeout(u *url.URL) time.Duration {
+	if u.Hostname() == "api.github.com" {
+		return presetMetadataTimeout
+	}
+	return presetAssetTimeout
+}
+
+func presetTransferError(err error, received int) error {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+		return fmt.Errorf("provider transfer timeout (received %d bytes)", received)
+	}
+	if errors.Is(err, context.Canceled) {
+		return errors.New("provider transfer cancelled")
+	}
+	return fmt.Errorf("provider transfer interrupted (received %d bytes)", received)
+}
+
+func presetHTTPError(u *url.URL, response *http.Response) error {
+	if u.Hostname() == "api.github.com" && (response.StatusCode == 403 || response.StatusCode == 429) && response.Header.Get("X-RateLimit-Remaining") == "0" {
+		if seconds, err := strconv.ParseInt(response.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil && seconds > 0 {
+			return fmt.Errorf("Лимит GitHub API исчерпан (HTTP %d). Повторите после %s или выберите другое SOCKS5-подключение.", response.StatusCode, time.Unix(seconds, 0).UTC().Format("15:04 UTC"))
+		}
+		return fmt.Errorf("Лимит GitHub API исчерпан (HTTP %d). Повторите позже или выберите другое SOCKS5-подключение.", response.StatusCode)
+	}
+	return fmt.Errorf("provider HTTP %d", response.StatusCode)
+}
 
 type PresetAsset struct {
 	Kind   string
@@ -55,7 +92,9 @@ func presetRead(ctx context.Context, c *http.Client, address string, max int64) 
 	if err != nil || !presetURLAllowed(u) {
 		return nil, errors.New("invalid preset source")
 	}
-	r, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	requestCtx, cancel := context.WithTimeout(ctx, presetRequestTimeout(u))
+	defer cancel()
+	r, err := http.NewRequestWithContext(requestCtx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -65,17 +104,20 @@ func presetRead(ctx context.Context, c *http.Client, address string, max int64) 
 	}
 	response, err := c.Do(r)
 	if err != nil {
-		return nil, errors.New("provider request failed")
+		return nil, presetTransferError(err, 0)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("provider HTTP %d", response.StatusCode)
+		return nil, presetHTTPError(u, response)
 	}
 	if response.ContentLength > max {
 		return nil, errors.New("provider asset exceeds size limit")
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, max+1))
-	if err != nil || len(data) == 0 || int64(len(data)) > max {
+	if err != nil {
+		return nil, presetTransferError(err, len(data))
+	}
+	if len(data) == 0 || int64(len(data)) > max {
 		return nil, errors.New("provider asset invalid size")
 	}
 	return data, nil
@@ -144,6 +186,9 @@ func FetchPresetWithSOCKS(ctx context.Context, name, socksAddr string) ([]Preset
 		return nil, err
 	}
 	defer client.CloseIdleConnections()
+	// presetRead supplies an independent deadline for every metadata or
+	// asset request; the ordinary custom-download client keeps its 45s cap.
+	client.Timeout = 0
 	return fetchPreset(ctx, client, specs)
 }
 

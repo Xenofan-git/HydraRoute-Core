@@ -127,3 +127,52 @@ func TestPresetProviderLive(t *testing.T) {
 		t.Logf("%s: verified bytes=%d SHA256=%s", a.Kind, len(a.Data), a.SHA256)
 	}
 }
+
+func TestPresetDeadlinesAndTransferErrors(t *testing.T) {
+	meta, _ := url.Parse("https://api.github.com/repos/example/example/commits/main")
+	asset, _ := url.Parse("https://raw.githubusercontent.com/example/example/main/geoip.dat")
+	if presetRequestTimeout(meta) != 45*time.Second || presetRequestTimeout(asset) < 3*time.Minute || presetRequestTimeout(asset) > 5*time.Minute {
+		t.Fatal("metadata and bounded asset deadlines must differ")
+	}
+	for _, tc := range []struct {
+		address string
+		wantMin time.Duration
+		wantMax time.Duration
+	}{
+		{meta.String(), 44 * time.Second, 45 * time.Second},
+		{asset.String(), 4 * time.Minute, 5 * time.Minute},
+	} {
+		c := &http.Client{Transport: presetTestTransport(func(r *http.Request) (*http.Response, error) {
+			deadline, ok := r.Context().Deadline()
+			if !ok || time.Until(deadline) < tc.wantMin || time.Until(deadline) > tc.wantMax {
+				t.Fatalf("unexpected request deadline: %v", deadline)
+			}
+			return &http.Response{StatusCode: 200, ContentLength: 3, Body: io.NopCloser(strings.NewReader("abc")), Header: make(http.Header)}, nil
+		})}
+		if _, err := presetRead(context.Background(), c, tc.address, 3); err != nil {
+			t.Fatal(err)
+		}
+	}
+	partial := &http.Client{Transport: presetTestTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, ContentLength: 10, Body: io.NopCloser(io.MultiReader(strings.NewReader("abc"), presetErrorReader{})), Header: make(http.Header)}, nil
+	})}
+	if _, err := presetRead(context.Background(), partial, asset.String(), 10); err == nil || !strings.Contains(err.Error(), "transfer timeout (received 3 bytes)") {
+		t.Fatalf("timeout must not be reported as invalid size: %v", err)
+	}
+	throttled := &http.Client{Transport: presetTestTransport(func(r *http.Request) (*http.Response, error) {
+		h := make(http.Header)
+		h.Set("X-RateLimit-Remaining", "0")
+		h.Set("X-RateLimit-Reset", "1798226412")
+		return &http.Response{StatusCode: 403, Header: h, Body: io.NopCloser(strings.NewReader("error"))}, nil
+	})}
+	if _, err := presetRead(context.Background(), throttled, meta.String(), 100); err == nil || !strings.Contains(err.Error(), "Лимит GitHub API") || !strings.Contains(err.Error(), "19:20 UTC") {
+		t.Fatalf("expected clear rate limit and reset: %v", err)
+	}
+	if _, err := presetRead(context.Background(), throttled, asset.String(), 100); err == nil || err.Error() != "provider HTTP 403" {
+		t.Fatalf("non-API 403 must not be mistaken for rate limit: %v", err)
+	}
+}
+
+type presetErrorReader struct{}
+
+func (presetErrorReader) Read([]byte) (int, error) { return 0, context.DeadlineExceeded }
