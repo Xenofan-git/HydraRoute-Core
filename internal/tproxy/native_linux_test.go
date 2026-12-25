@@ -4,6 +4,7 @@ package tproxy
 
 import (
 	"context"
+	"net"
 	"os"
 	"strings"
 	"testing"
@@ -36,13 +37,13 @@ func TestNativeKernelIsolated(t *testing.T) {
 	}
 	// Caller creates a brand-new network namespace with no physical interfaces.
 	// Extra guard: never run against a host with any Ethernet/other real interface.
-	ifaces, e := os.ReadDir("/sys/class/net")
+	ifaces, e := net.Interfaces()
 	if e != nil {
 		t.Fatal(e)
 	}
 	for _, i := range ifaces {
-		if i.Name() != "lo" {
-			t.Fatalf("test needs empty netns, found %s", i.Name())
+		if i.Name != "lo" {
+			t.Fatalf("test needs empty netns, found %s", i.Name)
 		}
 	}
 	ctx := context.Background()

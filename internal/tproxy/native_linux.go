@@ -12,6 +12,7 @@ import (
 	"net"
 	"os/exec"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -42,7 +43,11 @@ func kernelCommand(parent context.Context, name string, args []string, input str
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("%s kernel operation failed", name)
+		detail := strings.TrimSpace(stderr.String())
+		if len(detail) > 512 {
+			detail = detail[:512]
+		}
+		return nil, fmt.Errorf("%s kernel operation failed: %s", name, detail)
 	}
 	return stdout.Bytes(), nil
 }
