@@ -9,7 +9,7 @@ func TestGeoDataUpdateControlsUseExplicitVerifiedSources(t *testing.T) {
 	js := string(mustReadStatic(t, "app.js"))
 	for _, fragment := range []string{
 		`data-preset-open`, `data-preset-operation`, `geoRunPreset(p,b,status)`,
-		`id="geoDownloadMode"`, `id="geoDownloadProfile"`, `geoNetworkDownloadReady()`,
+		`id="geoDownloadUseProxy"`, `id="geoDownloadProfile"`, `geoNetworkDownloadReady()`,
 		`api('/v1/geodata/preset-update','POST',{name:geoSourceKey(p.name),download_channel:geoDownloadSaved})`,
 		`'/v1/geodata/preset-update?id='+encodeURIComponent(id)`,
 		`id="geoListForm"`, `geoLoadFields(entry,k,true)`,

@@ -1669,9 +1669,29 @@ body{min-height:100vh}
 
 /* GeoData download preference: compact, themed, keyboard-friendly. */
 .geo-download-settings{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;padding:12px;margin:6px 0 14px;border:1px solid var(--line);border-radius:11px;background:var(--surface2);min-width:0}
-.geo-download-settings>strong,.geo-download-settings>.muted-note,.geo-download-actions{grid-column:1/-1}
+.geo-download-settings>.geo-download-switch,.geo-download-settings>.field,.geo-download-settings>.muted-note,.geo-download-actions{grid-column:1/-1}
+.geo-download-switch{display:flex;justify-content:flex-start;align-items:center;gap:12px;min-height:30px;padding:0;font-size:14px;font-weight:600;width:fit-content;max-width:100%}
+.geo-download-switch .health-switch{flex:0 0 34px}
+.geo-download-switch input:disabled{cursor:not-allowed}
+.geo-download-switch input:disabled+.health-switch-track{opacity:.55}
 .geo-download-settings .field{min-width:0;gap:6px}
-.geo-download-settings select{width:100%;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--line)}
-.geo-download-settings select option{background-color:#fff;color:#19212b;-webkit-text-fill-color:#19212b}
+.geo-download-picker{min-width:0;width:100%}
+.geo-download-picker [hidden]{display:none!important}
+.geo-download-trigger{display:block;position:relative;width:100%;min-width:0;padding:9px 32px 9px 12px;text-align:left;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:7px;font:inherit;cursor:pointer}
+.geo-download-trigger span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.geo-download-trigger::after{content:"";position:absolute;right:13px;top:50%;width:8px;height:8px;border-right:2px solid var(--accent);border-bottom:2px solid var(--accent);transform:translateY(-70%) rotate(45deg)}
+.geo-download-trigger[aria-expanded="true"]::after{transform:translateY(-30%) rotate(225deg)}
+.geo-download-trigger:not(:disabled):hover,.geo-download-trigger:focus-visible,.geo-download-trigger[aria-expanded="true"]{border-color:var(--accent);outline:0}
+.geo-download-trigger:disabled{opacity:.6;cursor:not-allowed}
+.geo-download-menu{box-sizing:border-box;width:100%;max-height:210px;overflow-y:auto;overflow-x:hidden;margin-top:4px;padding:4px;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:7px;scrollbar-width:thin;scrollbar-color:var(--soft) var(--surface2)}
+.geo-download-menu::-webkit-scrollbar{width:10px}
+.geo-download-menu::-webkit-scrollbar-track{background:var(--surface2);border-radius:8px}
+.geo-download-menu::-webkit-scrollbar-thumb{background:var(--soft);border:2px solid var(--surface2);border-radius:8px}
+.geo-download-menu::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+.geo-download-menu::-webkit-scrollbar-button{display:none;width:0;height:0}
+.geo-download-option{display:block;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--text);font:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+.geo-download-option[aria-selected="true"]{background:var(--surface3);font-weight:600}
+.geo-download-option:not(:disabled):hover,.geo-download-option:focus-visible{background:var(--surface3);border-color:var(--accent);outline:0}
+.geo-download-option:disabled{color:var(--muted);cursor:default}
 .geo-download-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 @media(max-width:520px){.geo-download-settings{grid-template-columns:minmax(0,1fr)}}
