@@ -111,3 +111,26 @@ jobs:
             /tmp/hrcore-lxc-start.log
             /tmp/hrcore-lxc-console.log
           if-no-files-found: ignore
+
+  native-tproxy-support:
+    needs: bundle
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hrcore-candidate-${{ matrix.arch }}
+          path: ${{ runner.temp }}/hrcore-bundle
+      - name: Native helper support install, restart and remove (default OFF)
+        env:
+          LAB_BUNDLE: ${{ runner.temp }}/hrcore-bundle
+        run: bash tests/installer/native-tproxy-support.sh

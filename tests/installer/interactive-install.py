@@ -17,6 +17,9 @@ answers = [
     (b"Confirm password", secret + b"\n"),
 ]
 args = sys.argv[1:]
+if args[0] == "--local-only":
+    args = args[1:]
+    answers = answers[1:]
 if args[0] == "--docker":
     args = args[1:]
     answers = [(b"Administrator [hydraroutecore]:", b"\n"),
