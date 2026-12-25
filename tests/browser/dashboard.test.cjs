@@ -1502,6 +1502,8 @@ test('GeoData groups installed provider files and shows separate verified tag co
    assert.match(await card('Geo-Aggregator').innerText(),/1489 тегов/);
    assert.equal(await card('ru_gov_zapret').locator('.geo-source-asset').count(),1);
    assert.doesNotMatch(await card('Broken').innerText(),/999 тегов/);
+   // GeoData status and saved catalog are independent requests. Wait for the saved source actions.
+   await card('RoscomVPN').locator('[data-geo-edit]').waitFor();
    assert.equal(await card('RoscomVPN').locator('[data-geo-edit]').count(),1);
    assert.equal(await cards.evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),true);
   }finally{await page.close();}
