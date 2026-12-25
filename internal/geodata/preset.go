@@ -120,11 +120,17 @@ func selectPresetRelease(raw []byte, spec presetSpec) (presetReleaseAsset, error
 // checked against the provider's published SHA-256. The Geo-Aggregator branch
 // is pinned to one Git commit and checked against its Git blob identity.
 func FetchPreset(ctx context.Context, name string) ([]PresetAsset, error) {
+	return FetchPresetWithSOCKS(ctx, name, "")
+}
+
+// FetchPresetWithSOCKS uses the selected channel for metadata, assets and
+// validated redirects alike.
+func FetchPresetWithSOCKS(ctx context.Context, name, socksAddr string) ([]PresetAsset, error) {
 	specs, ok := readyPresets[name]
 	if !ok {
 		return nil, errors.New("unknown ready source")
 	}
-	client := publicGeoClient(func(req *http.Request, via []*http.Request) error {
+	client, err := publicGeoClient(func(req *http.Request, via []*http.Request) error {
 		if len(via) > 4 || !presetURLAllowed(req.URL) {
 			return errors.New("unexpected provider redirect")
 		}
@@ -133,7 +139,10 @@ func FetchPreset(ctx context.Context, name string) ([]PresetAsset, error) {
 			return errors.New("unexpected provider redirect")
 		}
 		return nil
-	})
+	}, socksAddr)
+	if err != nil {
+		return nil, err
+	}
 	defer client.CloseIdleConnections()
 	return fetchPreset(ctx, client, specs)
 }

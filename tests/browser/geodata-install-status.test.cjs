@@ -18,7 +18,7 @@ function fixture({failKind, unavailable = false, initialStatus = {extra_install_
  const form = {elements,querySelector:s=>s==='[data-load-status]'?status:button};
  const context = vm.createContext({
   form, state:{geodata:initialStatus}, geoStatusPending:pending, refreshDashboardGeoStatus:async()=>{calls.push(['preflight']);context.state.geodata=preflightStatus;},
-  geoInstallBusy:false, geoSourceKey:n=>n, geoType:k=>k==='geoip'?'GeoIP':'GeoSite',
+  geoInstallBusy:false, geoDownloadSaved:{mode:"direct",profile_id:""}, geoNetworkDownloadReady:()=>true, geoSourceKey:n=>n, geoType:k=>k==='geoip'?'GeoIP':'GeoSite',
   geoLoadProgress:()=>({show:(percent,label)=>states.push({percent,label}),hide:()=>states.push({hidden:true})}),
   toast:m=>assert.fail(m),
   api:async (path,method,body)=>{

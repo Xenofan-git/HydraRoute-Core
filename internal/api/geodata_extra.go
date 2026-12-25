@@ -263,10 +263,11 @@ func (s *Server) geoDataInstallExtra(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			Name   string
-			Kind   string
-			URL    string
-			SHA256 string
+			Name     string
+			Kind     string
+			URL      string
+			SHA256   string
+			Expected *geoDownloadChannel `json:"download_channel,omitempty"`
 		}
 		if decodeStrictJSON(w, r, &req, 8192) != nil {
 			writeError(w, 400, "invalid source request")
@@ -279,9 +280,14 @@ func (s *Server) geoDataInstallExtra(w http.ResponseWriter, r *http.Request) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 55*time.Second)
 		defer cancel()
-		data, e = geodata.Fetch(ctx, geodata.Source{URL: req.URL, SHA256: req.SHA256})
+		socksAddr, routeErr := s.geoDownloadSOCKS(req.Expected)
+		if routeErr != nil {
+			writeError(w, 409, routeErr.Error())
+			return
+		}
+		data, e = geodata.FetchWithSOCKS(ctx, geodata.Source{URL: req.URL, SHA256: req.SHA256}, socksAddr)
 		if e != nil {
-			writeError(w, 422, "download or SHA-256 verification failed; use a direct HTTPS URL or upload the file")
+			writeError(w, 422, "Не удалось загрузить или проверить SHA-256 через выбранный канал; проверьте HTTPS URL, канал или загрузите локальный файл")
 			return
 		}
 	default:

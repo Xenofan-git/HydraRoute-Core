@@ -11,6 +11,7 @@ let server;
 let browser;
 let baseURL;
 let savedSelection;
+let savedGeoDownloadChannel = {mode:"direct"};
 let savedRouting;
 let savedRefresh;
 let savedObservatorySettings = { probe_interval_seconds: 120 };
@@ -106,6 +107,8 @@ before(async () => {
       if (url.pathname === '/v1/observatory/settings' && req.method === 'PUT') { savedObservatorySettings = await readBody(req); return json(res, 200, { ...savedObservatorySettings, applies: 'prepared Xray configuration updated' }); }
       if (url.pathname === '/v1/geodata/status' && req.method === 'GET') return json(res, 200, { ready: true, assets: [{ name: 'geoip.dat', available: true, size: 3312784, sha256: 'a'.repeat(64) }, { name: 'geosite.dat', available: true, size: 7554929, sha256: 'b'.repeat(64) }] });
       if (url.pathname === '/v1/geodata/catalog' && req.method === 'GET') return json(res, 200, { sources: [] });
+      if (url.pathname === '/v1/geodata/download-channel' && req.method === 'GET') return json(res, 200, savedGeoDownloadChannel);
+      if (url.pathname === '/v1/geodata/download-channel' && req.method === 'PUT') { savedGeoDownloadChannel = await readBody(req); return json(res, 200, savedGeoDownloadChannel); }
       if (url.pathname === '/v1/watchlist/status' && req.method === 'GET') return json(res, 200, { ready: true, path: '/var/lib/hydraroute/state/watchlist.sock', targets: 3, keys: 178, partial: true, excluded_patterns: 12 });
       if (url.pathname === '/v1/l7/settings' && req.method === 'GET') return json(res, 200, savedL7Settings);
       if (url.pathname === '/v1/l7/settings' && req.method === 'PUT') { savedL7Settings = await readBody(req); return json(res, 200, savedL7Settings); }
@@ -1421,7 +1424,7 @@ test('ready GeoData preset starts one operation without exposing manual fields',
   await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,extra_install_ready:true,base_source:'Geo-Aggregator',assets:[{name:'geoip.dat',available:true,sha256:'a'.repeat(64)},{name:'geosite.dat',available:true,sha256:'b'.repeat(64)}],extra_assets:[]}}));
   await page.route('**/v1/geodata/preset-update*',r=>{
    if(r.request().method()==='POST'){
-    starts++;assert.deepEqual(r.request().postDataJSON(),{name:'Geo-Aggregator'});
+    starts++;assert.deepEqual(r.request().postDataJSON(),{name:'Geo-Aggregator',download_channel:{mode:'direct',profile_id:''}});
     return r.fulfill({status:202,json:{id:'test-1',phase:'download',done:false}});
    }
    polls++;
@@ -2190,4 +2193,32 @@ test('rule diagnostics compact stats and partial overlap card are left aligned',
    await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();await dialog.waitFor({state:'detached'});
   }finally{await page.close();for(const key of Object.keys(routing))delete routing[key];Object.assign(routing,original);}
  }
+});
+
+test('GeoData download channel saves a profile, survives reload and is sent with preset request',async()=>{
+ const page=await browser.newPage({viewport:{width:1280,height:900}});page.setDefaultTimeout(7000);
+ try{
+  savedGeoDownloadChannel={mode:'direct'};
+  let captured;
+  await page.route('**/v1/geodata/preset-update*',r=>{
+   if(r.request().method()==='POST')captured=r.request().postDataJSON();
+   return r.fulfill({json:{id:'geo-channel-test',phase:'finished',done:true,result:'installed'}});
+  });
+  const open=async()=>{await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();await page.locator('.nav-item[data-page="hydra"]').click();const summary=page.locator('[data-hydra-section="geo"] > summary');if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();await page.waitForFunction(()=>document.querySelector('#geoDownloadMode')&&!document.querySelector('#geoDownloadMode').disabled);};
+  await open();
+  assert.equal(await page.locator('#geoDownloadMode').inputValue(),'direct');
+  await page.locator('#geoDownloadMode').selectOption('socks5');
+  await page.locator('#geoDownloadProfile').selectOption('foreign');
+  await page.locator('#geoDownloadSave').click();
+  await page.waitForFunction(()=>document.querySelector('#geoDownloadSave').disabled);
+  await page.waitForFunction(()=>document.querySelector('#geoDownloadStatus').textContent.includes('Сохранённый канал:'));
+  assert.deepEqual(savedGeoDownloadChannel,{mode:'socks5',profile_id:'foreign'});
+  await open();
+  assert.equal(await page.locator('#geoDownloadMode').inputValue(),'socks5');
+  assert.equal(await page.locator('#geoDownloadProfile').inputValue(),'foreign');
+  await page.locator('#geoAdd').click();
+  await page.locator('[data-preset-open="0"]').click();
+  await page.waitForFunction(()=>document.querySelector('[data-preset-operation="0"] [data-load-status]').textContent.includes('Новая версия загружена'));
+  assert.deepEqual(captured,{name:'Geo-Aggregator',download_channel:{mode:'socks5',profile_id:'foreign'}});
+ }finally{savedGeoDownloadChannel={mode:'direct'};await page.close();}
 });

@@ -176,7 +176,59 @@ function geoCatalogRows(){
   +(saved?'<div class="geo-source-status">'+esc(geoStatusText(saved))+'</div><button type="button" class="button secondary" data-geo-load="'+index+'">'+geoLoadLabel(saved)+'</button>':'')+'</div>';
  }).join('');
 }
-function geodataCard(){const g=state.geodata||{};return '<article class="card geodata-card"><div class="section-title"><h2>GeoIP / GeoSite</h2><button type="button" class="copy-btn" id="geoReload">↻ Обновить состояние</button></div><div class="geo-summary">Установленные геобазы</div><div id="geoSources">'+geoCatalogRows()+'</div><button type="button" class="button secondary geo-add" id="geoAdd">+ Список</button>'+'<div id="geoStatusError" class="muted-note" role="status" '+(g.error?'':'hidden')+'>'+esc(g.error||'')+'</div></article>';}
+
+let geoDownloadSaved=null,geoDownloadDraft=null,geoDownloadLoading=false,geoDownloadSaving=false,geoDownloadError='';
+function geoDownloadProfiles(){return (state.profiles||[]).filter(p=>p.enabled&&Number(p.port)>=1024);}
+function geoDownloadEqual(a,b){return !!a&&!!b&&a.mode===b.mode&&(a.profile_id||'')===(b.profile_id||'');}
+function geoDownloadAvailable(c){return c?.mode==='direct'||(c?.mode==='socks5'&&geoDownloadProfiles().some(p=>p.id===c.profile_id));}
+function geoDownloadChannelHTML(){
+ const c=geoDownloadDraft||geoDownloadSaved||{mode:'direct',profile_id:''};
+ const profiles=geoDownloadProfiles(),selected=geoDownloadSaved?.profile_id||'';
+ const current=geoDownloadSaved?(geoDownloadSaved.mode==='direct'?'Напрямую':((state.profiles||[]).find(p=>p.id===selected)?connectionName((state.profiles||[]).find(p=>p.id===selected)):selected)):'не определён';
+ const busy=geoDownloadLoading||geoDownloadSaving||!geoDownloadSaved,disabled=busy?' disabled':'';
+ const missing=c.profile_id&&!profiles.some(p=>p.id===c.profile_id);
+ const options=(missing?'<option value="'+esc(c.profile_id)+'" selected disabled>'+esc(c.profile_id)+' (недоступен)</option>':'')+profiles.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===c.profile_id?'selected':'')+'>'+esc(connectionName(p))+' · '+esc(profileEndpoint(p))+'</option>').join('');
+ const changed=geoDownloadSaved&&!geoDownloadEqual(c,geoDownloadSaved);
+ return '<div class="geo-download-settings"><strong>Канал загрузки GeoData</strong><div class="field"><label for="geoDownloadMode">Режим</label><select id="geoDownloadMode"'+disabled+'><option value="direct" '+(c.mode==='direct'?'selected':'')+'>Напрямую</option><option value="socks5" '+(c.mode==='socks5'?'selected':'')+'>Через VPN (SOCKS5)</option></select></div>'
+ +(c.mode==='socks5'?'<div class="field"><label for="geoDownloadProfile">SOCKS5-подключение</label><select id="geoDownloadProfile"'+disabled+'><option value="" '+(!c.profile_id?'selected':'')+'>— Выберите подключение —</option>'+options+'</select></div>':'')
+ +'<div class="geo-download-actions"><button type="button" class="button secondary" id="geoDownloadSave"'+(busy||!changed||!geoDownloadAvailable(c)?' disabled':'')+'>Сохранить канал</button>'+(geoDownloadError?'<button type="button" class="copy-btn" id="geoDownloadRetry">Повторить</button>':'')+'</div>'
+ +'<div class="muted-note" id="geoDownloadStatus" role="status">'+esc(geoDownloadError|| (geoDownloadLoading?'Загрузка настройки…':geoDownloadSaving?'Сохранение…':'Сохранённый канал: '+current+(changed?' · есть несохранённые изменения':'')+(geoDownloadSaved&&!geoDownloadAvailable(geoDownloadSaved)?' · подключение недоступно':'')))+'</div>'
+ +'<div class="muted-note">Для готовых и собственных HTTPS-источников. При недоступном SOCKS5 прямой загрузки не будет. Локальная загрузка файла не зависит от канала.</div></div>';
+}
+function redrawGeoDownloadChannel(){const el=$('geoDownloadChannel');if(!el)return;el.innerHTML=geoDownloadChannelHTML();bindGeoDownloadChannel();}
+async function loadGeoDownloadChannel(){
+ if(geoDownloadLoading||geoDownloadSaving)return;
+ geoDownloadLoading=true;geoDownloadError='';redrawGeoDownloadChannel();
+ try{
+  const c=await api('/v1/geodata/download-channel');
+  if(!['direct','socks5'].includes(c.mode)||(c.mode==='socks5'&&!c.profile_id))throw Error('Некорректный ответ');
+  geoDownloadSaved={mode:c.mode,profile_id:c.profile_id||''};geoDownloadDraft={...geoDownloadSaved};
+ }catch(e){geoDownloadSaved=null;geoDownloadDraft=null;geoDownloadError='Канал загрузки недоступен: '+e.message;}
+ finally{geoDownloadLoading=false;redrawGeoDownloadChannel();}
+}
+function bindGeoDownloadChannel(){
+ const mode=$('geoDownloadMode'),profile=$('geoDownloadProfile'),save=$('geoDownloadSave'),retry=$('geoDownloadRetry');
+ if(mode)mode.onchange=()=>{geoDownloadDraft={mode:mode.value,profile_id:mode.value==='socks5'?(geoDownloadDraft?.profile_id||geoDownloadSaved?.profile_id||''):''};redrawGeoDownloadChannel();};
+ if(profile)profile.onchange=()=>{geoDownloadDraft={mode:'socks5',profile_id:profile.value};redrawGeoDownloadChannel();};
+ if(save)save.onclick=async()=>{
+  if(geoDownloadSaving||!geoDownloadAvailable(geoDownloadDraft))return;
+  if(geoInstallBusy){toast('Дождитесь завершения загрузки GeoData',true);return;}
+  geoDownloadSaving=true;geoDownloadError='';redrawGeoDownloadChannel();
+  try{const c=await api('/v1/geodata/download-channel','PUT',geoDownloadDraft);geoDownloadSaved={mode:c.mode,profile_id:c.profile_id||''};geoDownloadDraft={...geoDownloadSaved};toast('Канал загрузки сохранён');}
+  catch(e){geoDownloadError=e.message;toast(e.message,true);}
+  finally{geoDownloadSaving=false;redrawGeoDownloadChannel();}
+ };
+ if(retry)retry.onclick=loadGeoDownloadChannel;
+ if(!geoDownloadSaved&&!geoDownloadLoading&&!geoDownloadError&&!geoDownloadSaving)loadGeoDownloadChannel();
+}
+function geoNetworkDownloadReady(){
+ if(geoDownloadSaving||geoDownloadLoading||!geoDownloadSaved){toast('Сначала проверьте канал загрузки GeoData',true);return false;}
+ if(!geoDownloadEqual(geoDownloadSaved,geoDownloadDraft)){toast('Сохраните выбранный канал загрузки GeoData',true);return false;}
+ if(!geoDownloadAvailable(geoDownloadSaved)){toast('Выбранный SOCKS5-профиль недоступен. Измените канал загрузки.',true);return false;}
+ return true;
+}
+
+function geodataCard(){const g=state.geodata||{};return '<article class="card geodata-card"><div class="section-title"><h2>GeoIP / GeoSite</h2><button type="button" class="copy-btn" id="geoReload">↻ Обновить состояние</button></div><div id="geoDownloadChannel">'+geoDownloadChannelHTML()+'</div><div class="geo-summary">Установленные геобазы</div><div id="geoSources">'+geoCatalogRows()+'</div><button type="button" class="button secondary geo-add" id="geoAdd">+ Список</button>'+'<div id="geoStatusError" class="muted-note" role="status" '+(g.error?'':'hidden')+'>'+esc(g.error||'')+'</div></article>';}
 function bindGeoCatalogRows(){document.querySelectorAll('[data-geo-edit]').forEach(b=>b.onclick=()=>openGeoList(Number(b.dataset.geoEdit)));document.querySelectorAll('[data-geo-load]').forEach(b=>b.onclick=()=>{const i=Number(b.dataset.geoLoad),e=geoCatalog[i],preset=geoPresets.find(p=>p.name===e?.name&&['geoip','geosite'].every(k=>(p[k+'_url']||'')===(e[k+'_url']||'')&&!e[k+'_sha256']));if(!preset){openGeoList(i);return;}openGeoList(-1);document.querySelector('[data-preset-open="'+geoPresets.indexOf(preset)+'"]')?.click();});document.querySelectorAll('[data-geo-delete]').forEach(b=>b.onclick=async()=>{if(geoInstallBusy)return;const i=Number(b.dataset.geoDelete);if(confirm('Удалить запись источника? Установленные файлы и правила сохранятся.'))await saveGeoCatalog(geoCatalog.filter((_,j)=>i!==j));});}
 function geoLoadFields(e,k,local){return '<div class="field full"><label>'+geoType(k)+' — HTTPS URL</label><input type="url" name="'+k+'_url" value="'+esc(e[k+'_url']||'')+'" placeholder="https://…"><label>'+geoType(k)+' — SHA-256</label><input name="'+k+'_sha256" value="'+esc(e[k+'_sha256']||'')+'" pattern="[A-Fa-f0-9]{64}" autocomplete="off">'+(local?'<label>Или файл '+geoType(k)+'.dat</label><input type="file" name="'+k+'_file" accept=".dat">':'')+'</div>';}
 // Browser upload progress measures only transmission, not server validation.
@@ -217,6 +269,7 @@ function geoLoadProgress(status){
  };
 }
 async function geoInstallFromForm(form,name,kinds){if(geoInstallBusy)return;const key=geoSourceKey(name);if(!key){toast('Название: до 32 латинских букв, цифр, точек, дефисов или подчёркиваний',true);return;}const status=form.querySelector('[data-load-status]'),button=form.querySelector('[type=submit]');const entries=kinds.map(k=>({k,url:form.elements[k+'_url'].value.trim(),sha256:form.elements[k+'_sha256'].value.trim(),file:form.elements[k+'_file']?.files[0]})).filter(x=>x.file||x.url);const oldProgress=status.parentElement.querySelector('.geo-load-progress');if(oldProgress)oldProgress.remove();if(!entries.length){status.textContent='Укажите ссылку или выберите файл';return;}for(const x of entries){if(!x.file&&(!/^https:\/\//i.test(x.url)||! /^[a-f0-9]{64}$/i.test(x.sha256))){status.textContent=geoType(x.k)+' — укажите прямую HTTPS-ссылку и SHA-256';return;}if(x.file&&x.file.size>8*1024*1024){status.textContent=geoType(x.k)+' — файл больше текущего лимита веб-загрузки 8 МиБ';return;}}
+ if(entries.some(x=>!x.file)&&!geoNetworkDownloadReady())return;
  geoInstallBusy=true;button.disabled=true;const done=[],progress=geoLoadProgress(status);
  progress.hide();
  try{
@@ -246,7 +299,7 @@ async function geoInstallFromForm(form,name,kinds){if(geoInstallBusy)return;cons
      progress.show(validating?null:percent,label+' — '+(validating?'проверка на сервере':'передача файла'));
      status.textContent=[...done,label+' — '+(validating?'передано 100%, проверка на сервере…':'передача файла: '+percent+'%')].join(' · ');
     });
-   }else await api('/v1/geodata/install-extra','POST',{name:key,kind:x.k,url:x.url,sha256:x.sha256});
+   }else await api('/v1/geodata/install-extra','POST',{name:key,kind:x.k,url:x.url,sha256:x.sha256,download_channel:geoDownloadSaved});
    done.push(label+' — установлен');progress.show(100,label+' — установлен');status.textContent=done.join(' · ');
   }
   status.textContent=done.join(' · ')+' · Готово';
@@ -269,9 +322,9 @@ async function geoInstallFromForm(form,name,kinds){if(geoInstallBusy)return;cons
 function redrawGeoCatalog(){const error=$('geoStatusError');if(error){error.textContent=state.geodata?.error||'';error.hidden=!state.geodata?.error;}const el=$('geoSources');if(el){el.innerHTML=geoCatalogRows();bindGeoCatalogRows();}const summary=document.querySelector('.geo-summary');if(summary)summary.textContent='Тегов '+(state.geodata?.assets||[]).map(a=>(a.name==='geoip.dat'?'GeoIP ':'GeoSite ')+(a.tags||'—')).join(' · ')+' · '+geoGroupedSources(state.geodata||{}).filter(group=>group.assets.some(a=>a.available)).length+' установленных источников'+(geoCatalog.length?' · '+geoCatalog.length+' сохранённых источников':'');}
 function loadGeoCatalog(){if(geoCatalogBusy)return Promise.resolve();if(geoCatalogLoadPromise)return geoCatalogLoadPromise;geoCatalogLoadPromise=(async()=>{try{const data=await api('/v1/geodata/catalog');geoCatalog=data.sources||[];geoCatalogLoaded=true;redrawGeoCatalog();}catch(err){toast('Каталог GeoData: '+err.message,true);}finally{geoCatalogLoadPromise=null;}})();return geoCatalogLoadPromise;}
 async function saveGeoCatalog(items){if(geoCatalogBusy||geoCatalogLoadPromise||!geoCatalogLoaded)return false;geoCatalogBusy=true;try{const data=await api('/v1/geodata/catalog','PUT',{sources:items});geoCatalog=data.sources||[];redrawGeoCatalog();toast('Список источников сохранён');return true;}catch(err){toast(err.message,true);return false;}finally{geoCatalogBusy=false;}}
-function bindGeoCatalog(){bindGeoCatalogRows();const add=$('geoAdd'),reload=$('geoReload');if(add)add.onclick=async()=>{if(!geoCatalogLoaded)await loadGeoCatalog();if(geoCatalogLoaded)openGeoList(-1);};if(reload)reload.onclick=async()=>{reload.disabled=true;try{const status=await refreshDashboardGeoStatus();if(status.status_unavailable){toast(status.error,true);return;}await loadGeoCatalog();toast('Состояние GeoData обновлено');}finally{reload.disabled=false;}};if(!geoCatalogLoaded)loadGeoCatalog();}
+function bindGeoCatalog(){bindGeoCatalogRows();bindGeoDownloadChannel();const add=$('geoAdd'),reload=$('geoReload');if(add)add.onclick=async()=>{if(!geoCatalogLoaded)await loadGeoCatalog();if(geoCatalogLoaded)openGeoList(-1);};if(reload)reload.onclick=async()=>{reload.disabled=true;try{const status=await refreshDashboardGeoStatus();if(status.status_unavailable){toast(status.error,true);return;}await loadGeoCatalog();toast('Состояние GeoData обновлено');}finally{reload.disabled=false;}};if(!geoCatalogLoaded)loadGeoCatalog();}
 async function geoRunPreset(p,button,status){
- if(geoInstallBusy)return;
+ if(geoInstallBusy||!geoNetworkDownloadReady())return;
  geoInstallBusy=true;const controls=[...document.querySelectorAll('#geoPresetRows [data-preset-open],#geoPresetTab,#geoCustomTab,#geoListClose')];controls.forEach(b=>b.disabled=true);button.disabled=true;
  const progress=geoLoadProgress(status);
  const phases={download:'Проверка версии и загрузка геобаз…',validate:'Проверка целостности и готовности…',activate:'Проверка Xray и применение баз…',install:'Установка дополнительных файлов…'};
@@ -279,7 +332,7 @@ async function geoRunPreset(p,button,status){
  try{
   button.textContent='Обновление…';status.textContent=phases.download;
   progress.show(null,'Проверка источника и обновление');
-  job=await api('/v1/geodata/preset-update','POST',{name:geoSourceKey(p.name)});
+  job=await api('/v1/geodata/preset-update','POST',{name:geoSourceKey(p.name),download_channel:geoDownloadSaved});
   if(!job.id)throw Error('Сервер не подтвердил запуск');
   const id=job.id,deadline=Date.now()+300000;
   let failures=0;

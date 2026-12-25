@@ -50,7 +50,8 @@ func (s *Server) geoPresetUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name string `json:"name"`
+		Name     string              `json:"name"`
+		Expected *geoDownloadChannel `json:"download_channel,omitempty"`
 	}
 	if decodeStrictJSON(w, r, &req, 4096) != nil || !geodata.KnownPreset(req.Name) {
 		writeError(w, 400, "unknown ready GeoData source")
@@ -70,6 +71,11 @@ func (s *Server) geoPresetUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	socksAddr, err := s.geoDownloadSOCKS(req.Expected)
+	if err != nil {
+		writeError(w, 409, err.Error())
+		return
+	}
 	select {
 	case extraGeoSlot <- struct{}{}:
 	default:
@@ -79,7 +85,7 @@ func (s *Server) geoPresetUpdate(w http.ResponseWriter, r *http.Request) {
 	s.presetGeoSeq++
 	job := presetGeoJob{ID: strconv.FormatInt(time.Now().UnixNano(), 10) + "-" + strconv.FormatUint(s.presetGeoSeq, 10), Name: req.Name, Phase: "download"}
 	s.presetGeoJob = job
-	go s.runGeoPresetJob(job)
+	go s.runGeoPresetJob(job, socksAddr)
 	writeJSON(w, 202, job)
 }
 
@@ -90,11 +96,13 @@ func (s *Server) setPresetPhase(id, phase string) {
 		s.presetGeoJob.Phase = phase
 	}
 }
-func (s *Server) runGeoPresetJob(job presetGeoJob) {
+func (s *Server) runGeoPresetJob(job presetGeoJob, socksAddr string) {
 	defer func() { <-extraGeoSlot }()
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	result, err := s.performGeoPreset(ctx, job.Name, func(phase string) { s.setPresetPhase(job.ID, phase) }, geodata.FetchPreset)
+	result, err := s.performGeoPreset(ctx, job.Name, func(phase string) { s.setPresetPhase(job.ID, phase) }, func(ctx context.Context, name string) ([]geodata.PresetAsset, error) {
+		return geodata.FetchPresetWithSOCKS(ctx, name, socksAddr)
+	})
 	s.presetGeoMu.Lock()
 	defer s.presetGeoMu.Unlock()
 	if s.presetGeoJob.ID != job.ID {
