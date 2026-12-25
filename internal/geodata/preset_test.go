@@ -140,7 +140,7 @@ func TestPresetDeadlinesAndTransferErrors(t *testing.T) {
 		wantMax time.Duration
 	}{
 		{meta.String(), 44 * time.Second, 45 * time.Second},
-		{asset.String(), 4 * time.Minute, 5 * time.Minute},
+		{asset.String(), 9 * time.Minute, 10 * time.Minute},
 	} {
 		c := &http.Client{Transport: presetTestTransport(func(r *http.Request) (*http.Response, error) {
 			deadline, ok := r.Context().Deadline()
