@@ -62,34 +62,13 @@ func (s *Server) geoDataDeleteExtra(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "Не удалось проверить хранилище GeoData")
 		return
 	}
-	// Check persisted rules including disabled ones, not only live Xray rules.
-	cfg, _, err := s.routingStore.Load()
+	refs, err := s.geoDeleteReferences()
 	if err != nil {
-		writeError(w, 409, "Не удалось проверить сохранённые правила")
-		return
-	}
-	saved, err := json.Marshal(cfg)
-	if err != nil {
-		writeError(w, 409, "Не удалось проверить сохранённые правила")
-		return
-	}
-	smart, err := json.Marshal(s.smartDNSConfig)
-	if err != nil {
-		writeError(w, 409, "Не удалось проверить Smart DNS")
-		return
-	}
-	_, configPath := s.supervisor.Paths()
-	prepared, err := os.ReadFile(configPath)
-	if err != nil && !(os.IsNotExist(err) && !s.supervisor.Status().Running) {
-		writeError(w, 409, "Не удалось проверить конфигурацию Xray")
-		return
-	}
-	if err == nil && !json.Valid(prepared) {
-		writeError(w, 409, "Не удалось проверить конфигурацию Xray")
+		writeError(w, 409, err.Error())
 		return
 	}
 	for _, n := range req.Files {
-		if bytes.Contains(saved, []byte(n)) || bytes.Contains(prepared, []byte(n)) || bytes.Contains(smart, []byte(n)) {
+		if geoReferenced(refs, n) {
 			writeError(w, 409, "Файлы используются правилами маршрутизации или DNS. Сначала измените эти правила.")
 			return
 		}
@@ -107,6 +86,75 @@ func (s *Server) geoDataDeleteExtra(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordEvent("info", "geodata", "extra_deleted", "Unused additional GeoData files removed")
 	writeJSON(w, 200, map[string]any{"deleted": len(req.Files)})
+}
+
+// Caller holds opMu. The exact same check drives both status and deletion.
+// Saved disabled rules are protected as well as the prepared Xray config.
+func (s *Server) geoDeleteReferences() ([][]byte, error) {
+	if s.routingStore == nil || s.supervisor == nil {
+		return nil, errors.New("Не удалось проверить сохранённые правила")
+	}
+	cfg, _, err := s.routingStore.Load()
+	if err != nil {
+		return nil, errors.New("Не удалось проверить сохранённые правила")
+	}
+	saved, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if s.smartDNSErr != "" {
+		return nil, errors.New("Не удалось проверить Smart DNS")
+	}
+	smart, err := json.Marshal(s.smartDNSConfig)
+	if err != nil {
+		return nil, err
+	}
+	_, configPath := s.supervisor.Paths()
+	prepared, err := os.ReadFile(configPath)
+	if err != nil && !(os.IsNotExist(err) && !s.supervisor.Status().Running) {
+		return nil, errors.New("Не удалось проверить конфигурацию Xray")
+	}
+	if err == nil && !json.Valid(prepared) {
+		return nil, errors.New("Не удалось проверить конфигурацию Xray")
+	}
+	return [][]byte{saved, prepared, smart}, nil
+}
+func geoReferenced(refs [][]byte, n string) bool {
+	for _, ref := range refs {
+		if bytes.Contains(ref, []byte(n)) {
+			return true
+		}
+	}
+	return false
+}
+func (s *Server) annotateGeoDeletion(assets []extraGeoAsset) {
+	if len(assets) == 0 {
+		return
+	}
+	reason := "Не удалось проверить использование категорий"
+	var refs [][]byte
+	if len(extraGeoSlot) == 0 && s.opMu.TryLock() {
+		defer s.opMu.Unlock()
+		if s.checkGeoDataStartup() == nil && s.pendingSubscriptionRecovery() == nil {
+			if handoffs, err := s.activeHandoffs(); err == nil && len(handoffs) == 0 {
+				if checked, err := s.geoDeleteReferences(); err == nil {
+					refs = checked
+					reason = ""
+				}
+			}
+		}
+	}
+	for i := range assets {
+		a := &assets[i]
+		switch {
+		case refs == nil:
+			a.DeleteReason = reason
+		case geoReferenced(refs, a.Name):
+			a.DeleteReason = "Категории используются в правилах"
+		default:
+			a.Deletable = true
+		}
+	}
 }
 
 func removeExtraGeoBatch(dir string, names []string) error {

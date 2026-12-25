@@ -26,15 +26,17 @@ var extraGeoFile = regexp.MustCompile("^hr-(geoip|geosite)-([A-Za-z0-9][A-Za-z0-
 var extraGeoSlot = make(chan struct{}, 1)
 
 type extraGeoAsset struct {
-	Name       string    `json:"name"`
-	Kind       string    `json:"kind"`
-	Source     string    `json:"source"`
-	Available  bool      `json:"available"`
-	Size       int64     `json:"size"`
-	Tags       int       `json:"tags,omitempty"`
-	SHA256     string    `json:"sha256"`
-	ModifiedAt time.Time `json:"modified_at"`
-	Error      string    `json:"error,omitempty"`
+	Name         string    `json:"name"`
+	Kind         string    `json:"kind"`
+	Source       string    `json:"source"`
+	Available    bool      `json:"available"`
+	Size         int64     `json:"size"`
+	Tags         int       `json:"tags,omitempty"`
+	SHA256       string    `json:"sha256"`
+	ModifiedAt   time.Time `json:"modified_at"`
+	Error        string    `json:"error,omitempty"`
+	Deletable    bool      `json:"deletable"`
+	DeleteReason string    `json:"delete_reason,omitempty"`
 }
 
 func (s *Server) extraGeoDir() string {

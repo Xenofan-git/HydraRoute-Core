@@ -50,6 +50,16 @@ func TestGeoDeleteExtraProtectsBaseAndReferencedFiles(t *testing.T) {
 	if err := h.routingStore.Save(cfg); err != nil {
 		t.Fatal(err)
 	}
+	assets := extraGeoList(dir)
+	h.annotateGeoDeletion(assets)
+	for _, asset := range assets {
+		if asset.Name == b && (asset.Deletable || asset.DeleteReason != "Категории используются в правилах") {
+			t.Fatalf("used category must be protected: %+v", asset)
+		}
+		if asset.Name == a && !asset.Deletable {
+			t.Fatalf("unused file should be deletable: %+v", asset)
+		}
+	}
 	req([]string{a, b}, 409)
 	for _, n := range names {
 		if _, err := os.Stat(filepath.Join(dir, n)); err != nil {

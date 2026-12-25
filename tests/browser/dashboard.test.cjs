@@ -2292,7 +2292,7 @@ test('Geo-Aggregator explicit standard-base loading requires confirmation and pr
 
 test('GeoData source deletion uses explicit confirmation and protects active bases', async()=>{
  const page=await browser.newPage({viewport:{width:390,height:900}});page.setDefaultTimeout(7000);
- const file='hr-geosite-Other-'+'c'.repeat(64)+'.dat',dup='hr-geosite-Geo-Aggregator-'+'b'.repeat(64)+'.dat';let extras=[{name:file,source:'Other',kind:'geosite',available:true,tags:2,sha256:'c'.repeat(64)},{name:dup,source:'Geo-Aggregator',kind:'geosite',available:true,tags:1493,sha256:'b'.repeat(64)}],posted=[];
+ const file='hr-geosite-Other-'+'c'.repeat(64)+'.dat',dup='hr-geosite-Geo-Aggregator-'+'b'.repeat(64)+'.dat';let extras=[{name:file,source:'Other',kind:'geosite',available:true,tags:2,sha256:'c'.repeat(64),deletable:false,delete_reason:'Категории используются в правилах'},{name:dup,source:'Geo-Aggregator',kind:'geosite',available:true,tags:1493,sha256:'b'.repeat(64),deletable:true}],posted=[];
  try{
  await page.route('**/v1/geodata/status',r=>r.fulfill({json:{ready:true,base_source:'Geo-Aggregator',extra_install_ready:true,assets:[{name:'geoip.dat',available:true,tags:310,sha256:'a'.repeat(64)},{name:'geosite.dat',available:true,tags:1493,sha256:'b'.repeat(64)}],extra_assets:extras}}));
  await page.route('**/v1/geodata/catalog',r=>r.fulfill({json:{sources:[]}}));
@@ -2300,7 +2300,7 @@ test('GeoData source deletion uses explicit confirmation and protects active bas
  await page.goto(baseURL);await page.getByText('API подключён',{exact:true}).waitFor();await page.locator('#menuToggle').click();await page.locator('.nav-item[data-page="hydra"]').click();
  const summary=page.locator('[data-hydra-section="geo"] > summary');if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
  const card=name=>page.locator('#geoSources .geo-source-card').filter({has:page.getByText(name,{exact:true})});
- const button=card('Other').getByRole('button',{name:'Удалить',exact:true});await button.waitFor();
+ const button=card('Other').getByRole('button',{name:'Удалить',exact:true});await button.waitFor();assert.equal(await button.isDisabled(),true);assert.match(await button.getAttribute('title'),/Категории используются/);extras[0].deletable=true;delete extras[0].delete_reason;await page.locator('#geoReload').click();await page.waitForFunction(()=>!document.querySelector('[data-geo-delete=Other]')?.disabled);
  page.once('dialog',d=>d.dismiss());await button.click();assert.deepEqual(posted,[]);
  page.once('dialog',d=>d.accept());await button.click();await card('Other').waitFor({state:'hidden'});assert.deepEqual(posted,[{files:[file]}]);
  const active=card('Geo-Aggregator');page.once('dialog',d=>{assert.match(d.message(),/Активные GeoIP и GeoSite сохранятся/);return d.accept();});await active.getByRole('button',{name:'Удалить',exact:true}).click();

@@ -171,8 +171,9 @@ function geoCatalogRows(){
   const status=base?(geoStatusPending&&!g.ready?'Проверка состояния…':g.status_unavailable?'Статус недоступен':g.ready?'Активные файлы':'Не готовы'):(g.status_unavailable?'Статус недоступен':!assets.length?'Не загружен':available===assets.length?'Установлен':available?'Частично доступен':'Недоступен');
   const good=base?g.ready&&!g.status_unavailable:available>0&&available===assets.length&&!g.status_unavailable;
   const extras=assets.filter(a=>!a.base);
-  const canDelete=!g.status_unavailable&&(base?extras.length>0:extras.length>0||!!saved);
-  const deleteTitle=base?(extras.length?'Удалить только дополнительные копии; активные базы защищены':'Активные базы защищены'):'Удалить список и его неиспользуемые файлы';
+  const protectedExtra=extras.find(a=>a.deletable!==true);
+  const canDelete=!g.status_unavailable&&!geoStatusPending&&!protectedExtra&&(base?extras.length>0:extras.length>0||!!saved);
+  const deleteTitle=protectedExtra?(protectedExtra.delete_reason||'Не удалось проверить использование категорий'):base?(extras.length?'Удалить только дополнительные копии; активные базы защищены':'Активные базы защищены'):'Удалить список и его неиспользуемые файлы';
   const actions='<div class="geo-source-actions">'+(saved?'<button type="button" class="copy-btn" data-geo-edit="'+index+'" title="Изменить источник">✎</button>':'')+'<button type="button" class="button danger geo-delete-btn" data-geo-delete="'+esc(name)+'" title="'+esc(deleteTitle)+'"'+(canDelete?'':' disabled')+'>Удалить</button></div>';
   return '<div class="geo-source-card"><div class="geo-source-heading"><strong>'+esc(name)+'</strong>'+actions+'</div><div class="geo-source-status"><span class="pill '+(good?'good':'')+'">'+esc(status)+'</span></div>'
   +ordered.map(a=>geoGroupedAsset(a,ordered.filter(x=>x.kind===a.kind).length>1)).join('')
@@ -260,6 +261,7 @@ async function geoDeleteSource(button){
  if(!group||state.geodata?.status_unavailable)return;
  const files=group.assets.filter(a=>!a.base).map(a=>a.name);
  if(group.base&&!files.length)return;
+ if(group.assets.some(a=>!a.base&&a.deletable!==true))return;
  if(!confirm(group.base?'Удалить дополнительные копии «'+group.name+'»? Активные GeoIP и GeoSite сохранятся.':'Удалить список «'+group.name+'» и его дополнительные файлы? Файлы, используемые правилами, защищены.'))return;
  button.disabled=true;
  geoInstallBusy=true;
