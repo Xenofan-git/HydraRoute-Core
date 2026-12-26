@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -103,6 +104,17 @@ func (k *NativeKernel) Preflight(ctx context.Context, c Config) error {
 	}
 	if e = CheckUpstreamGateway(c, routes); e != nil {
 		return e
+	}
+	// On a shared LAN/WAN, redirects could teach clients to bypass this
+	// gateway. Require the administrator's existing sysctl configuration;
+	// do not silently alter global networking state.
+	if c.Gateway != "" {
+		for _, device := range []string{"all", c.Interface} {
+			v, err := os.ReadFile("/proc/sys/net/ipv4/conf/" + device + "/send_redirects")
+			if err != nil || strings.TrimSpace(string(v)) != "0" {
+				return fmt.Errorf("shared LAN/WAN requires IPv4 send_redirects=0 on all and ingress interface")
+			}
+		}
 	}
 	plan, e := Rules(c, false)
 	if e != nil {

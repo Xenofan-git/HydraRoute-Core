@@ -55,6 +55,22 @@ func TestNativeKernelIsolated(t *testing.T) {
 		}
 	}
 	c := Config{Enabled: true, Interface: "hrtest0", Subnet: "192.168.55.0/24"}
+	onearm := c
+	onearm.Gateway = "192.168.55.254"
+	if err := os.WriteFile("/proc/sys/net/ipv4/conf/hrtest0/send_redirects", []byte("1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.Preflight(ctx, onearm); err == nil || !strings.Contains(err.Error(), "send_redirects") {
+		t.Fatal("unsafe redirects not rejected", err)
+	}
+	for _, device := range []string{"all", "hrtest0"} {
+		if err := os.WriteFile("/proc/sys/net/ipv4/conf/"+device+"/send_redirects", []byte("0"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := k.Preflight(ctx, onearm); err != nil {
+		t.Fatal("safe one-arm preflight rejected", err)
+	}
 	if e := k.apply(ctx, "nft", "add", "table", "inet", "mui_fusion_tproxy_v1"); e != nil {
 		t.Fatal(e)
 	}
