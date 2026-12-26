@@ -68,6 +68,11 @@ func TestNativeTransparentDataPath(t *testing.T) {
 	run("ip", "-n", server, "link", "set", "lo", "up")
 	run("ip", "-n", server, "route", "add", "default", "via", "198.18.0.1")
 	run("sysctl", "-w", "net.ipv4.ip_forward=1")
+	// Model the existing external one-arm anti-bypass guard: local
+	// prerouting delivery must work while ordinary forwarding is denied.
+	run("nft", "add", "table", "inet", "fixture_onearm_guard")
+	run("nft", "add", "chain", "inet", "fixture_onearm_guard", "forward_guard", "{ type filter hook forward priority -10; policy accept; }")
+	run("nft", "add", "rule", "inet", "fixture_onearm_guard", "forward_guard", "iifname", "hrlan0", "ip", "saddr", "192.168.55.0/24", "ip", "daddr", "198.18.0.2", "drop")
 	echo := `import socket,select
 t=socket.socket();t.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1);t.bind(('198.18.0.2',18080));t.listen(8)
 u=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);u.bind(('198.18.0.2',18081))
@@ -173,5 +178,11 @@ print('TCP and UDP',expected)`
 	if e = k.Remove(ctx, snap); e != nil {
 		t.Fatal("cleanup failed", e)
 	}
+	// The external guard is not ours: it must survive native disable.
+	run("nft", "list", "table", "inet", "fixture_onearm_guard")
+	if e := exec.CommandContext(ctx, "ip", "netns", "exec", client, "python3", "-c", "import socket; socket.create_connection(('198.18.0.2',18080),1)").Run(); e == nil {
+		t.Fatal("external guard lost after native disable")
+	}
+	run("nft", "delete", "table", "inet", "fixture_onearm_guard")
 	t.Log(run("ip", "netns", "exec", client, "python3", "-c", clientCode, "192.168.55.2"))
 }
