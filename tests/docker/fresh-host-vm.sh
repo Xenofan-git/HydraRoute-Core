@@ -14,6 +14,7 @@ esac
 # These pins describe the published v1.0.3 Docker image ELF files,
 # independently extracted from the SHA256SUMS-verified release archives.
 # Candidate binaries are tested separately by the native Docker Engine jobs.
+# Keep this historical fresh-host regression pinned to the v1.0.3 tag.
 case "$arch" in
  amd64) packages=(qemu-system-x86); core=0b040ba5144e7634c619f5cb3a0ce2ba81e93c7d97daaafed3e634bfc21b8dd0; xray=eb3a8528f9efb3984fdca6d09d9fb456d0fc471e0dfe49a253123337f3c2e9ce;;
  arm64) packages=(qemu-system-arm qemu-efi-aarch64); core=ef8e9f516d89a89fbdd83d2c907b1465ac7f4de5694b55d224ad7ce6f29462d9; xray=913432ba34b5775dbbfbaca5507f7e6c68ef6bfe1a44c1445bbd1d024d64301d;;
@@ -79,13 +80,15 @@ FSTAB
  trap - EXIT
  echo ARM64_BOOT_DEVICE_TIMEOUTS_CONFIGURED
 fi
+git fetch --depth=1 origin refs/tags/v1.0.3:refs/tags/v1.0.3
 python3 - "$d" "$mode" "$who" "$core" "$xray" <<'PY'
 import base64,json,shlex,sys
 from pathlib import Path
 d,mode,who,core,xray=sys.argv[1:]
 dest=Path(d)
 root='/var/tmp/hrcore-docker-qa'
-readme=Path('README.md').read_text()
+import subprocess
+readme=subprocess.check_output(['git','show','v1.0.3:README.md'],text=True)
 commands=[l for l in readme.splitlines() if l.startswith("bash -c '") and 'docker-install.sh' in l]
 cmd=next(l for l in commands if ('--host-network' in l)==(mode=='host'))
 inner=shlex.split(cmd)[2]
@@ -95,7 +98,7 @@ assert inner.count(needle)==1
 launcher='#!/bin/bash\n'+inner.replace(needle,'cp -- /var/tmp/hrcore-docker-qa/bootstrap.sh "$f"')+'\n'
 files={
  'launcher.sh':launcher.encode(),
- 'bootstrap.sh':Path('deploy/docker/bootstrap.sh').read_bytes(),
+ 'bootstrap.sh':subprocess.check_output(['git','show','v1.0.3:deploy/docker/bootstrap.sh']),
  'interactive-install.py':Path('tests/installer/interactive-install.py').read_bytes(),
  'guest.sh':Path('tests/docker/fresh-host-guest.sh').read_bytes(),
  'mode':mode.encode(),'run-as':who.encode(),'expected-core':core.encode(),'expected-xray':xray.encode(),

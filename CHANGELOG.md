@@ -1,3 +1,11 @@
+# v1.0.4 — 2026-12-26
+
+- GeoData: select direct download or an existing local SOCKS5 profile; selected proxy failure stops the transfer rather than silently falling back. Up to ten minutes per verified file on slow LTE; provider rate limits are reported.
+- Geo-Aggregator: explicit checked activation as the base, route compatibility validation, recovery and rollback. Protected deletion of unreferenced sources; UI hints for public GitHub sources and referenced categories.
+- Native opt-in Linux TProxy: transparent IPv4 TCP/UDP through shared routing, explicit LAN interface and one-arm gateway, default OFF. Authenticated local helper and narrowly scoped capability, owned nftables/policy-route objects, durable recovery, reciprocal exclusion with M-UI and unsafe redirect preflight. Docker and LXC retain their standard non-intercepting behavior.
+- Updated native/Docker artifacts, install scripts, documentation and release notes. The modified Xray 26.11.9 (4e91203) remains unchanged.
+- On R5C, Roman verified downloading another Geo file using the RUSSIA profile. Native support was installed with interception OFF; transparent packet forwarding was verified on isolated fixtures, not by enabling it on the live gateway.
+
 # v1.0.3 — 2026-12-08
 
 - Hysteria2: support both official obfuscation modes, Salamander and Gecko, in `hysteria2://` and `hy2://` links and subscriptions. Plain Hysteria2 remains supported.

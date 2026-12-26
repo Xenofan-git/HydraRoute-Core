@@ -28,7 +28,7 @@ class FixtureHandler(http.server.SimpleHTTPRequestHandler):
             code, data = 403, {"message": "CI fixture: release API forbidden"}
         elif status == "200":
             code, data = 200, {
-                "tag_name": "v1.0.3",
+                "tag_name": "v1.0.4",
                 "body": "CI fixture: current stable release",
                 "draft": False,
                 "prerelease": False,

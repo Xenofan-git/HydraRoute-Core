@@ -50,9 +50,9 @@ The release package must contain both Core and Xray architectures, the exact tes
 
 ## Release installer (AMD64 / ARM64)
 
-Download the installer from the v1.0.3 release, inspect it, then run:
+Download the installer from the v1.0.4 release, inspect it, then run:
 ```sh
-curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.3/install.sh -o install.sh
+curl -fL https://github.com/Xenofan-git/HydraRoute-Core/releases/download/v1.0.4/install.sh -o install.sh
 bash install.sh --verify-only
 sudo bash install.sh
 ```
@@ -66,19 +66,19 @@ sudo bash install.sh --xray-only
 ```
 The script validates the candidate against the saved config as the service user, saves the previous executable, swaps Xray, restarts only the Core service, and checks health; a failed readiness check restores the old binary. Existing Core, updater, GeoData, subscriptions, routing and unit files are untouched. This is a manual dependency update; the panel Update Agent still updates Core only. Do not run during profile refresh or other administrative changes. A reboot/power cut during the manual swap is not an automatic rollback scenario; the saved backup remains available. Nonstandard installations need manual deployment. Checksums are release integrity checks, not independent signatures.
 
-The release's modified Xray source archive is the full corresponding source at 4e9120373ccc9f1ebae7dffeffaee012703c00f1, under MPL-2.0. See its included LICENSE and build manifest. The v1.0.3 tag identifies the Core source; the Xray revision is unchanged.
+The release's modified Xray source archive is the full corresponding source at 4e9120373ccc9f1ebae7dffeffaee012703c00f1, under MPL-2.0. See its included LICENSE and build manifest. The v1.0.4 tag identifies the Core source; the Xray revision is unchanged.
 
 
 ### Optional native TProxy (Linux systemd host only)
 
 TProxy is OFF by default. Standard installation, Docker and unprivileged LXC
-remain unchanged. The candidate bundle additionally includes
+remain unchanged. The v1.0.4 release additionally includes
 `native-tproxy.sh`, two private helper units and a scoped Core drop-in. Only
 after installing the verified TProxy-capable Core binary, on a native
 Debian/Ubuntu host with nftables and iproute2, explicitly enable **support**:
 
 ```sh
-sudo bash native-tproxy.sh --install-support /path/to/verified-candidate-bundle
+sudo bash native-tproxy.sh --install-support /path/to/verified-release-bundle
 ```
 
 The command checks the manifest, existing Core identity, kernel ownership and
@@ -99,7 +99,7 @@ Before standard uninstall or a downgrade, disable interception through Hydra
 and remove the optional support explicitly:
 
 ```sh
-sudo bash native-tproxy.sh --remove-support /path/to/verified-candidate-bundle
+sudo bash native-tproxy.sh --remove-support /path/to/verified-release-bundle
 ```
 
 This refuses removal when the root journal or reserved native objects remain.
